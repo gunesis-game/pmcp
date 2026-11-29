@@ -69,10 +69,39 @@ export class KnowledgeReader {
     const blocks:string[]=[];
     const bytes=(text:string)=>new TextEncoder().encode(text).length;
     const finish=()=>{
+      const alternatives=()=>{
+        const candidates=new Map<string,number>();
+        let examined=0,omitted=false;
+        for(const group of groups.values()){
+          // A pinned item is rendered against its current collection snapshot.
+          const current=snapshots.get(group.snapshot.name+"@");
+          if(!current||current.revision!==group.snapshot.revision){omitted=true;continue;}
+          for(const pin of group.roots.values()){
+            if(examined++>=64){omitted=true;break;}
+            signal?.throwIfAborted();
+            const selected=new Map<string,ResolvedItem>();
+            const collect=(p:Pin)=>{const id=format(p);if(selected.has(id))return;const value=resolved.get(id)!;selected.set(id,value);for(const child of [...value.contexts,...value.rules])collect(child);};
+            collect(pin);
+            candidates.set(format(pin),bytes(this.renderSelection(current,[pin],selected)));
+          }
+        }
+        const ordered=[...candidates].sort((a,b)=>a[1]-b[1]);
+        const fitting=ordered.filter(([,size])=>size<=max);
+        const lines:string[]=[];
+        for(const [reference,size] of fitting.slice(0,8)){
+          const line="- "+reference+" — "+size+" bytes";
+          if(bytes([...lines,line].join("\n"))>3072){omitted=true;break;}
+          lines.push(line);
+        }
+        if(fitting.length>lines.length)omitted=true;
+        if(lines.length)return "\n\n## Available selections\n"+lines.join("\n")+(omitted?"\nMore selections not shown.":"");
+        if(ordered.length)return "\nNo examined complete selection fits. Smallest measured selection: "+ordered[0]![1]+" bytes."+(omitted?" Other selections were not measured.":"");
+        return "\nNo smaller complete selections measured. Request a collection overview or increase max_bytes.";
+      };
       signal?.throwIfAborted();
       const output=[...(unchanged.size?["# Unchanged\n"+[...unchanged].map(x=>"- "+x).join("\n")]:[]),...blocks].join("\n\n")+"\n";
       const actual=bytes(output);
-      if(actual>max)throw new KnowledgeFailure("RESPONSE_LIMIT","Actual: "+actual+" bytes. Limit: "+max+" bytes. Request smaller complete selections.");
+      if(actual>max)throw new KnowledgeFailure("RESPONSE_LIMIT","Actual: "+actual+" bytes. Limit: "+max+" bytes. Request smaller complete selections."+alternatives());
       return output;
     };
     for(const selection of selections){

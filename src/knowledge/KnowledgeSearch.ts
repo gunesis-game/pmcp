@@ -64,9 +64,38 @@ export class KnowledgeSearch {
       const reference=candidate.kind==="collection"?candidate.collection:candidate.collection+"#"+candidate.kind+"/"+candidate.name;
       if(query&&!((reference+" "+candidate.payload).toLowerCase().includes(query)))continue;
       if(candidate.kind==="collection"){
-        // A collection listing exposes only its independently authorized identity.
-        // Do not derive excerpts from unresolved or inaccessible dependencies.
-        if(!target)blocks.push("## Result: "+reference+"\nRevision: "+candidate.revision+"\nBytes: unknown");
+        if(!target){
+          let size:string|number="unknown",description="";
+          if(this.#source.snapshot){
+            if(!snapshots.has(candidate.collection))snapshots.set(candidate.collection,await this.#source.snapshot(candidate.collection));
+            const snapshot=snapshots.get(candidate.collection);
+            if(snapshot&&snapshot.revision===candidate.revision){
+              const roots=[...snapshot.sections,...snapshot.contexts,...snapshot.rules];
+              const visited=new Map<string,ResolvedItem>();
+              // Optional sizing must not exhaust the shared lookup budget.
+              let complete=roots.length<=32&&lookups<=384;
+              const boundedVisit=async(pin:Pin):Promise<boolean>=>{
+                const id=resolver.format(pin);
+                if(visited.has(id))return true;
+                if(visited.size>=64||lookups>=384)return false;
+                signal?.throwIfAborted();
+                let item=cache.get(id);
+                if(!item){lookups++;item=await this.#source.lookup(pin);if(!item||resolver.format(item.reference)!==id)return false;cache.set(id,item);}
+                if(pin.kind==="section"&&!item.contexts.length)return false;
+                visited.set(id,item);
+                for(const child of [...item.contexts,...item.rules])if(!await boundedVisit(child))return false;
+                return true;
+              };
+              if(complete)for(const root of roots)if(!await boundedVisit(root)){complete=false;break;}
+              if(complete){
+                size=new TextEncoder().encode(renderer.renderSelection(snapshot,roots,visited,true)).length;
+                const payload=snapshot.sections.map(pin=>visited.get(resolver.format(pin))?.payload).find(value=>value?.trim());
+                if(payload)description=[...payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join("").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
+              }
+            }
+          }
+          blocks.push("## Result: "+reference+"\nRevision: "+candidate.revision+"\nBytes: "+size+(description?"\n\n"+description:""));
+        }
         continue;
       }
       const pin={collection:candidate.collection,kind:candidate.kind as Pin["kind"],name:candidate.name,revision:candidate.revision};

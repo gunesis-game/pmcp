@@ -75,3 +75,22 @@ test("discovery reports exact canonical UTF-8 byte counts for item selections",a
   assert.match(overview,new RegExp("auth#section/login \\|[^\\n]+\\| "+size+" \\|"));
  }finally{db.close();}
 });
+
+test("collection discovery sizes and oversized read alternatives match complete retrieval",async()=>{
+ const {db,store}=fixture();
+ try{
+  const markdown="# Collection: auth\nContexts: oauth\n\n## Section: login\n\n"+"a".repeat(600)+"\n\n## Section: logout\n\n"+"b".repeat(600)+"\n\n## Context: oauth\n\nBackground.\n";
+  await store.write(identity,{operation:"create",markdown});
+  const reader={principal:"reader",scopes:["pmcp:read"]};
+  const full=await store.read(reader,{references:["auth"]});
+  const result=await store.search(reader,{query:"auth",kinds:["collection"]});
+  assert.match(result,new RegExp("Bytes: "+Buffer.byteLength(full,"utf8")+"(?:\\n|$)"));
+  const section=await store.read(reader,{references:["auth#section/login"]});
+  await assert.rejects(store.read(reader,{references:["auth"],max_bytes:1024}),error=>{
+    assert.equal(error.code,"RESPONSE_LIMIT");
+    assert.match(error.problem,/Available selections/);
+    assert.match(error.problem,new RegExp("auth#section/login@[^ ]+ — "+Buffer.byteLength(section,"utf8")+" bytes"));
+    return true;
+  });
+ }finally{db.close();}
+});
