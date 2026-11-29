@@ -1,5 +1,5 @@
 import { SelectionRenderer } from "./SelectionRenderer.ts";
-import type { CollectionSnapshot } from "../write/MutationPlan.ts";
+import type { CollectionSnapshot } from "./Reference.ts";
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { SearchCursor } from "./SearchCursor.ts";
 import type { SearchFilters, SearchPosition } from "./SearchCursor.ts";

@@ -1,12 +1,5 @@
-import type { Pin, ResolvedItem } from "../knowledge/Reference.ts";
+import type { Pin, ResolvedItem, CollectionSnapshot } from "../knowledge/Reference.ts";
 
-export interface CollectionSnapshot {
-  readonly name:string;
-  readonly revision:string;
-  readonly sections:readonly Pin[];
-  readonly contexts:readonly Pin[];
-  readonly rules:readonly Pin[];
-}
 export interface DefinitionFork {
   readonly previous:Pin;
   readonly current:Pin;
@@ -26,3 +19,5 @@ export interface MutationPlan {
 }
 
 export type WriteReceipt={collection:string;revision:string;unchanged:boolean;changed:readonly (Pin&{bytes:number})[];removed:readonly Pin[];forks:readonly DefinitionFork[]};
+
+export type { CollectionSnapshot } from "../knowledge/Reference.ts";

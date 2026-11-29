@@ -25,3 +25,11 @@ export class ReferenceFormat {
     return reference.collection+"#"+reference.kind+"/"+reference.name+(reference.revision?"@"+reference.revision:"");
   }
 }
+
+export interface CollectionSnapshot {
+  readonly name:string;
+  readonly revision:string;
+  readonly sections:readonly Pin[];
+  readonly contexts:readonly Pin[];
+  readonly rules:readonly Pin[];
+}

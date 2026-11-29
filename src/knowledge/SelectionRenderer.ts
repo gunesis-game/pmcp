@@ -1,5 +1,5 @@
 import { CollectionWriter } from "../markdown/CollectionWriter.ts";
-import type { CollectionSnapshot } from "../write/MutationPlan.ts";
+import type { CollectionSnapshot } from "./Reference.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import defaultSchema from "../../schemas/default-rule-v1.schema.json" with {type:"json"};
 import { ReferenceFormat, type Pin, type ResolvedItem } from "./Reference.ts";

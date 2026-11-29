@@ -1,7 +1,7 @@
 import { KnowledgeTables } from "./KnowledgeTables.ts";
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import type { Kind, Pin, Reference, ResolvedItem } from "../knowledge/Reference.ts";
-import type { CollectionSnapshot } from "../write/MutationPlan.ts";
+import type { CollectionSnapshot } from "../knowledge/Reference.ts";
 import type { KnowledgeTransaction, SqlRow } from "./KnowledgeTransaction.ts";
 
 const tables=KnowledgeTables.items;

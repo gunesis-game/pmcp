@@ -2,7 +2,7 @@ import { SelectionRenderer } from "./SelectionRenderer.ts";
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { ReferenceResolver } from "./ReferenceResolver.ts";
 import { ReferenceFormat, type Kind, type Pin, type Reference, type ResolvedItem } from "./Reference.ts";
-import type { CollectionSnapshot } from "../write/MutationPlan.ts";
+import type { CollectionSnapshot } from "./Reference.ts";
 
 type Source={
   snapshot:(collection:string,revision?:string)=>Promise<CollectionSnapshot|undefined>;

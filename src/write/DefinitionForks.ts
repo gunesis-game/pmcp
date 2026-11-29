@@ -1,5 +1,5 @@
-import { ReferenceFormat, type Pin, type Reference, type ResolvedItem } from "../knowledge/Reference.ts";
-import type { CollectionSnapshot, DefinitionFork } from "./MutationPlan.ts";
+import { ReferenceFormat, type CollectionSnapshot, type Pin, type Reference, type ResolvedItem } from "../knowledge/Reference.ts";
+import type { DefinitionFork } from "./MutationPlan.ts";
 
 /** Describe definition forks from an already validated mutation graph, without storage reads. */
 export class DefinitionForks {
