@@ -1,3 +1,4 @@
+import type { DatabaseConsumptionBudget } from "../storage/DatabaseConsumptionBudget.ts";
 import { KnowledgeTools } from "../tools/KnowledgeTools.ts";
 import { McpEndpoint } from "../transport/McpEndpoint.ts";
 import { OAuthGate } from "../security/OAuthGate.ts";
@@ -11,7 +12,7 @@ import { NodeHttpListener } from "../transport/NodeHttpListener.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
 
 type Config={
-  database:KnowledgeDatabase;resource:string;issuer:string;jwksUri:string;
+  database:KnowledgeDatabase;consumption?:DatabaseConsumptionBudget;resource:string;issuer:string;jwksUri:string;
   introspection:{endpoint:string;clientId:string;clientSecret:string};
   origins:string[];
 };
@@ -60,7 +61,7 @@ export class PmcpApplication {
     const verifier=new OAuthTokenVerifier({issuer:config.issuer,resource:resource.href,jwksUri:config.jwksUri,
       introspection:new TokenIntrospection(config.introspection)});
     const gate=new OAuthGate({resourceServerUrl:resource,oauthMetadata:{issuer:config.issuer}},verifier);
-    const tools=new KnowledgeTools(config.database);
+    const tools=new KnowledgeTools(config.database,config.consumption);
     this.#endpoint=new McpEndpoint({
       limiter:new RateLimiter(),concurrency:new ConcurrencyLimiter(),
       telemetry:new SecurityLog(),hosts:[resource.host],origins,

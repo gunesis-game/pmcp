@@ -134,6 +134,7 @@ Required environment configuration:
 - PMCP_PORT (explicit loopback port, 1–65535), PMCP_FREE_TIER_VERIFIED=true (only after actual account-wide capacity and billing controls have been verified)
 
 Start with `node pmcp.ts` after configuring all required deployment environment variables. The Free-tier flag is operator attestation, not automatic billing enforcement. The process refuses startup without it.
+- Required explicit process-lifetime application allowances: PMCP_DB_MAX_TRANSACTIONS, PMCP_DB_MAX_STATEMENTS, PMCP_DB_MAX_RETURNED_ROWS, PMCP_DB_MAX_AFFECTED_ROWS, PMCP_DB_MAX_ACCOUNTED_BYTES (positive decimal integers; allocate from verified remaining capacity with headroom). No production default allocation.
 - Optional PMCP_ALLOWED_ORIGINS (comma-separated HTTPS origins)
 
 Use one dedicated remote Turso database named pmcp. No local security databases or writable data directory are required. Never log or commit credentials. Verify actual Free-tier account capacity and available billing controls before deployment. No provisioning or paid changes without explicit approval.

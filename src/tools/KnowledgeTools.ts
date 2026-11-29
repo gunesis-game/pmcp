@@ -1,3 +1,4 @@
+import type { DatabaseConsumptionBudget } from "../storage/DatabaseConsumptionBudget.ts";
 import { WriteAcknowledgement } from "./WriteAcknowledgement.ts";
 import { readFileSync } from "node:fs";
 import { KnowledgeStore } from "../storage/KnowledgeStore.ts";
@@ -17,8 +18,8 @@ export class KnowledgeTools {
   readonly #store:KnowledgeStore;
   readonly #searchGuide:string;
   readonly #writeGuide:string;
-  constructor(database:KnowledgeDatabase){
-    const bounded=new BoundedKnowledgeDatabase(database);
+  constructor(database:KnowledgeDatabase,consumption?:DatabaseConsumptionBudget){
+    const bounded=new BoundedKnowledgeDatabase(database,undefined,consumption);
     this.#store=new KnowledgeStore(bounded);
     this.#searchGuide=this.#loadGuide("search-guide");
     this.#writeGuide=this.#loadGuide("write-guide");
