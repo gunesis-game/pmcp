@@ -1,20 +1,17 @@
-# PMCP Writing Guide — draft 1.9
+# PMCP Writing Guide — draft 1.11
 
-Consult before writing. Search for reusable knowledge. A section presents a perspective; context grounds understanding; rules constrain within scope, subject to governing instructions and the authorized task.
+Consult before writing; skipping this step costs a full retry. Search for reusable knowledge. Sections present perspectives, contexts supply background, rules constrain within scope and governing instructions.
 
-## Write
-Call write_knowledge with collection and operation:
-- create: new collection; collisions fail.
-- replace: complete collection with base revision.
-- update: atomically add, edit and remove within one collection; omitted items stay unchanged.
+Call write_knowledge with operation and markdown. The collection heading names the target; do not repeat it as a parameter. One collection per call.
 
-Provide markdown for create/replace; markdown and/or remove for update. remove is a list of revision-pinned targets. For composition changes, provide the collection revision in its heading or base_revision (both must agree). Existing editable items need their base revisions; new items have none. Never copy a revision to a different identity.
+## 1. Create
+operation: create. New names have no revision. Use lowercase kebab-case.
 
-## Format
-```markdown
+````markdown
 # Collection: authentication
 
 ## Context: oauth2
+Rules: require-pkce
 
 OAuth2 enables delegated authorization.
 
@@ -22,40 +19,66 @@ OAuth2 enables delegated authorization.
 Contexts: oauth2
 
 Use Google's authorization service.
+
+## Rule: require-pkce
+Schema: default-v1
+
+```json
+{"condition":"Public OAuth2 clients","directive":"Use PKCE","severity":"required"}
+```
+````
+
+Every section needs context. Rules are optional; default-v1 accepts condition, directive and severity (required or recommended).
+
+## 2. Edit one section
+operation: update. Copy the base item revision and edit its body. A stale collection heading alone does not block independent edits.
+
+```markdown
+# Collection: authentication@r8
+Selection: section/google-login
+
+## Section: google-login@r3
+Contexts: authentication#context/oauth2@r2
+
+Use the authorization code flow.
 ```
 
-Names use lowercase kebab-case. Contexts: and Rules: take comma-separated references. Every section needs context. Collection-level Contexts: supplies defaults; explicit section contexts replace them. Partial defaults affect only submitted sections. Rules: none clears direct rules, not inherited rules.
+Update preserves omitted items. Keep existing associations when editing ordinary bodies by explicitly listing them; Rules: none clears direct rules. Context rules still apply. Replace requires a complete collection, current collection revision and operation: replace. Never replace from a partial read.
 
-Use short names for submitted local definitions; use collection#section/name@revision, collection#context/name@revision or collection#rule/name@revision for exact reuse. Unpinned local associations follow submitted edits; pinned ones stay fixed. Do not implicitly rebind unselected knowledge.
+## 3. Add or remove sections
+operation: update. New section names must be unique. Additions append, even if an unrelated collection revision changed.
 
-## Rules
-Use ## Rule: name and Schema: exact-rule-ref to reuse an existing rule's schema. Supply a fenced json object matching it. For a new schema use Schema: inline, then a fenced pmcp-schema JSON Schema object and a fenced json rule object. Schemas must be self-contained. Preserve every rule field; do not invent schema fields.
-
-## Edits and reuse
-Keep revisions on editable headings when editing. Selection: all means complete; never replace from a partial selection. Do not edit # Dependencies (read-only); retain exact references or explicitly define local alternatives. Submit one editable collection per call.
-
-Use one body form:
-- Literal information.
-- Same text as: pinned-item-ref copies only information; define own associations.
-- Reuse: pinned-section-ref reuses a whole section; no Contexts: or Rules: override.
-- Already held: true denotes an existing exact revision; no new definition or edits.
-- Keep text: true preserves an existing section/context payload in update; omitted association lists remain unchanged.
-
-Labels in the last four forms replace the literal body. Keep text requires an item base revision, e.g.:
 ```markdown
-# Collection: architecture
+# Collection: authentication
 
-## Section: google-login@r5
-Contexts: authentication#context/oauth2@r3
+## Section: github-login
+Contexts: authentication#context/oauth2@r2
+
+Use GitHub authorization.
+```
+
+Remove sections with remove: ["authentication#section/legacy@r3"]. Include the current collection revision in the Markdown heading, or if no Markdown is sent, supply collection: "authentication@r8". Removal unbinds sections, not shared knowledge. Adding, editing and removing together is atomic.
+
+## 4. Update associations only
+operation: update. Usage results provide a ready-to-edit snippet.
+
+```markdown
+# Collection: authentication
+
+## Section: google-login@r3
+Contexts: authentication#context/oauth2@r4
 Keep text: true
 ```
 
-## Payloads
-Only reserved headings at their exact levels are structural: # Collection:, ## Section:, ## Context:, ## Rule:, # Dependencies (read-only). Place metadata beneath the heading, then a blank line and the payload. Ordinary Markdown headings and fenced code are information.
+Keep text preserves existing information; omitted association lists stay unchanged. Use comma-separated references. Use short names for submitted local definitions; pin external or omitted definitions as collection#kind/name@revision. A pinned reference stays fixed. Collection-level Contexts supplies defaults; explicit section lists replace defaults.
 
-For literal reserved syntax or exact boundary whitespace, wrap the whole body in a tilde fence with info string pmcp-payload. Use a fence longer than any leading tilde run in the body; close with the same length. The final LF before the closing fence is a delimiter; add an extra LF to retain a trailing LF.
+## Other forms
+Reuse: pinned-section-ref copies complete section knowledge; no association overrides. Same text as: pinned-item-ref copies information only; specify associations. Already held: true preserves an exact existing definition. None of these forms has a literal body. Do not edit read-only dependencies or paste navigation/status blocks. Never copy a base revision to another identity.
 
-UTF-8 payload maxima: context 4,096 bytes; section 2,048; rule 2,048 in validated serialization. Structural markup is excluded. Keep items focused; do not truncate meaning.
+Rules may use Schema: pinned-rule-ref to reuse a schema, or Schema: inline with a fenced pmcp-schema JSON Schema followed by fenced json. Preserve all fields.
 
-## Results
-Success returns changed references/revisions; unchanged writes do nothing. Shared edits are isolated and forks reported. A rejection publishes nothing; correct reported errors and inspect conflicts before retrying. Never silently overwrite or rebase.
+Use reserved headings # Collection:, ## Section:, ## Context:, ## Rule:, # Dependencies (read-only). Put metadata below the heading and separate the body with a blank line. Ordinary Markdown headings and code fences are content. For literal reserved syntax or exact boundary whitespace, use a tilde fence with info string pmcp-payload, longer than any leading tilde run in the body. The LF before its closing fence is a delimiter; add an extra LF to retain a trailing LF.
+
+UTF-8 payload limits: context 4,096; section 2,048; rule 2,048 (validated JSON). Metadata excluded. Keep items focused.
+
+Rejections publish nothing. Correct errors and review conflicts before retrying. Never silently overwrite or rebase.
