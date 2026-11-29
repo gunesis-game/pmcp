@@ -21,7 +21,7 @@ function fake({readOnly=1,lose=false}={}){
 test("native session adapter binds parameters and verifies read-only enforcement",async()=>{
  const {calls,database}=fake();
  await database.transaction(tx=>tx.query("SELECT ?",["value"]),undefined,"read");
- assert.deepEqual(calls,["PRAGMA foreign_keys=ON","PRAGMA query_only=ON",["PRAGMA query_only",[]],"BEGIN",["PRAGMA foreign_keys",[]],["SELECT ?",["value"]],"COMMIT","close"]);
+ assert.deepEqual(calls,["PRAGMA foreign_keys=ON","PRAGMA query_only=1",["PRAGMA query_only",[]],"BEGIN",["PRAGMA foreign_keys",[]],["SELECT ?",["value"]],"COMMIT","close"]);
 });
 
 test("native session refuses unverified read-only mode and retires on lost transaction",async()=>{

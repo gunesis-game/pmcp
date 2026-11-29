@@ -42,7 +42,7 @@ export class TursoSessionClient {
     try{
       await session.sequence("PRAGMA foreign_keys=ON");
       if(mode==="read"){
-        await session.sequence("PRAGMA query_only=ON");
+        await session.sequence("PRAGMA query_only=1");
         const result=await session.execute("PRAGMA query_only",[]);
         if(result.rows.length!==1||result.rows[0]?.query_only!==1)throw new Error("Read-only enforcement required.");
       }

@@ -28,7 +28,7 @@ try{
   assert.equal((await probe.execute("PRAGMA foreign_keys",[])).rows[0]?.foreign_keys,1);
   console.log("PASS: "+stage);
   stage="native query_only enable";
-  await probe.sequence("PRAGMA query_only=ON");
+  await probe.sequence("PRAGMA query_only=1");
   console.log("PASS: "+stage);
   stage="native query_only verification";
   assert.equal((await probe.execute("PRAGMA query_only",[])).rows[0]?.query_only,1);
