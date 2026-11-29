@@ -1,5 +1,5 @@
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
-import { formatReference, type Kind, type Reference, type Pin, type ResolvedItem } from "./Reference.ts";
+import { ReferenceFormat, type Kind, type Reference, type Pin, type ResolvedItem } from "./Reference.ts";
 
 const name = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const revision = "[A-Za-z0-9_-]+";
@@ -34,7 +34,7 @@ export class ReferenceResolver {
   }
 
   format(reference:Reference):string {
-    return formatReference(reference);
+    return ReferenceFormat.format(reference);
   }
 
   async resolve(reference:Reference):Promise<ResolvedItem> {

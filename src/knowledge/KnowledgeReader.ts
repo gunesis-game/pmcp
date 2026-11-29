@@ -1,7 +1,7 @@
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { CollectionWriter } from "../markdown/CollectionWriter.ts";
 import { ReferenceResolver } from "./ReferenceResolver.ts";
-import type { Kind, Pin, Reference, ResolvedItem } from "./Reference.ts";
+import { ReferenceFormat, type Kind, Pin, Reference, ResolvedItem } from "./Reference.ts";
 import type { CollectionSnapshot } from "../write/MutationPlan.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import defaultSchema from "../../schemas/default-rule-v1.schema.json" with {type:"json"};
@@ -192,7 +192,7 @@ export class KnowledgeReader {
 
   /** Render a previously resolved complete selection using exactly the read wire format. */
   renderSelection(s:CollectionSnapshot,roots:readonly Pin[],items:ReadonlyMap<string,ResolvedItem>,all=false,known:ReadonlySet<string>=new Set()):string{
-    const format=(ref:Reference)=>ref.collection+"#"+ref.kind+"/"+ref.name+(ref.revision?"@"+ref.revision:"");
+    const format=ReferenceFormat.format;
       const local=new Set([...s.sections,...s.contexts,...s.rules].map(format));
       const ordered=[...s.sections,...s.contexts,...s.rules].map(format).filter(key=>items.has(key));
       const order=[...ordered,...[...items.keys()].filter(key=>!local.has(key))];

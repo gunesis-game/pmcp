@@ -1,11 +1,12 @@
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
-import { formatReference as pin } from "../knowledge/Reference.ts";
+import { ReferenceFormat } from "../knowledge/Reference.ts";
 import type { WriteReceipt } from "../write/MutationPlan.ts";
 
 
 /** Render and admit the exact public acknowledgement before publication. */
 export class WriteAcknowledgement {
   render(written:WriteReceipt):string{
+    const pin=ReferenceFormat.format;
     if(written.unchanged)return "# Unchanged\n- "+written.collection+"@"+written.revision+"\n";
     const blocks=["# Written: "+written.collection+"@"+written.revision];
     if(written.changed.length)blocks.push("## Changed\n"+written.changed.map(p=>"- "+pin(p)+" — "+p.bytes+" bytes").join("\n"));
