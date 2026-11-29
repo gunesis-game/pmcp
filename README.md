@@ -135,3 +135,5 @@ Create a fine-grained personal access token restricted to `gunesis-game/pmcp` wi
 Store security diagnostics in a separate ephemeral local SQLite file, `data/telemetry.sqlite`, using native node:sqlite. Keep the newest 10,000 events by default; prune on insert. No secrets, request bodies, knowledge or identifying network/session data. No scheduled cleanup, external export or observation interface. Telemetry is best effort and must never weaken security enforcement. Configure SqliteTelemetryStore at deployment; disk loss may erase logs. Durable audit history is not promised.
 
 Tool execution uses a configurable cooperative 10-second deadline and request cancellation signal. Concurrency remains occupied until work settles; late results are suppressed. Hard CPU preemption, full ingress deadlines and cancellation-safe knowledge transactions remain pending.
+
+Custom rule schemas pass a conservative bounded admission profile before external validation. No remote/dynamic references, recursion, user regular expressions or unsupported keywords. The initial supported subset is documented in spec/security.md; full dialect support and hard CPU isolation are not claimed.

@@ -123,7 +123,7 @@ Schema: inline
 ```
 ````
 
-A subsequent read of a custom rule uses the rule's exact revision in Schema and returns the JSON payload, not the schema block. Preserve the exact schema association and rule values. The proposed JSON payload serialization is deterministic compact JSON with sorted object keys, preserved array order and no insignificant whitespace. Reject duplicate keys and values that cannot be represented losslessly by the supported JSON implementation. The 2,048-byte rule limit applies to that serialization; schema payloads have no role-specific cap but remain subject to ordinary resource limits. This JSON canonicalization and dialect are draft decisions to validate before implementation. Rule validation checks structure, not obedience, and must not execute schema or rule content as code.
+A subsequent read of a custom rule uses the rule's exact revision in Schema and returns the JSON payload, not the schema block. Preserve the exact schema association and rule values. The proposed JSON payload serialization is deterministic compact JSON with sorted object keys, preserved array order and no insignificant whitespace. Reject duplicate keys and values that cannot be represented losslessly by the supported JSON implementation. The 2,048-byte rule limit applies to that serialization; custom schema payloads are subject to the initial security admission profile in security.md (including a 16 KiB serialized cap). Unsupported schema constructs are rejected explicitly; full 2020-12 support is not promised. This JSON canonicalization and dialect are draft decisions to validate before implementation. Rule validation checks structure, not obedience, and must not execute schema or rule content as code.
 
 ## 6. Write safety and acceptance
 
