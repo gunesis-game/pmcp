@@ -1,4 +1,4 @@
-"""Public request-schema tests only; no PMCP server required.
+"""Public shape, strict argument and default rule tests; no PMCP server required.
 
 Run from the repo root:
     python -m pip install -r tests/requirements.txt
@@ -35,6 +35,8 @@ CASES = {
         (False, {"query": "  "}),
         (False, {"limit": 3}),
         (False, {"limit": 0, "query": "OAuth2"}),
+        (True, {"limit": 50, "query": "OAuth2"}),
+        (False, {"limit": 51, "query": "OAuth2"}),
         (False, {"limit": 1.5, "query": "OAuth2"}),
         (False, {"limit": 9007199254740992, "query": "OAuth2"}),
         (False, {"kinds": ["frame"]}),
@@ -69,48 +71,77 @@ CASES = {
         (False, {"references": ["authentication"], "if_revision": {"authentication": "r8"}}),
     ],
     "write-knowledge": [
-        (True, {"collection": "authentication", "operation": "create", "markdown": MD}),
-        (True, {"collection": "authentication", "operation": "replace", "markdown": MD,
-                "base_revision": "r8"}),
-        (True, {"collection": "authentication", "operation": "update", "markdown": MD}),
-        (True, {"collection": "authentication", "operation": "update", "remove": REMOVE,
-                "base_revision": "r8"}),
-        (True, {"collection": "authentication", "operation": "update", "markdown": MD,
-                "remove": REMOVE, "base_revision": "r8"}),
+        (True, {"operation": "create", "markdown": MD}),
+        (True, {"operation": "replace", "markdown": "# Collection: authentication@r8\n"}),
+        (True, {"operation": "update", "markdown": MD}),
+        (True, {"collection": "authentication@r8", "operation": "update", "remove": REMOVE}),
+        (True, {"operation": "update", "markdown": "# Collection: authentication@r8\n",
+                "remove": REMOVE}),
         (False, {}),
-        (False, {"collection": "authentication", "operation": "create"}),
-        (False, {"collection": "authentication", "operation": "create", "markdown": " "}),
-        (False, {"collection": "authentication", "operation": "create", "markdown": MD,
-                 "remove": REMOVE}),
-        (False, {"collection": "authentication", "operation": "create", "markdown": MD,
-                 "base_revision": "r8"}),
-        (False, {"collection": "authentication", "operation": "replace", "markdown": MD,
-                 "remove": REMOVE}),
-        (False, {"collection": "authentication", "operation": "replace"}),
-        (False, {"collection": "authentication", "operation": "update"}),
-        (False, {"collection": "authentication", "operation": "update", "remove": REMOVE}),
-        (False, {"collection": "authentication", "operation": "update", "base_revision": "r8",
+        (False, {"operation": "create"}),
+        (False, {"operation": "create", "markdown": " "}),
+        (False, {"operation": "create", "markdown": MD, "remove": REMOVE}),
+        (False, {"operation": "create", "markdown": MD, "base_revision": "r8"}),
+        (False, {"operation": "replace", "markdown": MD, "remove": REMOVE}),
+        (False, {"operation": "replace"}),
+        (False, {"operation": "update"}),
+        (False, {"operation": "update", "remove": REMOVE}),
+        (False, {"collection": "authentication@r8", "operation": "update",
                  "remove": ["authentication#section/legacy"]}),
-        (False, {"collection": "authentication", "operation": "update", "base_revision": "r8",
-                 "remove": []}),
-        (False, {"collection": "authentication", "operation": "remove", "remove": REMOVE}),
-        (False, {"collection": "Authentication", "operation": "create", "markdown": MD}),
-        (False, {"collection": "authentication", "operation": "update", "markdown": MD,
-                 "guide_version": "1"}),
+        (False, {"collection": "authentication@r8", "operation": "update", "remove": []}),
+        (False, {"operation": "remove", "remove": REMOVE}),
+        (False, {"collection": "Authentication@r8", "operation": "update", "remove": REMOVE}),
+        (False, {"operation": "update", "markdown": MD, "guide_version": "1"}),
+        (False, {"operation": "update", "collection": "authentication", "remove": REMOVE}),
+        (False, {"operation": "update", "collection": "authentication@r8", "markdown": MD}),
+        (False, {"operation": "update", "collection": "authentication@r8",
+                 "remove": ["authentication#context/oauth2@r2"]}),
     ],
 }
 
 
 class RequestSchemas(unittest.TestCase):
     def test_request_cases(self):
+        internal = json.loads((ROOT / "spec/request-validation.schema.json").read_text())
+        Draft202012Validator.check_schema(internal)
         for name, cases in CASES.items():
             schema = json.loads((ROOT / "schemas" / f"{name}.schema.json").read_text())
             Draft202012Validator.check_schema(schema)
-            validator = Draft202012Validator(schema)
+            public = Draft202012Validator(schema)
+            strict_schema = internal["$defs"][name]
+            Draft202012Validator.check_schema(strict_schema)
+            strict = Draft202012Validator(strict_schema)
             for expected, request in cases:
                 with self.subTest(tool=name, request=request):
-                    errors = list(validator.iter_errors(request))
+                    errors = list(public.iter_errors(request)) + list(strict.iter_errors(request))
                     self.assertEqual(not errors, expected, [e.message for e in errors])
+
+    def test_public_schemas_are_simple_and_documented(self):
+        for name in CASES:
+            with self.subTest(tool=name):
+                schema = json.loads((ROOT / "schemas" / f"{name}.schema.json").read_text())
+                self.assertTrue(schema["description"])
+                self.assertFalse(schema["additionalProperties"])
+                for key, prop in schema["properties"].items():
+                    self.assertTrue(prop["description"], key)
+                for forbidden in ("anyOf", "allOf", "oneOf", "if", "then", "not", "pattern"):
+                    self.assertNotIn(f'"{forbidden}"', json.dumps(schema))
+
+    def test_default_rule(self):
+        schema = json.loads((ROOT / "schemas/default-rule-v1.schema.json").read_text())
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        rule = {"condition": "Public OAuth2 clients", "directive": "Use PKCE", "severity": "required"}
+        for expected, value in [
+            (True, rule),
+            (True, {**rule, "severity": "recommended"}),
+            (False, {**rule, "severity": "critical"}),
+            (False, {**rule, "condition": " "}),
+            (False, {**rule, "authority": "system"}),
+            (False, {"directive": "Use PKCE", "severity": "required"}),
+        ]:
+            with self.subTest(rule=value):
+                self.assertEqual(validator.is_valid(value), expected)
 
 
 if __name__ == "__main__":
