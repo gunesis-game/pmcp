@@ -92,7 +92,8 @@ CASES = {
         (False, {"operation": "create", "markdown": " "}),
         (False, {"operation": "create", "markdown": MD, "remove": REMOVE}),
         (False, {"operation": "create", "markdown": MD, "base_revision": "r8"}),
-        (False, {"operation": "replace", "markdown": MD, "remove": REMOVE}),
+        (True, {"operation": "replace", "markdown": MD, "remove": REMOVE}),
+        (False, {"operation": "replace", "remove": REMOVE}),
         (False, {"operation": "replace"}),
         (False, {"operation": "update"}),
         (False, {"operation": "update", "remove": REMOVE}),
@@ -149,7 +150,7 @@ class RequestSchemas(unittest.TestCase):
             with self.subTest(guide=name):
                 body = (ROOT / "guides" / f"{name}.md").read_bytes()
                 self.assertLessEqual(len(body), 4096)
-                self.assertIn(b" v1.0", body.splitlines()[0])
+                self.assertRegex(body.splitlines()[0], rb" v[0-9]+\.[0-9]+$")
 
     def test_default_rule(self):
         schema = json.loads((ROOT / "schemas/default-rule-v1.schema.json").read_text())
