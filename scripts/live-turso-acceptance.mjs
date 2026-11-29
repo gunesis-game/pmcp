@@ -1,3 +1,4 @@
+import { Session } from "@tursodatabase/serverless";
 import assert from "node:assert/strict";
 import { KnowledgeSchema } from "../src/storage/KnowledgeSchema.ts";
 import { TursoSessionClient } from "../src/storage/TursoSessionClient.ts";
@@ -13,6 +14,40 @@ try{
  if(!url||!authToken)throw new Error("Missing configuration.");
  const parsed=new URL(url);
  if(parsed.hostname!=="pmcp-marchuanv.aws-eu-west-1.turso.io"||!["turso:","libsql:","https:"].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash||!["","/"].includes(parsed.pathname))throw new Error("Unexpected acceptance database.");
+ // Probe the native session separately, using only read-only SQL and connection-local settings.
+ // Never print SDK error text, SQL results, URLs or tokens.
+ const probe=new Session({url,authToken,defaultQueryTimeout:5000});
+ try{
+  stage="native SELECT connectivity";
+  assert.equal((await probe.execute("SELECT 1 AS ok",[])).rows[0]?.ok,1);
+  console.log("PASS: "+stage);
+  stage="native foreign_keys enable";
+  await probe.sequence("PRAGMA foreign_keys=ON");
+  console.log("PASS: "+stage);
+  stage="native foreign_keys verification";
+  assert.equal((await probe.execute("PRAGMA foreign_keys",[])).rows[0]?.foreign_keys,1);
+  console.log("PASS: "+stage);
+  stage="native query_only enable";
+  await probe.sequence("PRAGMA query_only=ON");
+  console.log("PASS: "+stage);
+  stage="native query_only verification";
+  assert.equal((await probe.execute("PRAGMA query_only",[])).rows[0]?.query_only,1);
+  console.log("PASS: "+stage);
+  stage="native read transaction begin";
+  await probe.sequence("BEGIN");
+  assert.equal(probe.inTransaction,true);
+  console.log("PASS: "+stage);
+  stage="native catalog version";
+  assert.ok([0,1].includes((await probe.execute("PRAGMA user_version",[])).rows[0]?.user_version));
+  console.log("PASS: "+stage);
+  stage="native read transaction commit";
+  await probe.sequence("COMMIT");
+  assert.equal(probe.inTransaction,false);
+  console.log("PASS: "+stage);
+ }finally{
+  // Closing this read-only probe never intentionally publishes data.
+  await probe.close();
+ }
  const database=new TursoKnowledgeDatabase(new TursoSessionClient({url,authToken}));
  const signal=AbortSignal.timeout(60000);
  const step=async(name,work)=>{
