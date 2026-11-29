@@ -139,7 +139,7 @@ export class KnowledgeSearch {
         const payload=[...item.payload];
         // Locate the match in the original text before normalizing whitespace.
         const offset=query?item.payload.toLowerCase().indexOf(query):-1;
-        const start=offset<0?0:Math.max(0,[...item.payload.slice(0,offset)].length-32);
+        const start=offset<0?0:Math.max(0,[...item.payload.slice(0,offset)].length-Math.min(32,Math.max(0,160-[...query].length)));
         const excerpt=payload.slice(start,start+160).join("").replace(/[\r\n\t]+/g," ")
           .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
         let size:string|number="unknown";

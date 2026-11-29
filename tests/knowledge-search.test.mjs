@@ -196,3 +196,15 @@ test("final filtered page omits continuation when remaining candidates do not ma
   assert.doesNotMatch(result,/^Next:/m);
  }finally{db.close();}
 });
+
+test("search excerpt prioritizes a long matching term over preceding context",async()=>{
+ const {db,search}=await fixture();
+ try{
+  const needle="Distinctive"+"x".repeat(140);
+  await search.write(identity,{operation:"create",markdown:"# Collection: excerpts\n\n## Context: detail\n\n"+"Background ".repeat(30)+needle+" follows.\n"});
+  const result=await search.search(identity,{query:needle,scope:["excerpts"],kinds:["context"]});
+  const excerpt=result.trimEnd().split("\n\n").at(-1);
+  assert.ok(excerpt.includes(needle));
+  assert.ok([...excerpt].length<=160);
+ }finally{db.close();}
+});
