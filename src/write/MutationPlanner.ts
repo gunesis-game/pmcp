@@ -145,7 +145,30 @@ export class MutationPlanner {
           if(uses(section,previous)){retainedCount++;if(retained.length<8)retained.push(section);}
           if(uses(section,next)&&oldSections.get(key(section))?.revision!==section.revision){updatedCount++;if(updated.length<8)updated.push(section);}
         }
-        forks.push({previous,current:next,updated,retained,updatedCount,retainedCount});
+        const suggestions:string[]=[];
+        const seenTargets=new Set<string>();
+        const propose=(target:Pin)=>{
+          const exact=format(target);
+          if(seenTargets.has(exact)||suggestions.length>=4)return;
+          if(target.collection!==name)return;
+          if(target.kind==="context"&&!contexts.some(pin=>format(pin)===exact))return;
+          const item=visited.get(exact)!;
+          const rewrite=(pins:readonly Pin[])=>[...new Set(pins.map(pin=>format(pin)===format(previous)?format(next):format(pin)))].join(", ")||"none";
+          const heading=target.kind==="section"?"Section":"Context";
+          const snippet=["# Collection: "+name,"","## "+heading+": "+target.name+"@"+target.revision,
+            ...(target.kind==="section"?["Contexts: "+rewrite(item.contexts)]:[]),
+            "Rules: "+rewrite(item.rules),"Keep text: true"].join("\n")+"\n";
+          if(new TextEncoder().encode(snippet).length>2048)return;
+          seenTargets.add(exact);suggestions.push(snippet);
+        };
+        for(const section of retained){
+          const item=visited.get(format(section))!;
+          if([...item.contexts,...item.rules].some(pin=>format(pin)===format(previous)))propose(section);
+          if(previous.kind==="rule")for(const context of item.contexts){
+            if(visited.get(format(context))!.rules.some(pin=>format(pin)===format(previous)))propose(context);
+          }
+        }
+        forks.push({previous,current:next,updated,retained,updatedCount,retainedCount,suggestions});
       }
     }
     return {forks,previousRevision:current?.revision,snapshot:{name:name!,revision:unchanged?current!.revision:randomUUID(),sections,contexts,rules},additions,removed,unchanged};

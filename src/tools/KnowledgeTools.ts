@@ -50,6 +50,12 @@ export class KnowledgeTools {
             lines.push(entry);
           }
           blocks.push("## Forked\n"+lines.join("\n"));
+          const suggestions:string[]=[];
+          for(const fork of written.forks)for(const snippet of fork.suggestions){
+            const entry="For "+pin(fork.previous)+" -> "+pin(fork.current)+":\n\n```markdown\n"+snippet+"```";
+            if(new TextEncoder().encode([...suggestions,entry].join("\n\n")).length<=4096)suggestions.push(entry);
+          }
+          if(suggestions.length)blocks.push("## Suggested rebinds\nSubmit each snippet separately with operation update after reviewing current revisions. Context edits create a new context revision; explicitly rebind selected sections afterward. Use usage discovery for additional or historical consumers.\n\n"+suggestions.join("\n\n"));
         }
         return blocks.join("\n\n")+"\n";
       })]

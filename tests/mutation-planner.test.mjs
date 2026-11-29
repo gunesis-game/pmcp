@@ -67,3 +67,19 @@ test("fork feedback identifies updated and retained sections from the final grap
  assert.deepEqual(retained.forks[0].retained,[b]);
  assert.equal(retained.forks[0].retainedCount,1);
 });
+
+test("context fork suggests a pinned association-only rebind preserving other bindings",async()=>{
+ const extra=pin("context","other","r1");
+ const snap={...snapshot,contexts:[old,extra]};
+ const records=[...values.filter(value=>value.reference.name!=="b"),item(b,"B",[old,extra]),item(extra,"Other")];
+ const planner=new MutationPlanner({snapshot:async()=>snap,lookup:async r=>records.find(v=>v.reference.kind===r.kind&&v.reference.name===r.name&&v.reference.revision===r.revision)});
+ const result=await planner.plan({operation:"update",markdown:markdown("## Context: oauth@r1\n\nchanged")},true);
+ const fork=result.forks[0];
+ const snippet=fork.suggestions.find(s=>s.includes("## Section: b@r1"));
+ assert.ok(snippet);
+ assert.ok(snippet.includes("Contexts: auth#context/oauth@"+fork.current.revision+", auth#context/other@r1"));
+ assert.ok(snippet.includes("Rules: none\nKeep text: true"));
+ assert.ok(!snippet.includes("\nB\n"));
+ const hidden=await planner.plan({operation:"update",markdown:markdown("## Context: oauth@r1\n\nchanged")});
+ assert.deepEqual(hidden.forks,[]);
+});

@@ -14,6 +14,7 @@ export interface DefinitionFork {
   readonly retained:readonly Pin[];
   readonly retainedCount:number;
   readonly updatedCount:number;
+  readonly suggestions:readonly string[];
 }
 export interface MutationPlan {
   readonly previousRevision?:string;
