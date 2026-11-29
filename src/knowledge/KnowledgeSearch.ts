@@ -1,0 +1,103 @@
+import { SearchCursor } from "./SearchCursor.ts";
+import type { SearchFilters, SearchPosition } from "./SearchCursor.ts";
+import type { Pin, Reference, ResolvedItem } from "./Reference.ts";
+import { ReferenceResolver } from "./ReferenceResolver.ts";
+
+type Candidate=SearchPosition & {revision:string;payload:string};
+type Source={
+  candidates:(filters:SearchFilters,after:SearchPosition|undefined,limit:number)=>Promise<readonly Candidate[]>;
+  allowsRead:(collection:string)=>Promise<boolean>;
+  lookup:(reference:Reference)=>Promise<ResolvedItem|undefined>;
+};
+
+const name="[a-z0-9]+(?:-[a-z0-9]+)*";
+const usagePattern=new RegExp("^("+name+")#(context|rule|section)/("+name+")(?:@([A-Za-z0-9_-]+))?$");
+
+/** Permission-filtered, bounded discovery. No semantic inference or paid search services. */
+export class KnowledgeSearch {
+  readonly #source:Source;
+  readonly #cursors:SearchCursor;
+  constructor(source:Source,cursors:SearchCursor){this.#source=source;this.#cursors=cursors;}
+
+  async search(principal:string,request:SearchFilters & {cursor?:string},signal?:AbortSignal):Promise<string>{
+    const {cursor,...provided}=request;
+    const resumed=cursor?this.#cursors.resume(principal,cursor,provided):undefined;
+    const filters=resumed?.filters??{...provided,limit:provided.limit??10,kinds:provided.kinds??["collection","section","context","rule"]};
+    const limit=filters.limit??10;
+    if(!Number.isSafeInteger(limit)||limit<1||limit>50|| (filters.query?.length??0)>2048||(filters.scope?.length??0)>50)throw new Error("INVALID_REQUEST: Invalid search limits.");
+    if(filters.query!==undefined&&filters.where_used!==undefined)throw new Error("INVALID_REQUEST: Use query or where_used.");
+    const target=filters.where_used?usagePattern.exec(filters.where_used):null;
+    if(filters.where_used&&!target)throw new Error("INVALID_REQUEST: Invalid usage reference.");
+    const permissions=new Map<string,boolean>();
+    const allowsRead=async(collection:string)=>{
+      signal?.throwIfAborted();
+      if(!permissions.has(collection))permissions.set(collection,await this.#source.allowsRead(collection)===true);
+      return permissions.get(collection)===true;
+    };
+    const resolver=new ReferenceResolver({allowsRead,lookup:r=>this.#source.lookup(r)});
+    if(target&&!await allowsRead(target[1]!))return "# Usage: "+filters.where_used+"\n\nNo results.\n";
+    const cache=new Map<string,ResolvedItem>();
+    let lookups=0;
+    const closure=async(pin:Pin,visited:Map<string,ResolvedItem>):Promise<boolean>=>{
+      const key=resolver.format(pin);
+      if(visited.has(key))return true;
+      if(visited.size>=256)throw new Error("RESOURCE_LIMIT: Search dependency limit exceeded.");
+      if(!await allowsRead(pin.collection))return false;
+      let item=cache.get(key);
+      if(!item){
+        if(++lookups>512)throw new Error("RESOURCE_LIMIT: Search lookup limit exceeded.");
+        item=await this.#source.lookup(pin);
+        if(!item||resolver.format(item.reference)!==key)return false;
+        cache.set(key,item);
+      }
+      visited.set(key,item);
+      for(const child of [...item.contexts,...item.rules])if(!await closure(child,visited))return false;
+      return true;
+    };
+    const heading=target?"# Usage: "+filters.where_used:"# Search results";
+    const blocks:string[]=[];
+    const query=filters.query?.toLowerCase()??"";
+    const candidates=await this.#source.candidates(filters,resumed?.position,129);
+    let position=resumed?.position,more=false;
+    for(const [index,candidate] of candidates.entries()){
+      signal?.throwIfAborted();
+      if(index>=128||blocks.length>=limit){more=true;break;}
+      position={collection:candidate.collection,kind:candidate.kind,name:candidate.name};
+      if(!await allowsRead(candidate.collection))continue;
+      const reference=candidate.kind==="collection"?candidate.collection:candidate.collection+"#"+candidate.kind+"/"+candidate.name;
+      if(query&&!((reference+" "+candidate.payload).toLowerCase().includes(query)))continue;
+      if(candidate.kind==="collection"){
+        // A collection listing exposes only its independently authorized identity.
+        // Do not derive excerpts from unresolved or inaccessible dependencies.
+        if(!target)blocks.push("## Result: "+reference+"\nRevision: "+candidate.revision+"\nBytes: unknown");
+        continue;
+      }
+      const pin={collection:candidate.collection,kind:candidate.kind as Pin["kind"],name:candidate.name,revision:candidate.revision};
+      const visited=new Map<string,ResolvedItem>();
+      if(!await closure(pin,visited))continue;
+      const item=visited.get(resolver.format(pin))!;
+      if(target){
+        const match=(p:Pin)=>p.collection===target[1]&&p.kind===target[2]&&p.name===target[3]&&(!target[4]||p.revision===target[4]);
+        if(![...visited.values()].some(v=>v!==item&&match(v.reference)))continue;
+        const exact=resolver.format(pin);
+        // A complete authorized direct association list, with inherited uses
+        // clearly distinguished. No snippet claims independent write permission.
+        const direct=[...item.contexts,...item.rules].some(match);
+        const lines=["## Used by: "+exact];
+        if(direct&&pin.kind!=="rule"){
+          lines.push("","```markdown","# Collection: "+pin.collection,"","## "+(pin.kind==="section"?"Section":"Context")+": "+pin.name+"@"+pin.revision);
+          if(pin.kind==="section")lines.push("Contexts: "+item.contexts.map(p=>resolver.format(p)).join(", "));
+          lines.push("Rules: "+(item.rules.map(p=>resolver.format(p)).join(", ")||"none"),"Keep text: true","```");
+        }else lines.push("","Inherited use through context; inspect the direct context rule association before editing.");
+        blocks.push(lines.join("\n"));
+      }else{
+        const excerpt=[...item.payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join("")
+          .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
+        blocks.push("## Result: "+reference+"\nRevision: "+pin.revision+"\nBytes: unknown"+(excerpt?"\n\n"+excerpt:""));
+      }
+    }
+    const output=[heading,...(blocks.length?blocks:["No results."]),...(more&&position?["Next: "+this.#cursors.issue(principal,filters,position)]:[])].join("\n\n")+"\n";
+    if(new TextEncoder().encode(output).length>65536)throw new Error("RESOURCE_LIMIT: Search response exceeds limit.");
+    return output;
+  }
+}
