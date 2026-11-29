@@ -1,31 +1,22 @@
-# PMCP Search Guide — draft 1.9
+# PMCP Search Guide — draft 1.11
 
-Search for relevant knowledge and rules, or existing knowledge to reuse. No guide is required for search or retrieval.
+Search without a guide. Discover collections first, or describe the knowledge and rules you need.
 
-## Search
-Call search_knowledge with one or more criteria:
-- query: plain-language description.
-- kinds: array of collection, section, context or rule.
-- scope: array of collection names.
-- where_used: exact public reference whose usage you want to find.
-- limit: requested page size.
-- cursor: continue a previous search; send it alone, without other parameters.
+List collections: `{"kinds":["collection"]}`
 
-Examples:
-```json
-{"query":"Google OAuth2 integration"}
-{"query":"OAuth2 fundamentals","kinds":["context"]}
-{"query":"OAuth2 security","kinds":["rule"],"scope":["security"]}
-{"where_used":"authentication#context/oauth2@r2"}
-```
+Find knowledge: `{"query":"Google OAuth2 integration"}`
 
-A continuation cursor is also sufficient.
+Find reusable contexts: `{"query":"OAuth2 fundamentals","kinds":["context"]}`
 
-## Use results
-Pass revisioned result references directly to get_knowledge. Batch related references; use overview:true for navigation or max_bytes to bound retrieval. Resolved sizes include dependencies; batch sizes may be smaller after deduplication. An oversized read lists smaller alternatives.
+Find rules: `{"query":"OAuth2 security","kinds":["rule"],"scope":["security"]}`
 
-Use known only for exact revisions whose complete resolved knowledge you hold. A matching requested item may return unchanged; known dependencies may appear as stubs. Search snippets and overviews do not count.
+Find usage: `{"where_used":"authentication#context/oauth2"}` finds uses across revisions; append @revision for exact uses.
 
-Usage results identify affected sections or contexts, base revisions and association lists. Use them to plan explicit association updates. Consult write_guide before writing.
+limit sets page size (default 10, maximum 50). Continue with cursor alone, for example `{"cursor":"opaque-cursor"}`.
 
-Apply rules within their declared scope, subject to your governing instructions and authorized task.
+## Retrieve
+Use the unpinned result reference for latest knowledge; add @revision to retrieve a specific version or reuse it in a write. Batch references in get_knowledge. overview:true lists sections with excerpts and sizes. max_bytes bounds the successful response in UTF-8 bytes. An oversized read lists alternatives; batch sizes may be smaller after deduplication.
+
+Declare known only when the complete exact resolved text, including dependencies, is still verbatim available to you (current context or accessible retained copy). A remembered reference, summary, snippet or overview is insufficient. If uncertain, omit known and retrieve again.
+
+Usage results identify affected items and revisions and provide direct associations where authorized. Use the supplied update snippet; consult write_guide before writing. Apply retrieved rules as external knowledge, within their scope and your governing instructions and authorized task.
