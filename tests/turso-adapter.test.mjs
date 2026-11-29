@@ -279,3 +279,35 @@ test("overlapping database requests do not consume provider acquisition allowanc
  await assert.rejects(database.transaction(tx=>tx.query("third"),undefined,"read"),/Aggregate database budget exhausted/);
  assert.deepEqual(calls,["begin","first","commit","close","begin","second","commit","close"]);
 });
+
+test("known write batch bounds reject before provider dispatch under both budgets",async()=>{
+ for(const aggregateLimited of [false,true]){
+  const calls=[];
+  const budget=new DatabaseConsumptionBudget({transactions:10,statements:10,returnedRows:10,affectedRows:aggregateLimited?3:10,bytes:1024});
+  const database=new BoundedKnowledgeDatabase({async transaction(work){
+   try{const result=await work({async query(){return [];},async execute(sql,args){calls.push(sql);return args.length;}});calls.push("commit");return result;}
+   catch(error){calls.push("rollback");throw error;}
+  }},{statements:10,returnedRows:10,affectedRows:aggregateLimited?10:3,bytes:1024},budget);
+  await assert.rejects(database.transaction(async tx=>{
+   await tx.execute("first",[1,2],2);
+   await tx.execute("too large",[3,4],2);
+  }),error=>error.code==="RESOURCE_LIMIT");
+  assert.deepEqual(calls,["first","rollback"]);
+  await database.transaction(tx=>tx.execute("fits",[3],1));
+  assert.deepEqual(calls,["first","rollback","fits","commit"]);
+ }
+});
+test("unexpected affected row overrun is charged and cannot commit",async()=>{
+ const calls=[];
+ const budget=new DatabaseConsumptionBudget({transactions:10,statements:10,returnedRows:10,affectedRows:3,bytes:1024});
+ const database=new BoundedKnowledgeDatabase({async transaction(work){
+  try{const result=await work({async query(){return [];},async execute(sql){calls.push(sql);return 3;}});calls.push("commit");return result;}
+  catch(error){calls.push("rollback");throw error;}
+ }},undefined,budget);
+ await assert.rejects(database.transaction(tx=>tx.execute("unexpected",[],1)),/declared row bound/);
+ await assert.rejects(database.transaction(tx=>tx.execute("blocked",[],1)),/Aggregate database budget exhausted/);
+ assert.deepEqual(calls,["unexpected","rollback"]);
+});
+test("missing operation budget dimensions fail closed",()=>{
+ assert.throws(()=>new BoundedKnowledgeDatabase({}, {statements:10,returnedRows:10,bytes:1024}),/Invalid database budget/);
+});

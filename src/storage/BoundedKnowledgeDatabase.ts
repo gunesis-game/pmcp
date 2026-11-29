@@ -10,7 +10,10 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
   readonly #limits:{statements:number;returnedRows:number;affectedRows:number;bytes:number};
   constructor(database:KnowledgeDatabase,limits={statements:1024,returnedRows:8192,affectedRows:4096,bytes:4194304},aggregate=new DatabaseConsumptionBudget()){
     this.#aggregate=aggregate;
-    for(const value of Object.values(limits))if(!Number.isSafeInteger(value)||value<1)throw new Error("Invalid database budget.");
+    for(const key of ["statements","returnedRows","affectedRows","bytes"] as const){
+      const value=limits[key];
+      if(!Number.isSafeInteger(value)||value<1)throw new Error("Invalid database budget.");
+    }
     this.#database=database;this.#limits={...limits};
   }
 
@@ -55,15 +58,22 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
           signal?.throwIfAborted();
           returned+=rows.length;bytes+=outputBytes;check();return rows;
         }),
-        execute:(sql,args=[])=>run(async()=>{
+        execute:(sql,args=[],maxAffectedRows)=>run(async()=>{
           if(mode==="read"){failed=true;throw new Error("Read-only transaction.");}
           if(affected>=this.#limits.affectedRows){failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Database write budget exceeded.");}
+          if(maxAffectedRows!==undefined){
+            if(!Number.isSafeInteger(maxAffectedRows)||maxAffectedRows<1)throw new Error("Invalid write row bound.");
+            if(maxAffectedRows>this.#limits.affectedRows-affected)throw new KnowledgeFailure("RESOURCE_LIMIT","Database write budget exceeded.");
+            this.#aggregate.admitWrite(maxAffectedRows);
+          }
           admit(sql,args,true);
-          const changes=await tx.execute(sql,args);
+          const changes=await tx.execute(sql,args,maxAffectedRows);
           if(!Number.isSafeInteger(changes)||changes<0){failed=true;throw new Error("Invalid database write result.");}
           this.#aggregate.result(0,changes,0);
           signal?.throwIfAborted();
-          affected+=changes;check();return changes;
+          affected+=changes;check();
+          if(maxAffectedRows!==undefined&&changes>maxAffectedRows)throw new Error("Database write exceeded declared row bound.");
+          return changes;
         })
       };
       try{

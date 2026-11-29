@@ -29,6 +29,11 @@ export class DatabaseConsumptionBudget {
     if(!Number.isSafeInteger(bytes)||bytes<0||bytes>this.#limits.bytes-this.#used.bytes)this.#denied();
     this.#used.statements++;this.#used.bytes+=bytes;
   }
+  admitWrite(maxAffectedRows:number){
+    this.#check(true);
+    if(!Number.isSafeInteger(maxAffectedRows)||maxAffectedRows<1)throw new Error("Invalid write row bound.");
+    if(maxAffectedRows>this.#limits.affectedRows-this.#used.affectedRows)this.#denied();
+  }
   result(returnedRows:number,affectedRows:number,bytes:number){
     const entries=[["returnedRows",returnedRows],["affectedRows",affectedRows],["bytes",bytes]] as const;
     for(const [key,value] of entries){
