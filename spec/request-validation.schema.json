@@ -79,46 +79,6 @@
             "cursor"
           ]
         }
-      ],
-      "allOf": [
-        {
-          "if": {
-            "required": [
-              "cursor"
-            ]
-          },
-          "then": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "query"
-                  ]
-                },
-                {
-                  "required": [
-                    "where_used"
-                  ]
-                },
-                {
-                  "required": [
-                    "kinds"
-                  ]
-                },
-                {
-                  "required": [
-                    "scope"
-                  ]
-                },
-                {
-                  "required": [
-                    "limit"
-                  ]
-                }
-              ]
-            }
-          }
-        }
       ]
     },
     "get-knowledge": {
