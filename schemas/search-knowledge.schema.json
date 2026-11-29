@@ -38,7 +38,7 @@
     },
     "cursor": {
       "type": "string",
-      "description": "Continue the previous search; send this alone."
+      "description": "Continue the previous search. Prefer cursor alone; extra fields must match the original search."
     }
   },
   "required": [],
