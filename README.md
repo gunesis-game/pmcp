@@ -129,3 +129,7 @@ Five tools. Five internal entities. Four public concepts. One canonical format.
 ## Dependency workflow credentials
 
 Create a fine-grained personal access token restricted to `gunesis-game/pmcp` with repository Contents: Read and write (Metadata: Read is implicit). Add it under Settings → Secrets and variables → Actions as `PMCP_LOCKFILE_TOKEN`. Use a short expiry and rotate it. A GitHub App installation token can replace the PAT with appropriate integration changes. The default GITHUB_TOKEN cannot trigger normal push-based CI. Do not paste tokens into repository files or chat. Main branch protection must permit the authorized token to push without force; do not weaken other protection rules. To retry after a failed audit or concurrent main update, use Actions → PMCP dependency update → Run workflow on main. Dependency changes are not accepted for deployment until the audited lockfile commit passes normal CI.
+
+## Temporary telemetry
+
+Store security diagnostics in a separate ephemeral local SQLite file, `data/telemetry.sqlite`, using native node:sqlite. Keep the newest 10,000 events by default; prune on insert. No secrets, request bodies, knowledge or identifying network/session data. No scheduled cleanup, external export or observation interface. Telemetry is best effort and must never weaken security enforcement. Configure SqliteTelemetryStore at deployment; disk loss may erase logs. Durable audit history is not promised.

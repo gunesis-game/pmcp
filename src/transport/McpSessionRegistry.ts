@@ -6,6 +6,7 @@ import { ToolCatalog } from "../tools/ToolCatalog.ts";
 import type { GuideConsultation } from "../security/GuideConsultation.ts";
 import type { GuideDeliveryStore, GuideScope } from "../security/GuideDeliveryStore.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
+import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
 
 type Identity = { principal: string; credentialId?: string; scopes: readonly string[]; authInfo?: McpHandlerRequestOptions["authInfo"] };
 type Factory = (identity: Identity, context: McpRequestContext) => ConstructorParameters<typeof ToolBoundary>[0] | Promise<ConstructorParameters<typeof ToolBoundary>[0]>;
@@ -20,6 +21,7 @@ type Session = {
 export class McpSessionRegistry {
   readonly #sessions = new Map<string, Session>();
   readonly #limiter: RateLimiter;
+  readonly #telemetry?: SqliteTelemetryStore;
   readonly #handlers: Factory;
   readonly #policy: GuideConsultation;
   readonly #store: GuideDeliveryStore;
@@ -28,13 +30,14 @@ export class McpSessionRegistry {
   readonly #clock: () => number;
 
   constructor(config: { limiter: RateLimiter; handlers: Factory; policy: GuideConsultation; store: GuideDeliveryStore;
-    capacity?: number; ttlMs?: number; clock?: () => number }) {
+    capacity?: number; ttlMs?: number; clock?: () => number; telemetry?: SqliteTelemetryStore }) {
     this.#capacity = config.capacity ?? 256;
     this.#ttl = config.ttlMs ?? 900000;
     if (!config.limiter || !config.policy || !config.store || typeof config.handlers !== "function" ||
         !Number.isSafeInteger(this.#capacity) || this.#capacity < 1 || this.#capacity > 10000 ||
         !Number.isSafeInteger(this.#ttl) || this.#ttl < 1 || this.#ttl > 86400000) throw new Error("Invalid MCP session configuration.");
     this.#limiter = config.limiter;
+    this.#telemetry = config.telemetry;
     this.#handlers = config.handlers;
     this.#policy = config.policy;
     this.#store = config.store;
@@ -78,7 +81,7 @@ export class McpSessionRegistry {
           const boundary = new ToolBoundary(await this.#handlers(active.identity, {
             era: "legacy", authInfo: active.identity.authInfo, requestInfo: active.request
           }), { limiter: this.#limiter, principal: active.identity.principal, scopes: active.identity.scopes },
-          { policy: this.#policy, scope });
+          { policy: this.#policy, scope }, this.#telemetry);
           return boundary.callTool(call.params.name, call.params.arguments ?? {});
         });
         await server.connect(transport);
@@ -114,6 +117,7 @@ export class McpSessionRegistry {
   }
 
   #error(status: number, problem: string) {
+    this.#telemetry?.record(status === 429 ? "session_limited" : status >= 500 ? "session_unavailable" : "session_denied");
     return new Response(problem, { status, headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8",
       ...(status === 429 ? { "Retry-After": "1" } : {}) } });
   }

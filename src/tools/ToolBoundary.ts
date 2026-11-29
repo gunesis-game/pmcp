@@ -1,4 +1,5 @@
 import type { RateLimiter } from "../security/RateLimiter.ts";
+import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
 import type { GuideConsultation } from "../security/GuideConsultation.ts";
 import type { GuideScope } from "../security/GuideDeliveryStore.ts";
 import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
@@ -18,11 +19,13 @@ export class ToolBoundary {
   readonly #handlers: ReadonlyMap<string, Handler>;
 
   readonly #quota;
+  readonly #telemetry?: SqliteTelemetryStore;
   readonly #consultation: Consultation | undefined;
   readonly #rateFeedback = new RateLimitFeedback();
 
-  constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string; scopes: readonly string[] }, consultation?: Consultation) {
+  constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string; scopes: readonly string[] }, consultation?: Consultation, telemetry?: SqliteTelemetryStore) {
     if (!quota?.limiter || !quota.principal || !Array.isArray(quota.scopes)) throw new Error("Authenticated operation quota is required.");
+    this.#telemetry = telemetry;
     this.#quota = { ...quota, scopes: [...quota.scopes] };
     this.#handlers = new Map(handlers);
     if (consultation && (consultation.scope.principal !== quota.principal || !consultation.policy)) {
@@ -39,32 +42,51 @@ export class ToolBoundary {
     {
       try {
         const decision = await this.#quota.limiter.operation(this.#quota.principal, name);
-        if (!decision.allowed) return { content: [{ type: "text", text: this.#rateFeedback.markdown(decision.retryAfterSeconds) }], isError: true };
+        if (!decision.allowed) {
+          this.#telemetry?.record("operation_limited", name);
+          return { content: [{ type: "text", text: this.#rateFeedback.markdown(decision.retryAfterSeconds) }], isError: true };
+        }
       } catch {
+        this.#telemetry?.record("protection_unavailable", name);
         return { content: [{ type: "text", text: "# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n" }], isError: true };
       }
     }
     const tool = this.#catalog.get(name);
     if (tool) {
       const required = name.startsWith("write_") ? "pmcp:write" : "pmcp:read";
-      if (!this.#quota.scopes.includes(required)) return { content: [{ type: "text", text: "# Error: FORBIDDEN\n\nProblem: Insufficient permission for this operation.\n" }], isError: true };
+      if (!this.#quota.scopes.includes(required)) {
+        this.#telemetry?.record("permission_denied", name);
+        return { content: [{ type: "text", text: "# Error: FORBIDDEN\n\nProblem: Insufficient permission for this operation.\n" }], isError: true };
+      }
     }
     const result = this.#validator.validate(name, args);
     if (!result.valid) {
+      this.#telemetry?.record("request_invalid", name);
       return { content: [{ type: "text", text: this.#feedback.format(name, result.errors, result.unknownTool) }], isError: true };
     }
     if (name === "write_guide" || name === "write_knowledge") {
       // A transport without verified session/credential context cannot enable writes.
-      if (!this.#consultation) return this.#result({
+      if (!this.#consultation) {
+        this.#telemetry?.record("guide_unavailable", name);
+        return this.#result({
         markdown: "# Error: UNAVAILABLE\n\nProblem: Verified guide consultation is unavailable.\n", isError: true
-      });
+        });
+      }
       const { policy, scope } = this.#consultation;
-      if (name === "write_guide") return this.#result(await policy.deliver(scope));
+      if (name === "write_guide") {
+        const delivery = await policy.deliver(scope);
+        if (delivery.isError) this.#telemetry?.record("guide_unavailable", name);
+        return this.#result(delivery);
+      }
       const denied = await policy.beforeWrite(scope);
-      if (denied) return this.#result(denied);
+      if (denied) {
+        if (denied.markdown.startsWith("# Error: UNAVAILABLE\n")) this.#telemetry?.record("guide_unavailable", name);
+        return this.#result(denied);
+      }
     }
     const handler = this.#handlers.get(name);
     if (!handler) {
+      this.#telemetry?.record("handler_unavailable", name);
       return { content: [{ type: "text", text: "# Error: UNAVAILABLE\n\nProblem: This operation is not implemented.\n" }], isError: true };
     }
     return this.#result(await handler(args));

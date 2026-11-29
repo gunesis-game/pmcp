@@ -6,6 +6,7 @@ import { IngressGate } from "../security/IngressGate.ts";
 import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
+import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
 import { McpSessionRegistry } from "./McpSessionRegistry.ts";
 import type { GuideConsultation } from "../security/GuideConsultation.ts";
 import type { GuideDeliveryStore } from "../security/GuideDeliveryStore.ts";
@@ -16,6 +17,7 @@ type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
 /** The host supplies verified network identity and an authentication implementation, not client headers. */
 export class McpEndpoint {
   readonly #limiter: RateLimiter;
+  readonly #telemetry?: SqliteTelemetryStore;
   readonly #ingress: IngressGate;
   readonly #concurrency: ConcurrencyLimiter;
   readonly #feedback = new RateLimitFeedback();
@@ -28,6 +30,7 @@ export class McpEndpoint {
 
   constructor(config: {
     limiter: RateLimiter;
+    telemetry?: SqliteTelemetryStore;
     concurrency: ConcurrencyLimiter;
     authenticate: (request: Request) => Promise<Identity | Response | undefined>;
     handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
@@ -40,6 +43,7 @@ export class McpEndpoint {
         typeof config.metadata !== "function" || typeof config.handlersFor !== "function" || !config.hosts?.length ||
         !Array.isArray(config.origins)) throw new Error("Explicit security configuration is required.");
     this.#limiter = config.limiter;
+    this.#telemetry = config.telemetry;
     this.#concurrency = config.concurrency;
     this.#ingress = new IngressGate(config.limiter);
     this.#authenticate = config.authenticate;
@@ -47,12 +51,15 @@ export class McpEndpoint {
     this.#handlersFor = config.handlersFor;
     this.#hosts = [...config.hosts];
     this.#origins = [...config.origins];
-    if (config.sessions) this.#sessions = new McpSessionRegistry({ ...config.sessions, limiter: config.limiter, handlers: config.handlersFor });
+    if (config.sessions) this.#sessions = new McpSessionRegistry({ ...config.sessions, limiter: config.limiter, handlers: config.handlersFor, telemetry: config.telemetry });
   }
 
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
     const limited = await this.#ingress.check(trustedPeer);
-    if (limited) return limited;
+    if (limited) {
+      this.#telemetry?.record(limited.status === 429 ? "ingress_limited" : "protection_unavailable");
+      return limited;
+    }
     return this.#withSlot(() => this.#concurrency.ingress(), () => this.#authenticated(request));
   }
 
@@ -61,11 +68,15 @@ export class McpEndpoint {
     try {
       release = await acquire();
     } catch {
+      this.#telemetry?.record("protection_unavailable");
       return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n", {
         status: 503, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" }
       });
     }
-    if (!release) return this.#feedback.response(1);
+    if (!release) {
+      this.#telemetry?.record("concurrency_limited");
+      return this.#feedback.response(1);
+    }
     try {
       return await work();
     } finally {
@@ -75,22 +86,27 @@ export class McpEndpoint {
 
   async #authenticated(request: Request): Promise<Response> {
     const hostRejected = hostHeaderValidationResponse(request, this.#hosts);
-    if (hostRejected) return hostRejected;
+    if (hostRejected) { this.#telemetry?.record("host_denied"); return hostRejected; }
     const metadata = this.#metadata(request);
     if (metadata) return metadata;
     const rejected = originValidationResponse(request, this.#origins);
-    if (rejected) return rejected;
+    if (rejected) { this.#telemetry?.record("origin_denied"); return rejected; }
     let identity: Identity | Response | undefined;
     try {
       identity = await this.#authenticate(request);
     } catch {
+      this.#telemetry?.record("authentication_unavailable");
       return new Response("# Error: UNAVAILABLE\n\nProblem: Authentication unavailable.\n", {
         status: 503, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" }
       });
     }
-    if (identity instanceof Response) return identity;
+    if (identity instanceof Response) {
+      this.#telemetry?.record(identity.status >= 500 ? "authentication_unavailable" : "authentication_denied");
+      return identity;
+    }
     if (!identity || !Array.isArray(identity.scopes) || typeof identity.principal !== "string" || !identity.principal.length ||
         identity.principal.length > 256) {
+      this.#telemetry?.record("authentication_denied");
       return new Response("# Error: FORBIDDEN\n\nProblem: Authentication required.\n", {
         status: 401, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", "WWW-Authenticate": "Bearer" }
       });
@@ -105,7 +121,7 @@ export class McpEndpoint {
       // This SDK handler is stateless; do not infer a verified session from a request header.
       // ToolBoundary refuses write tools until a verified consultation scope is supplied.
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
-        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes });
+        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, undefined, this.#telemetry);
       const server = new Server(
         { name: "pmcp", version: "0.1.0" },
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
