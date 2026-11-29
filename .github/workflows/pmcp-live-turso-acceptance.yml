@@ -63,7 +63,7 @@ jobs:
         env:
           TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        run: node scripts/live-turso-acceptance.mjs
+        run: node scripts/live-turso-readonly-probe.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   cleanup-git-workflow-history:
