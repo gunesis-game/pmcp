@@ -90,6 +90,9 @@ export class ToolBoundary {
   }
 
   #result(response: HandlerResult) {
+    if(new TextEncoder().encode(response.markdown).length>65536){
+      return {content:[{type:"text",text:"# Error: RESOURCE_LIMIT\n\nProblem: Response exceeds server budget. Check current knowledge before retrying a write.\n"}],isError:true};
+    }
     return { content: [{ type: "text", text: response.markdown }], ...(response.isError ? { isError: true } : {}) };
   }
 }

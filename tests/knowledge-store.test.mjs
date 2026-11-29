@@ -1,3 +1,4 @@
+import { WriteAcknowledgement } from "../src/tools/WriteAcknowledgement.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
@@ -111,5 +112,19 @@ test("historical retrieval distinguishes missing revisions only for visible iden
   await assert.rejects(store.read(identity,{references:["auth@missing"]}),/NOT_FOUND/);
   const current=await store.read(reader,{references:["auth#context/oauth"],known:["auth#context/oauth@missing"]});
   assert.match(current,/New context/);
+ }finally{db.close();}
+});
+
+test("acknowledgement admission rejects a mutation before any publication",async()=>{
+ const {db,store}=fixture();
+ try{
+  const before=db.prepare("SELECT total_changes() AS n").get().n;
+  const name="a".repeat(900);
+  const markdown="# Collection: auth\n\n"+Array.from({length:80},(_,i)=>"## Context: "+name+"-"+i+"\n\nShared.\n").join("\n");
+  await assert.rejects(store.write(identity,{operation:"create",markdown},undefined,receipt=>new WriteAcknowledgement().render(receipt)),error=>error.code==="RESOURCE_LIMIT");
+  assert.equal(db.prepare("SELECT total_changes() AS n").get().n,before);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM collections").get().n,0);
+  const response=await store.write(identity,{operation:"create",markdown:input},undefined,receipt=>new WriteAcknowledgement().render(receipt));
+  assert.match(response,/# Written: auth@/);
  }finally{db.close();}
 });

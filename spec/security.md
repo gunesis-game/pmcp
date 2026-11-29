@@ -61,3 +61,7 @@ Before JOSE verification, require canonical unpadded base64url segments and stri
 ## Strict transport JSON preflight
 
 After ingress, authentication and principal concurrency admission, but before SDK dispatch, POST bodies are bounded to 256 KiB and decoded as strict UTF-8 JSON. Reject duplicate decoded object keys, invalid Unicode, excessive depth/token counts and lossy numbers. Reject JSON-RPC batches; individual messages are passed to the official SDK using their original bytes, not reconstructed argument objects. Malformed requests return sanitized JSON-RPC errors with null id and no-store. No tool is dispatched for rejected bodies. This preflight does not replace SDK protocol validation or authenticated per-operation quotas for dispatched calls. The production listener separately bounds inbound body collection and its deadline.
+
+## Response admission before publication
+
+The public write acknowledgement is rendered and checked against the 65,536 UTF-8 byte tool response cap inside the transaction, before any publication statements. All changed and removed references remain mandatory; oversized acknowledgements reject the entire mutation rather than silently truncating them. Optional fork and suggestion blocks retain their existing bounded output. ToolBoundary also enforces the same maximum on every tool response, independently of the 1 MiB transport cap. Network loss and cancellation after commit remain possible; verify current knowledge before retrying uncertain writes.

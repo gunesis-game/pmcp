@@ -1,3 +1,4 @@
+import type { WriteReceipt } from "../tools/WriteAcknowledgement.ts";
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import { KnowledgeReader } from "../knowledge/KnowledgeReader.ts";
 import { KnowledgeSearch } from "../knowledge/KnowledgeSearch.ts";
@@ -17,7 +18,9 @@ export class KnowledgeStore {
   readonly #cursors=new SearchCursor();
   constructor(database:KnowledgeDatabase){this.#database=database;}
 
-  async write(identity:Identity,request:Request,signal?:AbortSignal){
+  async write(identity:Identity,request:Request,signal?:AbortSignal):Promise<WriteReceipt>;
+  async write<T>(identity:Identity,request:Request,signal:AbortSignal|undefined,prepare:(receipt:WriteReceipt)=>T):Promise<T>;
+  async write<T>(identity:Identity,request:Request,signal?:AbortSignal,prepare?:(receipt:WriteReceipt)=>T):Promise<WriteReceipt|T>{
     if(!identity.principal || !identity.scopes.includes("pmcp:write"))throw new Error("FORBIDDEN: Write scope required.");
     return this.#database.transaction(async tx=>{
       signal?.throwIfAborted();
@@ -33,12 +36,14 @@ export class KnowledgeStore {
         }
         throw error;
       });
+      // Do not expose resolved payloads or dependency details to write-only callers.
+      const receipt:WriteReceipt={collection:plan.snapshot.name,revision:plan.snapshot.revision,unchanged:plan.unchanged,
+        changed:plan.additions.map(item=>({...item.reference,bytes:new TextEncoder().encode(item.payload).length})),removed:plan.removed,forks:plan.forks??[]};
+      const response=prepare?prepare(receipt):receipt;
       signal?.throwIfAborted();
       await new KnowledgePublisher(tx).publish(plan);
       signal?.throwIfAborted();
-      // Do not expose resolved payloads or dependency details to write-only callers.
-      return {collection:plan.snapshot.name,revision:plan.snapshot.revision,unchanged:plan.unchanged,
-        changed:plan.additions.map(item=>({...item.reference,bytes:new TextEncoder().encode(item.payload).length})),removed:plan.removed,forks:plan.forks??[]};
+      return response;
     },signal);
   }
 
