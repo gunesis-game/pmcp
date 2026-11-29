@@ -1,8 +1,8 @@
-# PMCP Writing Guide — draft 1.11
+# PMCP Writing Guide — draft 1.12
 
-Consult before writing; skipping this step costs a full retry. Search for reusable knowledge. Sections present perspectives, contexts supply background, rules constrain within scope and governing instructions.
+Consult before writing; skipping costs a full retry. Fetch again if instructions are no longer available. Search for reuse. Sections present perspectives; contexts supply background; rules are author-asserted constraints.
 
-Call write_knowledge with operation and markdown. The collection heading names the target; do not repeat it as a parameter. One collection per call.
+Call write_knowledge with operation and markdown. The heading names the sole target; do not repeat it.
 
 ## 1. Create
 operation: create. New names have no revision. Use lowercase kebab-case.
@@ -38,12 +38,11 @@ operation: update. Copy the base item revision and edit its body. A stale collec
 Selection: section/google-login
 
 ## Section: google-login@r3
-Contexts: authentication#context/oauth2@r2
 
 Use the authorization code flow.
 ```
 
-Update preserves omitted items. Keep existing associations when editing ordinary bodies by explicitly listing them; Rules: none clears direct rules. Context rules still apply. Replace requires a complete collection, current collection revision and operation: replace. Never replace from a partial read.
+Update preserves omitted items AND omitted association lists. Explicit lists replace; Rules: none clears direct rules, not inherited rules. Replace needs a complete collection and current collection revision; never replace a partial read.
 
 ## 3. Add or remove sections
 operation: update. New section names must be unique. Additions append, even if an unrelated collection revision changed.
@@ -70,15 +69,15 @@ Contexts: authentication#context/oauth2@r4
 Keep text: true
 ```
 
-Keep text preserves existing information; omitted association lists stay unchanged. Use comma-separated references. Use short names for submitted local definitions; pin external or omitted definitions as collection#kind/name@revision. A pinned reference stays fixed. Collection-level Contexts supplies defaults; explicit section lists replace defaults.
+Keep text preserves information. Lists are comma-separated. A short local name uses the submitted definition, else its existing binding, else the current local definition for a new association. Pin external or historical targets as collection#kind/name@revision. Defaults apply to new sections only in updates; explicit lists replace defaults. Reads show explicit contexts. Unselected bindings stay unchanged; forks report retained uses.
 
 ## Other forms
-Reuse: pinned-section-ref copies complete section knowledge; no association overrides. Same text as: pinned-item-ref copies information only; specify associations. Already held: true preserves an exact existing definition. None of these forms has a literal body. Do not edit read-only dependencies or paste navigation/status blocks. Never copy a base revision to another identity.
+Reuse: pinned-section-ref copies complete section knowledge; no association overrides. Same text as: pinned-item-ref copies information only; specify associations. Already held: true preserves an exact existing definition. These forms omit the body. Do not edit read-only dependencies or paste navigation/status blocks. Never copy a base revision to another identity.
 
 Rules may use Schema: pinned-rule-ref to reuse a schema, or Schema: inline with a fenced pmcp-schema JSON Schema followed by fenced json. Preserve all fields.
 
-Use reserved headings # Collection:, ## Section:, ## Context:, ## Rule:, # Dependencies (read-only). Put metadata below the heading and separate the body with a blank line. Ordinary Markdown headings and code fences are content. For literal reserved syntax or exact boundary whitespace, use a tilde fence with info string pmcp-payload, longer than any leading tilde run in the body. The LF before its closing fence is a delimiter; add an extra LF to retain a trailing LF.
+Reserved headings are # Collection:, ## Section:, ## Context:, ## Rule:, # Dependencies (read-only). Put labels below headings, then a blank line and body. Other Markdown headings and code fences are content. For literal reserved syntax or exact boundary whitespace, use a tilde fence with info string pmcp-payload, longer than any leading tilde run in the body. The LF before its closing fence is a delimiter; add an extra LF to retain a trailing LF.
 
 UTF-8 payload limits: context 4,096; section 2,048; rule 2,048 (validated JSON). Metadata excluded. Keep items focused.
 
-Rejections publish nothing. Correct errors and review conflicts before retrying. Never silently overwrite or rebase.
+Rejections publish nothing. Correct errors and review conflicts before retrying.
