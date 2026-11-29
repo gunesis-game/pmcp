@@ -1,0 +1,644 @@
+{
+  "search-guide": [
+    [
+      true,
+      {}
+    ],
+    [
+      false,
+      {
+        "query": "OAuth2"
+      }
+    ],
+    [
+      false,
+      null
+    ]
+  ],
+  "write-guide": [
+    [
+      true,
+      {}
+    ],
+    [
+      false,
+      {
+        "guide_version": "1"
+      }
+    ],
+    [
+      false,
+      []
+    ]
+  ],
+  "search-knowledge": [
+    [
+      true,
+      {
+        "query": "OAuth2"
+      }
+    ],
+    [
+      true,
+      {
+        "kinds": [
+          "context",
+          "rule"
+        ]
+      }
+    ],
+    [
+      true,
+      {
+        "scope": [
+          "authentication"
+        ],
+        "limit": 5
+      }
+    ],
+    [
+      true,
+      {
+        "where_used": "authentication#context/oauth2@r2"
+      }
+    ],
+    [
+      true,
+      {
+        "where_used": "authentication#rule/pkce"
+      }
+    ],
+    [
+      true,
+      {
+        "cursor": "opaque-cursor"
+      }
+    ],
+    [
+      false,
+      {}
+    ],
+    [
+      false,
+      {
+        "query": "  "
+      }
+    ],
+    [
+      false,
+      {
+        "limit": 3
+      }
+    ],
+    [
+      false,
+      {
+        "limit": 0,
+        "query": "OAuth2"
+      }
+    ],
+    [
+      true,
+      {
+        "limit": 50,
+        "query": "OAuth2"
+      }
+    ],
+    [
+      false,
+      {
+        "limit": 51,
+        "query": "OAuth2"
+      }
+    ],
+    [
+      false,
+      {
+        "limit": 1.5,
+        "query": "OAuth2"
+      }
+    ],
+    [
+      false,
+      {
+        "limit": 9007199254740992,
+        "query": "OAuth2"
+      }
+    ],
+    [
+      false,
+      {
+        "kinds": [
+          "frame"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "kinds": [
+          "context",
+          "context"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "scope": []
+      }
+    ],
+    [
+      false,
+      {
+        "scope": [
+          "Authentication"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "where_used": "authentication"
+      }
+    ],
+    [
+      false,
+      {
+        "where_used": "authentication#context/oauth2@r2\n"
+      }
+    ],
+    [
+      true,
+      {
+        "cursor": "opaque",
+        "query": "oauth"
+      }
+    ],
+    [
+      true,
+      {
+        "cursor": "opaque",
+        "limit": 2
+      }
+    ],
+    [
+      false,
+      {
+        "cursor": "opaque",
+        "limit": 51
+      }
+    ],
+    [
+      false,
+      {
+        "cursor": "opaque",
+        "kinds": [
+          "invalid"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "query": "x",
+        "unexpected": true
+      }
+    ]
+  ],
+  "get-knowledge": [
+    [
+      true,
+      {
+        "references": [
+          "authentication"
+        ]
+      }
+    ],
+    [
+      true,
+      {
+        "references": [
+          "authentication@r8"
+        ],
+        "overview": true
+      }
+    ],
+    [
+      true,
+      {
+        "references": [
+          "authentication#section/login",
+          "security#rule/pkce@r2"
+        ],
+        "known": [
+          "authentication#context/oauth2@r2"
+        ],
+        "max_bytes": 4096
+      }
+    ],
+    [
+      true,
+      {
+        "references": [
+          "authentication"
+        ],
+        "known": [
+          "authentication@r8"
+        ]
+      }
+    ],
+    [
+      false,
+      {}
+    ],
+    [
+      false,
+      {
+        "references": []
+      }
+    ],
+    [
+      false,
+      {
+        "references": "authentication"
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication",
+          "authentication"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication#frame/login"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication#section/Login"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication@"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication\n"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "known": [
+          "authentication"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "known": []
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": 0
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": 1
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": 1023
+      }
+    ],
+    [
+      true,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": 1024
+      }
+    ],
+    [
+      true,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": 16384
+      }
+    ],
+    [
+      true,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": 65536
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": 65537
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "max_bytes": true
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "overview": "true"
+      }
+    ],
+    [
+      false,
+      {
+        "references": [
+          "authentication"
+        ],
+        "if_revision": {
+          "authentication": "r8"
+        }
+      }
+    ]
+  ],
+  "write-knowledge": [
+    [
+      true,
+      {
+        "operation": "create",
+        "markdown": "# Collection: authentication\n"
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "replace",
+        "markdown": "# Collection: authentication@r8\n"
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "update",
+        "markdown": "# Collection: authentication\n"
+      }
+    ],
+    [
+      true,
+      {
+        "collection": "authentication@r8",
+        "operation": "update",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "update",
+        "markdown": "# Collection: authentication@r8\n",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      false,
+      {}
+    ],
+    [
+      false,
+      {
+        "operation": "create"
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "create",
+        "markdown": " "
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "create",
+        "markdown": "# Collection: authentication\n",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "create",
+        "markdown": "# Collection: authentication\n",
+        "base_revision": "r8"
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "replace",
+        "markdown": "# Collection: authentication\n",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "replace",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "replace"
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "update"
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "update",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "collection": "authentication@r8",
+        "operation": "update",
+        "remove": [
+          "authentication#section/legacy"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "collection": "authentication@r8",
+        "operation": "update",
+        "remove": []
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "remove",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "collection": "Authentication@r8",
+        "operation": "update",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "update",
+        "markdown": "# Collection: authentication\n",
+        "guide_version": "1"
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "update",
+        "collection": "authentication",
+        "remove": [
+          "authentication#section/legacy@r3"
+        ]
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "update",
+        "collection": "authentication",
+        "markdown": "# Collection: authentication\n"
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "update",
+        "collection": "authentication@r8",
+        "markdown": "# Collection: authentication@r8\n"
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "create",
+        "collection": "authentication",
+        "markdown": "# Collection: authentication\n"
+      }
+    ],
+    [
+      true,
+      {
+        "operation": "replace",
+        "collection": "authentication@r8",
+        "markdown": "# Collection: authentication@r8\n"
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "create",
+        "collection": "authentication@r8",
+        "markdown": "# Collection: authentication\n"
+      }
+    ],
+    [
+      false,
+      {
+        "operation": "update",
+        "collection": "authentication@r8",
+        "remove": [
+          "authentication#context/oauth2@r2"
+        ]
+      }
+    ]
+  ]
+}

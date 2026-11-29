@@ -13,6 +13,7 @@
     "audit": "pnpm audit --audit-level high"
   },
   "dependencies": {
+    "@cfworker/json-schema": "4.1.6",
     "mdast-util-from-markdown": "2.1.0"
   }
 }
