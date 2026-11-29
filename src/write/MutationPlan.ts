@@ -20,4 +20,3 @@ export interface MutationPlan {
 
 export type WriteReceipt={collection:string;revision:string;unchanged:boolean;changed:readonly (Pin&{bytes:number})[];removed:readonly Pin[];forks:readonly DefinitionFork[]};
 
-export type { CollectionSnapshot } from "../knowledge/Reference.ts";
