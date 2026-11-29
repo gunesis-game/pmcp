@@ -32,10 +32,6 @@ export class ReferenceResolver {
     return {collection,kind,name:match[1]!,...(match[2]?{revision:match[2]}:{})};
   }
 
-  format(reference:Reference):string {
-    return ReferenceFormat.format(reference);
-  }
-
   async resolve(reference:Reference):Promise<ResolvedItem> {
     const result=await this.#source.lookup(reference);
     if (!result || !result.reference.revision || result.reference.collection!==reference.collection ||
