@@ -1,8 +1,6 @@
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
-import type { Pin } from "../knowledge/Reference.ts";
-import type { DefinitionFork } from "../write/MutationPlan.ts";
+import type { WriteReceipt } from "../write/MutationPlan.ts";
 
-export type WriteReceipt={collection:string;revision:string;unchanged:boolean;changed:readonly (Pin&{bytes:number})[];removed:readonly Pin[];forks:readonly DefinitionFork[]};
 
 /** Render and admit the exact public acknowledgement before publication. */
 export class WriteAcknowledgement {

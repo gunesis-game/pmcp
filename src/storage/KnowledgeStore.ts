@@ -1,4 +1,4 @@
-import type { WriteReceipt } from "../tools/WriteAcknowledgement.ts";
+import type { WriteReceipt } from "../write/MutationPlan.ts";
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import { KnowledgeReader } from "../knowledge/KnowledgeReader.ts";
 import { KnowledgeSearch } from "../knowledge/KnowledgeSearch.ts";

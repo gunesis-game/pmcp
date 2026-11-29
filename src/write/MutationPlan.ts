@@ -24,3 +24,5 @@ export interface MutationPlan {
   readonly unchanged:boolean;
   readonly forks?:readonly DefinitionFork[];
 }
+
+export type WriteReceipt={collection:string;revision:string;unchanged:boolean;changed:readonly (Pin&{bytes:number})[];removed:readonly Pin[];forks:readonly DefinitionFork[]};
