@@ -11,6 +11,9 @@ const tables={
 /** Indexed reads against a single database transaction. Not a public authorization boundary. */
 export class KnowledgeRows {
   readonly #tx:KnowledgeTransaction;
+  // One instance belongs to one transaction, before any publication.
+  readonly #resolved=new Map<string,ResolvedItem>();
+  readonly #current=new Map<string,string>();
   constructor(tx:KnowledgeTransaction){this.#tx=tx;}
 
   async snapshot(collection:string, exactRevision?:string):Promise<CollectionSnapshot|undefined>{
@@ -28,13 +31,18 @@ export class KnowledgeRows {
 
   async lookup(ref:Reference):Promise<ResolvedItem|undefined>{
     const table=tables[ref.kind];
-    let revision=ref.revision;
+    const identity=JSON.stringify([ref.collection,ref.kind,ref.name]);
+    let revision=ref.revision??this.#current.get(identity);
     if(revision===undefined){
       const row=(await this.#tx.query("SELECT m.revision FROM collection_heads h JOIN "+table.membership+
         " m ON m.collection=h.collection AND m.collection_revision=h.revision WHERE h.collection=? AND m.name=?",[ref.collection,ref.name]))[0];
       if(!row)return undefined;
       revision=String(row.revision);
+      if(this.#current.size<4096)this.#current.set(identity,revision);
     }
+    const key=JSON.stringify([ref.collection,ref.kind,ref.name,revision]);
+    const held=this.#resolved.get(key);
+    if(held)return structuredClone(held);
     const args=[ref.collection,ref.name,revision];
     const rule=ref.kind==="rule";
     const row=(await this.#tx.query("SELECT c.content AS payload"+(rule?",s.content AS schema_json":"")+
@@ -49,9 +57,11 @@ export class KnowledgeRows {
       if(rows.length>128)throw new Error("Stored association limit exceeded.");
       return rows.map((r:SqlRow)=>({collection:String(r.target_collection),name:String(r.target_name),revision:String(r.target_revision),kind}));
     };
-    return {reference:{...ref,revision},payload:String(row.payload),
+    const resolved:ResolvedItem={reference:{...ref,revision},payload:String(row.payload),
       contexts:ref.kind==="section"?await pins("section_context_pins","context"):[],
       rules:rule?[]:await pins(ref.kind==="section"?"section_rule_pins":"context_rule_pins","rule"),
       ...(rule?{schemaJson:String(row.schema_json)}:{})};
+    if(this.#resolved.size<4096)this.#resolved.set(key,structuredClone(resolved));
+    return resolved;
   }
 }

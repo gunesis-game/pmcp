@@ -1,3 +1,4 @@
+import {KnowledgeRows} from "../src/storage/KnowledgeRows.ts";
 import { WriteAcknowledgement } from "../src/tools/WriteAcknowledgement.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
@@ -126,5 +127,55 @@ test("acknowledgement admission rejects a mutation before any publication",async
   assert.equal(db.prepare("SELECT count(*) AS n FROM collections").get().n,0);
   const response=await store.write(identity,{operation:"create",markdown:input},undefined,receipt=>new WriteAcknowledgement().render(receipt));
   assert.match(response,/# Written: auth@/);
+ }finally{db.close();}
+});
+
+test("transaction-local exact dependency reuse avoids redundant SQL without confusing historical and current revisions",async()=>{
+ const {db,store,adapter}=fixture();
+ try{
+  const initial=await store.write(identity,{operation:"create",markdown:input});
+  const old=initial.changed.find(p=>p.kind==="context");
+  const updated=await store.write(identity,{operation:"update",markdown:"# Collection: auth\n\n## Context: oauth@"+old.revision+"\n\nNew context.\n"});
+  const next=updated.changed.find(p=>p.kind==="context");
+  await adapter.transaction(async tx=>{
+   let queries=0;
+   const rows=new KnowledgeRows({async query(sql,args){queries++;return tx.query(sql,args);},execute:(sql,args)=>tx.execute(sql,args)});
+   const historical=await rows.lookup(old);
+   assert.equal(historical.payload,"Shared");
+   const count=queries;
+   const again=await rows.lookup(old);
+   assert.deepEqual(again,historical);
+   assert.equal(queries,count);
+   historical.payload="caller mutation";
+   assert.equal((await rows.lookup(old)).payload,"Shared");
+   const current=await rows.lookup({collection:"auth",kind:"context",name:"oauth"});
+   assert.equal(current.reference.revision,next.revision);
+   assert.equal(current.payload,"New context.");
+   const resolved=queries;
+   assert.deepEqual(await rows.lookup(next),current);
+   assert.deepEqual(await rows.lookup({collection:"auth",kind:"context",name:"oauth"}),current);
+   assert.equal(queries,resolved);
+   assert.equal((await rows.lookup(old)).reference.revision,old.revision);
+  },undefined,"read");
+  await store.write(identity,{operation:"update",markdown:"# Collection: auth\n\n## Context: oauth@"+next.revision+"\n\nNewest.\n"});
+  assert.match(await store.read({principal:"reader",scopes:["pmcp:read"]},{references:["auth#context/oauth"]}),/Newest\./);
+ }finally{db.close();}
+});
+test("shared dependency mutation resolves each stored context payload once per planning transaction",async()=>{
+ const {db,store,adapter}=fixture();
+ try{
+  const initial=await store.write(identity,{operation:"create",markdown:input});
+  const context=initial.changed.find(p=>p.kind==="context");
+  let reads=0;
+  const measured=new KnowledgeStore({transaction(work,signal,mode){
+   return adapter.transaction(tx=>work({
+    async query(sql,args){if(sql.includes("FROM context_revisions r JOIN contexts"))reads++;return tx.query(sql,args);},
+    execute:(sql,args)=>tx.execute(sql,args)
+   }),signal,mode);
+  }});
+  const result=await measured.write(identity,{operation:"update",markdown:"# Collection: auth\n\n"+Array.from({length:6},(_,i)=>"## Section: extra-"+i+"\nContexts: oauth@"+context.revision+"\n\nExtra.\n").join("\n")});
+  assert.equal(result.changed.length,6);
+  assert.equal(reads,1);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM section_revisions").get().n,7);
  }finally{db.close();}
 });
