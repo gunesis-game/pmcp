@@ -1,4 +1,4 @@
--- Initial durable knowledge schema. Apply in one explicit migration transaction.
+-- Initial durable knowledge schema. Initialize only an empty database in one explicit transaction.
 -- Foreign key enforcement must be enabled and verified on every connection.
 CREATE TABLE content (
   id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=64 AND id NOT GLOB '*[^0-9a-f]*'),
