@@ -22,11 +22,14 @@ jobs:
         run: |
           test "$(node --version)" = "v26.13.1"
           test "$(pnpm --version)" = "12.24.0"
-      - name: Bootstrap candidate lockfile only if absent
+      - name: Bootstrap candidate lockfile if not committed
         run: |
-          if ! test -f pnpm-lock.yaml; then
+          # pnpm 12 can create a package-manager-only lockfile before install.
+          # Check Git, not file existence, so the workspace graph is resolved.
+          if ! git ls-files --error-unmatch pnpm-lock.yaml >/dev/null 2>&1; then
             pnpm install --lockfile-only --no-frozen-lockfile
           fi
+          test -s pnpm-lock.yaml
       - name: Frozen install with release-age verification
         run: pnpm install --frozen-lockfile
       - name: Audit all workspace dependencies
