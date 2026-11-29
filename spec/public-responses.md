@@ -1,6 +1,6 @@
 # Public response and error contracts — PMCP draft 1.14
 
-This specification extends the five public request schemas in schemas/. All successful public operations return Markdown text, not JSON envelopes. MCP and HTTP expose the same semantics. These are draft wire conventions, not an implemented server.
+This specification extends the five public request schemas in schemas/. All successful public operations return Markdown text, not JSON envelopes. MCP and HTTP expose the same semantics. These are public wire conventions; the server is implemented locally, with live deployment verification pending.
 
 ## 1. Requests
 

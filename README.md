@@ -1,7 +1,7 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
 **Version:** 1.14.0  
-**Status:** Implementation in progress; not deployed  
+**Status:** Local security acceptance passed; live provider verification and deployment pending  
 **Target:** Single-instance Node.js runtime / TypeScript ESM, Node.js 26.13.1 LTS, pnpm 12.24.0.
 
 ## Purpose
@@ -133,19 +133,24 @@ Required environment configuration:
 - TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
 - PMCP_PORT (explicit loopback port, 1–65535), PMCP_FREE_TIER_VERIFIED=true (only after actual account-wide capacity and billing controls have been verified)
 
-Start with `node pmcp.ts` after configuring all required deployment environment variables. The Free-tier flag is operator attestation, not automatic billing enforcement. The process refuses startup without it.
 - Required explicit process-lifetime application allowances: PMCP_DB_MAX_TRANSACTIONS, PMCP_DB_MAX_STATEMENTS, PMCP_DB_MAX_RETURNED_ROWS, PMCP_DB_MAX_AFFECTED_ROWS, PMCP_DB_MAX_ACCOUNTED_BYTES (positive decimal integers; allocate from verified remaining capacity with headroom). No production default allocation.
 - Optional PMCP_ALLOWED_ORIGINS (comma-separated HTTPS origins)
 
+Start with `node pmcp.ts` only after configuring every required variable and completing the external deployment checks. The existing Free-tier flag is an operator attestation, not automatic billing enforcement; it cannot satisfy the engineering requirement for actual enforcement. Do not treat it as deployment approval. Reconcile this temporary guard with verified provider-side controls before live deployment.
+
 Use one dedicated remote Turso database named pmcp. No local security databases or writable data directory are required. Never log or commit credentials. Verify actual Free-tier account capacity and available billing controls before deployment. No provisioning or paid changes without explicit approval.
+
+## Deployment acceptance (not yet performed)
+
+Before authorizing any live deployment, verify the actual Free plan, organization-wide remaining allowances, disabled paid overages and exhaustion behavior; confirm the single dedicated `pmcp` database uses the new Turso Database engine. Do not provision or modify the account without explicit approval. Verify actual SDK transaction behavior, foreign keys, query-only reads, transactional DDL, catalog compatibility, rollback and uncertain commit handling, using approved test data only. Verify the real OAuth issuer, audience, JWKS rotation, revocation and outage behavior, then validate the HTTPS reverse proxy and external MCP client. Confirm shutdown and cleanup under network failure. Do not use real credentials in CI or repository files. The local acceptance test uses signed JWTs, mocked external OAuth HTTP responses and in-memory SQLite; it is not a live deployment test.
 
 ## Remaining work
 
 - Actual quota verification, live Turso/OAuth/MCP deployment tests, and verification of remote session cleanup and process exit under network failure.
-- Complete response contracts: exact resolved sizes, response-limit alternatives, batch deduplication, usage queries, fork acknowledgements and validation feedback.
+- Review remaining response-contract edge cases against executable acceptance tests. Exact resolved sizing, response-limit alternatives, held-dependency recognition, usage queries, fork acknowledgements and bounded validation feedback are implemented; coverage is not exhaustive.
 - Improve bounded SQL execution and resource accounting; current local budgets are not provider billing limits.
 - Resolve empty collection and retention policies. Preserve all reachable published revisions.
-- Verify aggregate response and request protection and trusted proxy identity before internet exposure.
+- Verify the actual HTTPS proxy configuration and trusted socket peer policy before internet exposure. Local request/response protection and integrated signed-token HTTP acceptance tests pass.
 
 The direct HTTP knowledge API described in the contract is not implemented. No additional transport or compatibility path should be introduced without explicit approval.
 

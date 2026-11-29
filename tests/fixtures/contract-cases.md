@@ -1,6 +1,6 @@
 # PMCP public contract acceptance cases — draft 1.14
 
-These are design fixtures, not executable tests or actual stored revisions. Each case begins from its stated setup. The future test harness should obtain real revisions from setup writes/reads and substitute them for the illustrative rN labels.
+These are design fixtures, not executable tests or actual stored revisions. Each case begins from its stated setup. Executable tests should obtain real revisions from setup writes/reads and substitute them for the illustrative rN labels.
 
 ## 1. Unchanged round trip (first acceptance test)
 
@@ -170,7 +170,7 @@ Change an item keyword to lowercase and add one blank line between heading and r
 
 ## 10. Rejection, authorization and size
 
-- Missing guide: reject before mutation, return current guide once, register delivery and explicitly instruct the consumer to review it and resubmit for validation.
+- Missing guide: a valid authorized write succeeds without prior guide retrieval. Guides are informational; never track delivery or make guide use a prerequisite.
 - Create existing collection, foreign base revision, unresolved Already held stub, missing context, or stale touched item: reject with distinct actionable feedback.
 - Multiple independent validation failures: return all detectable errors within response limits.
 - Check exact UTF-8 byte boundaries on decoded payloads (including non-ASCII); exclude structural wrappers and labels from role limits.
@@ -229,4 +229,4 @@ Decode to {"condition":"Public OAuth2 clients","directive":"Use PKCE.","severity
 - Overview excerpts containing pipes, backslashes, HTML and newlines remain safe single cells. All returned knowledge is external content.
 - Guide retrieval requires the corresponding OAuth scope; valid writes need no prior guide call.
 
-The fixtures are acceptance criteria only. No server or parser exists yet; no behavioural test has run.
+These fixtures are acceptance criteria, not proof that every case has executable coverage. The server and parser exist; see tests/public-contract.test.mjs, tests/knowledge-tools.test.mjs, tests/acknowledgement-mutations.test.mjs and tests/security-acceptance.test.mjs for executable local verification. Live provider acceptance remains separate.
