@@ -79,6 +79,7 @@ export class MutationPlanner {
     // within associations therefore need no recursive mutation planning.
     for(const kind of ["rule","context","section"] as const) {
       for(const item of items.filter(i=>i.kind===kind&&!i.dependency)) {
+        try{
         const ref=resolver.parse(item.reference,name!,kind);
         const head=existing.get(key(ref));
         if(create && ref.revision) throw new KnowledgeFailure("VALIDATION_FAILED","Create cannot supply base revisions.");
@@ -97,7 +98,14 @@ export class MutationPlanner {
         const resolved={...candidate,reference:pin};
         additions.push(resolved);planned.set(format(pin),resolved);
         submitted.set(key(ref),{reference:pin});
+        }catch(error){
+          // Aggregate only trusted validation failures. Conflicts, missing references,
+          // resource exhaustion and unexpected storage failures retain their own codes.
+          if(!(error instanceof KnowledgeFailure)||error.code!=="VALIDATION_FAILED")throw error;
+          report("Definition "+(items.indexOf(item)+1)+" ("+kind+")",error.problem);
+        }
       }
+      if(problems.length)throw new KnowledgeFailure("VALIDATION_FAILED",problems.join("\nProblem: ")+(omitted?"\nMore errors not shown.":""));
     }
     // Read-only definitions are checked against exact stored revisions,
     // never published as editable definitions.
@@ -109,13 +117,19 @@ export class MutationPlanner {
     }
     const removed:Pin[]=[];
     const removedKeys=new Set<string>();
-    for(const value of remove) {
+    for(const [index,value] of remove.entries()) {
+      try{
       const ref=resolver.parse(value,name!,"section");
       const head=existing.get(key(ref));
       if(!value.includes("#section/") || !ref.revision || ref.collection!==name || !head ||
           head.revision!==ref.revision || removedKeys.has(key(ref)) || submitted.has(key(ref))) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid explicit removal.");
       removedKeys.add(key(ref));removed.push(head);
+      }catch(error){
+        if(!(error instanceof KnowledgeFailure)||error.code!=="VALIDATION_FAILED")throw error;
+        report("Removal "+(index+1),error.problem);
+      }
     }
+    if(problems.length)throw new KnowledgeFailure("VALIDATION_FAILED",problems.join("\nProblem: ")+(omitted?"\nMore errors not shown.":""));
     const declaredSections=items.filter(i=>i.kind==="section"&&!i.dependency).map(i=>key(resolver.parse(i.reference,name!,"section")));
     if(replace && current!.sections.some(p=>!declaredSections.includes(key(p))&&!removedKeys.has(key(p)))) throw new KnowledgeFailure("VALIDATION_FAILED","Replacement requires explicit removal of omitted sections.");
     const choose=(pin:Pin)=>submitted.get(key(pin))?.unchangedStale?pin:submitted.get(key(pin))?.reference??pin;

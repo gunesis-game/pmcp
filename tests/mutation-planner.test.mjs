@@ -119,3 +119,34 @@ test("lexically independent definition failures are aggregated without storage a
  await assert.rejects(planner.plan({operation:"create",markdown:input+"\n# Collection: other\n"}),/Invalid knowledge Markdown/);
  assert.equal(calls,0);
 });
+
+test("semantic validation aggregates independent invalid removals",async()=>{
+ await assert.rejects(planner().plan({operation:"update",collection:"auth@c1",remove:["auth#section/a@wrong","auth#section/b@wrong"]}),error=>{
+  assert.equal(error.code,"VALIDATION_FAILED");
+  assert.match(error.problem,/Removal 1: Invalid explicit removal/);
+  assert.match(error.problem,/Removal 2: Invalid explicit removal/);
+  return true;
+ });
+});
+test("semantic definition failures aggregate within a stage and prevent dependent lookups",async()=>{
+ const calls=[];
+ const source=new MutationPlanner({snapshot:async()=>undefined,lookup:async r=>{
+  calls.push(r);
+  return values.find(v=>v.reference.kind===r.kind&&v.reference.name===r.name&&v.reference.revision===r.revision);
+ }});
+ const input="# Collection: fresh\n\n## Context: a\nRules: auth#rule/none@r1\n\nA\n\n## Context: b\nRules: auth#rule/none@r1\n\nB\n\n## Section: c\nContexts: a\n\nC\n";
+ // Unavailable references are intentionally not converted into validation failures.
+ await assert.rejects(source.plan({operation:"create",markdown:input}),error=>error.code==="NOT_FOUND");
+ assert.equal(calls.length,1);
+});
+
+test("duplicate resolved context pins aggregate across independent sections",async()=>{
+ const source=new MutationPlanner({snapshot:async()=>undefined,lookup:async r=>values.find(v=>v.reference.kind===r.kind&&v.reference.name===r.name&&v.reference.revision===r.revision)});
+ const input="# Collection: auth\n\n## Section: a\nContexts: oauth@r1, auth#context/oauth@r1\n\nA\n\n## Section: b\nContexts: oauth@r1, auth#context/oauth@r1\n\nB\n";
+ await assert.rejects(source.plan({operation:"create",markdown:input}),error=>{
+  assert.equal(error.code,"VALIDATION_FAILED");
+  assert.match(error.problem,/Definition 1 \(section\): Duplicate association/);
+  assert.match(error.problem,/Definition 2 \(section\): Duplicate association/);
+  return true;
+ });
+});
