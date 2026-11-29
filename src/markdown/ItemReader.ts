@@ -1,4 +1,5 @@
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
+import { MetadataLabels } from "./MetadataLabels.ts";
 import { CollectionReader } from "./CollectionReader.ts";
 import { ItemPayload } from "./ItemPayload.ts";
 import { MarkdownSource } from "./MarkdownSource.ts";
@@ -9,10 +10,6 @@ const name = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const revision = "[A-Za-z0-9_-]+";
 const local = new RegExp("^"+name+"(?:@"+revision+")?$");
 const qualified = new RegExp("^("+name+")#(section|context|rule)/("+name+")@("+revision+")$");
-const allowed = {
-  collection:["selection","contexts"], section:["contexts","rules","same text as","keep text","already held","reuse"],
-  context:["rules","same text as","keep text","already held"], rule:["schema","severity","condition","already held"]
-} as const;
 
 type Item = {kind:"section"|"context"|"rule";reference:string;dependency:boolean;metadata:Record<string,string>;payload?:string;schemaJson?:string};
 
@@ -111,18 +108,17 @@ export class ItemReader {
     return {collection:structure.collection.reference,metadata,items};
   }
 
-  #block(raw:string, next:boolean,kind:keyof typeof allowed|"dependencies") {
+  #block(raw:string, next:boolean,kind:Parameters<typeof MetadataLabels.forKind>[0]) {
     const metadata:Record<string,string> = Object.create(null);
     let rest=raw.replace(/^\r?\n/,"");
     // Strip only the structural separator at the end.
     rest=rest.replace(next?/(?:\r?\n){2}$/:/\r?\n$/,"");
-    const labels:readonly string[]=kind==="dependencies"?[]:allowed[kind];
-    const known=Object.values(allowed).flat() as readonly string[];
+    const labels=MetadataLabels.forKind(kind);
     const linePattern=/^([A-Za-z][A-Za-z \t]*)[ \t]*:[ \t]*(.*?)[ \t]*(?:\r?\n|$)/;
     if (/^\r?\n/.test(rest)) {
       const candidate=rest.replace(/^\r?\n/,"");
       const label=linePattern.exec(candidate)?.[1]?.trim().toLowerCase().replace(/[ \t]+/g," ");
-      if (label && known.includes(label)) rest=candidate;
+      if (label && MetadataLabels.known(label)) rest=candidate;
     }
     while (rest && !/^\r?\n/.test(rest)) {
       const match=linePattern.exec(rest);

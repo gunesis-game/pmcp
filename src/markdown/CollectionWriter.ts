@@ -1,3 +1,4 @@
+import { MetadataLabels } from "./MetadataLabels.ts";
 import { ItemReader } from "./ItemReader.ts";
 import { ItemPayload } from "./ItemPayload.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
@@ -5,10 +6,6 @@ import { StrictJson } from "../schema/StrictJson.ts";
 type Document = ReturnType<ItemReader["read"]>;
 type Item = Document["items"][number];
 
-const labels = {
-  selection:"Selection", contexts:"Contexts", rules:"Rules", schema:"Schema", severity:"Severity", condition:"Condition",
-  "same text as":"Same text as", "keep text":"Keep text", "already held":"Already held", reuse:"Reuse"
-} as const;
 
 /** Serialize one lexical collection; no reference resolution or revision allocation. */
 export class CollectionWriter {
@@ -17,7 +14,7 @@ export class CollectionWriter {
   readonly #json = new StrictJson();
 
   write(document: Document): string {
-    const blocks = [this.#header("# Collection: "+document.collection,document.metadata,["selection","contexts"])];
+    const blocks = [this.#header("# Collection: "+document.collection,document.metadata,MetadataLabels.forKind("collection"))];
     let dependency = false;
     for (const item of document.items) {
       if (item.dependency && !dependency) {
@@ -37,8 +34,7 @@ export class CollectionWriter {
   #item(item: Item): string {
     const heading = "## "+item.kind[0]!.toUpperCase()+item.kind.slice(1)+": "+item.reference;
     const metadata = {...item.metadata};
-    const order = item.kind==="rule" ? ["schema","severity","condition","already held"] :
-      ["contexts","rules","same text as","keep text","already held","reuse"];
+    const order = MetadataLabels.forKind(item.kind);
     if (item.payload===undefined) return this.#header(heading,metadata,order);
     if (item.kind==="rule") {
       const payload = this.#json.decode(item.payload);
@@ -66,7 +62,7 @@ export class CollectionWriter {
     // and tolerated metadata. A dependency needs a valid enclosing collection.
     try {
       const prefix = "# Collection: probe\n\n"+(item.dependency?"# Dependencies (read-only)\n\n":"");
-      const candidate = prefix+this.#header(heading,metadata,Object.keys(labels))+"\n\n"+payload+"\n";
+      const candidate = prefix+this.#header(heading,metadata,MetadataLabels.forKind(item.kind))+"\n\n"+payload+"\n";
       const decoded = this.#reader.read(candidate).items;
       return decoded.length===1 && decoded[0]!.payload===item.payload;
     } catch { return false; }
@@ -78,7 +74,7 @@ export class CollectionWriter {
     for (const key of order) if (Object.hasOwn(metadata,key)) {
       const value=metadata[key]!;
       if (typeof value!=="string" || !value || /[\r\n]/.test(value)) throw new Error("Invalid metadata value.");
-      lines.push(labels[key as keyof typeof labels]+": "+value);
+      lines.push(MetadataLabels.display(key)+": "+value);
     }
     return lines.join("\n");
   }
