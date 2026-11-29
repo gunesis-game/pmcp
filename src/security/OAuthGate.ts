@@ -34,6 +34,12 @@ export class OAuthGate {
     }
     const result = await this.#gate(request);
     if (result instanceof Response) {
+      // The SDK represents OAuth server errors as HTTP 500. At this
+      // resource server, an unavailable verifier must fail closed with 503.
+      if(result.status>=500){
+        try{await result.body?.cancel();}catch{/* Never expose SDK error details. */}
+        return Response.json({error:"server_error",error_description:"Authentication unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
+      }
       result.headers.set("Cache-Control", "no-store");
       return result;
     }

@@ -61,3 +61,19 @@ test("JWT verifier rejects malformed tokens before JWKS lookup and insecure conf
   await assert.rejects(verifier.verifyAccessToken("not-a-jwt"), /Invalid access token/);
   assert.throws(() => new OAuthTokenVerifier({ introspection: { active: async () => true }, issuer, resource: resource.href, jwksUri: "http://auth.example/keys" }), /HTTPS/);
 });
+
+test("OAuth gate normalizes verifier outages to sanitized 503 without changing credential denials",async()=>{
+ const gate=new OAuthGate(metadata,{async verifyAccessToken(token){
+  if(token==="invalid")throw new OAuthError(OAuthErrorCode.InvalidToken,"Invalid access token");
+  throw new OAuthError(OAuthErrorCode.ServerError,"private provider detail");
+ }});
+ const auth=token=>gate.authenticate(new Request(resource,{headers:{Authorization:"Bearer "+token}}));
+ const unavailable=await auth("outage");
+ assert.equal(unavailable.status,503);
+ assert.equal(unavailable.headers.get("Cache-Control"),"no-store");
+ assert.equal(unavailable.headers.get("WWW-Authenticate"),null);
+ assert.deepEqual(await unavailable.json(),{error:"server_error",error_description:"Authentication unavailable"});
+ const invalid=await auth("invalid");
+ assert.equal(invalid.status,401);
+ assert.match(invalid.headers.get("WWW-Authenticate"),/resource_metadata=/);
+});
