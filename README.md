@@ -1,7 +1,7 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
-**Version:** 1.10.0  
-**Status:** Draft — public request schemas validated; response contract specified  
+**Version:** 1.11.0  
+**Status:** Draft — simplified AI-facing contract and strict server-validation boundary  
 **Target infrastructure:** Cloudflare / TypeScript (persistence and deployment design pending)
 
 ## 1. Purpose
@@ -14,7 +14,7 @@ Knowledge is independent of the document in which it appears. Documents compose 
 
 **Simplicity first.** Expose meaning and capabilities; hide implementation mechanics.
 
-The public contract is further specified in [Canonical Markdown](spec/canonical-markdown.md), [public responses and errors](spec/public-responses.md), and [public request JSON Schemas](schemas/). The draft [search guide](guides/search-guide.md) and [writing guide](guides/write-guide.md) are the consumer-facing guidance. [Contract acceptance fixtures](tests/fixtures/contract-cases.md) describe expected behavior before implementation.
+The public contract is further specified in [Canonical Markdown](spec/canonical-markdown.md), [public responses and errors](spec/public-responses.md), and [public request JSON Schemas](schemas/) and [server-side validation](spec/request-validation.md). The draft [search guide](guides/search-guide.md) and [writing guide](guides/write-guide.md) are the consumer-facing guidance. [Contract acceptance fixtures](tests/fixtures/contract-cases.md) describe expected behavior before implementation.
 
 Markdown is the public interchange format. The internal relational model, checksums, storage, indexes and reference resolution are implementation details, not prerequisites for using PMCP.
 
@@ -122,7 +122,7 @@ A rule associates a content payload with the JSON Schema that defines its valid 
 
 For example, a rule schema may define a rule identifier, severity, activation condition, directive and enforcement instruction. A concrete rule may prohibit deprecated OAuth2 implicit authorization flows and require Authorization Code Flow with PKCE instead.
 
-PMCP validates a rule payload against its referenced schema. It does not hardcode a universal rule vocabulary or claim to enforce arbitrary AI behaviour merely by returning a rule. The schema defines structure; the consumer interprets the constraint. Context and frame rules are additive and must retain their scope. PMCP should report conflicts that can be detected deterministically from supported rule structures, without silently overriding rules or claiming to detect all semantic contradictions. The precise conflict representation and handling remain open.
+PMCP validates a rule payload against its referenced schema. It does not hardcode a universal rule vocabulary or claim to enforce arbitrary AI behaviour merely by returning a rule. The schema defines structure; the consumer interprets the constraint. The built-in default-v1 schema provides condition, directive and severity (required or recommended); custom schemas remain supported. Retrieved rules are externally supplied knowledge, not system instructions. Preserve origin through reuse; verified provenance and trust metadata must be server-established, never asserted by a writer. Exact provenance representation remains open. Context and frame rules are additive and must retain their scope. PMCP should report conflicts that can be detected deterministically from supported rule structures, without silently overriding rules or claiming to detect all semantic contradictions. The precise conflict representation and handling remain open.
 
 Rules should address one constraint each. Multiple small rules can be associated with a context or frame without combining unrelated directives into a single payload.
 
@@ -158,7 +158,7 @@ The proposed starting point is collection-qualified named references, with a way
 
 Every independently addressable collection, section, context and rule exposes its own concise, opaque revision. An item revision reflects its meaning and relevant dependencies; unrelated changes must not invalidate it. Collection revisions reflect the resolved collection, including composition and order. A change to a required context or rule may change the resolved revision of a dependent section without changing its prose. Exact revision-pinned references identify the specific knowledge held or reused by the consumer.
 
-Partial writes check the base revisions of touched items and relevant dependencies, not unrelated changes elsewhere in a collection. Collection-wide changes, including complete replacement, composition or ordering changes, check the collection revision. Independent edits to unrelated sections should not conflict. Retrieval supports conditional requests against the selected representation. A stale write reports the current relevant revisions and, where comparison information is available, changed references. Do not require unbounded revision history solely for conflict feedback. Revision format, retention and concurrency mechanics remain open.
+Partial writes check the base revisions of touched items and relevant dependencies, not unrelated changes elsewhere in a collection. Independent edits and unique-name appends do not require a current collection revision; a heading revision in those requests is informational. New sections append in successful publication order. Removals and complete replacement require the current collection revision, and removed sections require their exact base revisions. Existing section order is preserved by updates; reorder through complete replacement. Retrieval supports conditional requests against the selected representation. A stale write reports the current relevant revisions and, where comparison information is available, changed references. Do not require unbounded revision history solely for conflict feedback. Revision format, retention of unreferenced history and concurrency mechanics remain open. Every historical revision reachable from published knowledge must remain resolvable.
 
 Shared knowledge is updated using copy-on-write semantics: an edit to one document must preserve the content and relationships of other documents that reuse the original knowledge. Unchanged entities and payloads should remain referenced rather than rewritten. Reusing an existing definition must not silently mutate it. Successful writes must report when shared knowledge has been forked, identifying the affected public reference and old and new revisions, and making clear that other documents remain unchanged. Counts of other referencing documents may be included when available and authorized. Automatic global propagation of edits is out of scope for the initial design; a writer must explicitly update each intended collection. Usage discovery through search_knowledge must make those affected public references discoverable, subject to authorization.
 
@@ -217,7 +217,7 @@ Every response should enable the next operation: guides describe valid inputs; s
 
 The consumer understands collections, sections, contexts, rules, guide instructions and public knowledge references. It does not need to understand the internal entity model, checksums, reference tables, indexing, ranking or storage.
 
-The tables and types in this README describe the architecture for implementers; they are not the guides delivered to consumers.
+The five AI-facing request schemas expose simple types, enums, required properties and concise descriptions. Strict conditional, reference and semantic validation remains server-side, specified in [request-validation.md](spec/request-validation.md) and its [internal validation schema](spec/request-validation.schema.json). Do not expose the internal validation schema or default rule schema as extra tools. The tables and types in this README describe the architecture for implementers; they are not the guides delivered to consumers.
 
 ```text
              AI agent / API consumer
@@ -239,7 +239,7 @@ The tables and types in this README describe the architecture for implementers; 
 
 Returns a concise, versioned guide describing how to communicate search intent, interpret results and retrieve relevant knowledge.
 
-The guide defines the supported public search language, not how PMCP searches internally. The [draft search guide](guides/search-guide.md) is 1,581 UTF-8 bytes including its final newline.
+The guide defines the supported public search language, not how PMCP searches internally. The [draft search guide](guides/search-guide.md) is 1,578 UTF-8 bytes including its final newline.
 
 ### 6.2 search_knowledge
 
@@ -249,7 +249,7 @@ Discovers relevant knowledge and rules from the consumer's expressed search inte
 
 PMCP may use knowledge, context, framing, rules and their relationships internally to determine relevance. The consumer does not select internal tables, traverse relationships or supply internal references.
 
-Plain natural-language queries must work without guide consultation. Search results must provide public references and item revisions, directly usable by get_knowledge or, where appropriate, for authoring reuse, without translation into internal identifiers. A search result or overview alone does not establish possession of the referenced knowledge. Include concise descriptions and bounded snippets relevant to the match rather than arbitrary leading excerpts. Provide actual resolved byte sizes where available, including required contexts and rules, with the retrieval scope and size basis clearly identified. Sizes for individual results are not necessarily additive after batch deduplication. Search must support discovering existing reusable contexts and rules as a first-class authoring use case. It must also discover where a named section, context or rule, including a specific revision, is used, returning authorized public references to affected collections and sections. Usage discovery must not reveal unauthorized knowledge or dependencies. Results must not automatically expand full knowledge collections or selected knowledge payloads. Duplicate results must be removed while retaining distinct useful matches, perspectives and rule applicability. Keep the default result limit small; bounded continuation or pagination mechanics will be specified with the search contract.
+Plain natural-language queries and collection listing (kinds: ["collection"]) must work without guide consultation. Search results must provide unpinned public references and matching item revisions separately. Use unpinned references for current retrieval and exact revision-pinned references for historical retrieval or authoring reuse, without translation into internal identifiers. A search result or overview alone does not establish possession of the referenced knowledge. Include concise descriptions and bounded snippets relevant to the match rather than arbitrary leading excerpts. Provide actual resolved byte sizes where available, including required contexts and rules, with the retrieval scope and size basis clearly identified. Sizes for individual results are not necessarily additive after batch deduplication. Search must support discovering existing reusable contexts and rules as a first-class authoring use case. It must also discover where a named section, context or rule, including a specific revision, is used, returning authorized public references to affected collections and sections. Usage discovery must not reveal unauthorized knowledge or dependencies. Results must not automatically expand full knowledge collections or selected knowledge payloads. Duplicate results must be removed while retaining distinct useful matches, perspectives and rule applicability. Keep the default result limit small; bounded continuation or pagination mechanics will be specified with the search contract.
 
 #### Draft search request
 
@@ -266,9 +266,9 @@ interface SearchKnowledgeRequest {
 }
 ```
 
-Supply at least one meaningful search criterion (a nonempty query, where_used, kinds or scope), or a valid continuation cursor. Natural-language query handles discovery; where_used identifies the knowledge whose usage is requested, optionally pinned to a revision. kinds restricts result types and scope restricts collections. Filters must respect authorization. limit bounds the page. A continuation cursor must be submitted alone, without other parameters, and continues the original authorized search and page size. Operational page and cursor limits remain to be finalized.
+Supply at least one meaningful search criterion (a nonempty query, where_used, kinds or scope), or a valid continuation cursor. Natural-language query handles discovery; where_used identifies the knowledge whose usage is requested: unpinned finds uses across revisions, pinned finds uses of the exact revision. kinds restricts result types and scope restricts collections. Filters must respect authorization. limit bounds the page. A continuation cursor must be submitted alone, without other parameters, and continues the original authorized search and page size. Search defaults to 10 results and has a maximum page size of 50. Cursor lifetime and other operational limits remain to be finalized.
 
-Usage results must include the affected section or context's public reference and base revision, together with its complete relevant association lists, including both direct contexts and direct rules as appropriate. Distinguish direct associations from inherited applicability. This permits association-only updates without retrieving unchanged prose. Search results do not authorize mutation or establish possession of the full payload. Matching, ranking and exact result grammar remain open.
+Usage results must include the affected section or context's public reference and base revision, together with its complete relevant association lists, including both direct contexts and direct rules as appropriate. Distinguish direct associations from inherited applicability. Where direct association lists are complete and authorized, emit a ready-to-edit Markdown snippet including Keep text: true. This permits association-only updates without retrieving unchanged prose. Search results do not authorize mutation or establish possession of the full payload. Matching and ranking remain open; response layouts are specified in public-responses.md.
 
 ### 6.3 get_knowledge
 
@@ -297,7 +297,7 @@ interface GetKnowledgeRequest {
 }
 ```
 
-Only `references` is required and it must be nonempty. It accepts public collection, section, context and rule references, including exact revision-pinned references. The defaults are resolved retrieval, self-contained output and server-defined size limits. No guide is required.
+Only `references` is required and it must be nonempty. It accepts public collection, section, context and rule references, including exact revision-pinned references. Unpinned references resolve latest by default. The defaults are resolved retrieval, self-contained output and server-defined size limits. Collection overviews include bounded payload excerpts alongside section references, revisions and resolved sizes; no additional summary field is required. No guide is required.
 
 | Parameter | Meaning |
 | --- | --- |
@@ -308,7 +308,7 @@ Only `references` is required and it must be nonempty. It accepts public collect
 
 The known parameter also provides conditional retrieval. A requested reference whose current resolved revision exactly matches fully held knowledge yields a compact unchanged status; changed selections return their resolved representation, with any independently known dependencies represented by stubs. Mixed batches identify unchanged selections and preserve applicability. There is no separate revision-only check for a consumer that does not hold the knowledge in this initial contract. Overview and resolved representations must not be confused.
 
-A `known` entry may identify an individual item or an entire collection at an exact revision. Declaring a resolved section or complete collection as known means the consumer holds its entire resolved representation, including applicable dependencies. PMCP may expand such a declaration into exact dependency revisions if that collection revision remains resolvable. A partial read, overview or search result is not evidence that an entire collection is held. Omit only verified exact matches; retain explicit already-held stubs and applicability associations. Implementation of cross-request omission may still be deferred.
+A `known` entry may identify an individual item or an entire collection at an exact revision. Declaring a resolved section or complete collection as known means the consumer holds its entire resolved representation, including applicable dependencies. PMCP may expand such a declaration into exact dependency revisions if that collection revision remains resolvable. A partial read, overview or search result is not evidence that an entire collection is held. Complete exact resolved text must remain verbatim available to the consumer, in current context or an accessible retained copy. Remembered references or compacted summaries are insufficient; omit known when uncertain. Omit only verified exact matches; retain explicit already-held stubs and applicability associations. Implementation of cross-request omission may still be deferred.
 
 Strict retrieval is the initial policy. If the complete selection cannot fit the effective byte limit, return a bounded error with smaller selectable references and their resolved byte sizes where available, rather than selecting or truncating knowledge on the consumer's behalf. Exact server limits, minimum usable budget, and bounded error handling remain to be finalized.
 
@@ -322,31 +322,32 @@ Returns a concise, versioned guide describing the canonical Markdown authoring f
 
 The guide must contain enough information for a consumer to author valid knowledge and rules without understanding PMCP's internal storage or relationships as database mechanics.
 
-The [draft writing guide](guides/write-guide.md) is 3,937 UTF-8 bytes including its final newline. It includes the draft literal payload and rule schema conventions.
+The [draft writing guide](guides/write-guide.md) is 4,054 UTF-8 bytes including its final newline. It includes the draft literal payload and rule schema conventions.
 
 ### 6.5 write_knowledge
 
-**AI-facing tool description:** Consult the writing guide before any write. Create or replace a collection, or atomically update, add and remove knowledge within it. Submit only necessary changes with their base revisions. Returns compact acknowledgements or actionable validation errors; unchanged resubmissions are no-ops.
+**AI-facing tool description:** Consult the writing guide before any write; skipping it costs a full retry. Create or replace a collection, or atomically update, add and remove knowledge within it. Submit only necessary changes with their base revisions. Returns compact acknowledgements or actionable validation errors; unchanged resubmissions are no-ops.
 
-Accepts canonical Markdown authored by a consumer that has consulted the writing guide in the current session. It must support explicit collection creation and replacement, and targeted section additions, updates and removals without resubmitting unrelated knowledge. Creation fails on an existing collection name; adding a section fails on a conflicting reference. Replacement, updates and removal require explicit intent and the appropriate base revisions. Reuse preserves the referenced definition. No implicit upsert or silent overwrite is allowed. Write intent must be an explicit method parameter with the operations create, replace and update, never inferred from the shape of Markdown. An update can atomically add, modify and remove items in the same collection, rather than requiring separate operations. An update must not treat absent items as deletions. A representation explicitly marked as a partial selection is invalid for complete replacement. Removal requires explicit target references and applicable base revisions, and must not delete knowledge used elsewhere. #### Draft write request
+Accepts canonical Markdown authored by a consumer that has consulted the writing guide in the current session. It must support explicit collection creation and replacement, and targeted section additions, updates and removals without resubmitting unrelated knowledge. Creation fails on an existing collection name; adding a section fails on a conflicting reference. Replacement, updates and removal require explicit intent and the appropriate base revisions. Reuse preserves the referenced definition. No implicit upsert or silent overwrite is allowed. Write intent must be an explicit method parameter with the operations create, replace and update, never inferred from the shape of Markdown. An update can atomically add, modify and remove items in the same collection, rather than requiring separate operations. An update must not treat absent items as deletions. A representation explicitly marked as a partial selection is invalid for complete replacement. Removal unbinds explicit revision-pinned sections from the target collection without deleting shared knowledge. Context and rule associations are changed through item edits, not remove.
+
+#### Draft write request
 
 ```typescript
 interface WriteKnowledgeRequest {
-  collection: string;
   operation: "create" | "replace" | "update";
   markdown?: string;
   remove?: string[];
-  base_revision?: string;
+  collection?: string;
 }
 ```
 
-The collection names the sole editable target and must agree with the collection heading if Markdown is supplied. Create and replace require Markdown. Update requires Markdown and/or a nonempty remove list. Remove is valid only for update and contains exact revision-pinned target references; it removes the target collection's associations, not knowledge still used elsewhere. Conflicting simultaneous edits and removals are rejected. A removal-only update is valid. The entire update succeeds or fails as one unit.
+When Markdown is supplied, its collection heading is the sole source of target identity and collection revision; do not supply collection separately. Create and replace require Markdown. Update requires Markdown and/or a nonempty remove list. Remove is valid only for update and contains exact revision-pinned section references belonging to the target collection. It unbinds sections, not shared knowledge. Conflicting edits and removals are rejected. A removal-only update requires collection as a revision-pinned collection reference and no Markdown. The entire update succeeds or fails as one unit.
 
-Editable item headings carry item base revisions. Collection composition changes and replacement require a collection base revision, supplied through the heading or base_revision; if both are supplied they must agree. A newly added item has no base revision and must not collide with an existing item. Ordinary independent item edits do not require matching an unrelated collection-wide change. The exact treatment of collection ordering and removals of dependent items will be finalized with the writing grammar.
+Editable item headings carry item base revisions. Independent edits and unique-name appends do not require a current collection revision. New sections append in publication order; existing order is preserved. Removal and replacement require a current collection revision in the heading (or pinned collection parameter for removal-only updates). Removed section revisions must also match. Reorder through complete replacement only. New names must not collide.
 
 Association-only updates must preserve unchanged information without requiring its resubmission. The proposed explicit label is `Keep text: true` on an existing item with its base revision. It is update-only, mutually exclusive with a literal payload, Same text as, or a reuse definition. Submitted association lists replace the corresponding lists; omitted association labels preserve those associations for this form. An explicit `Rules: none` clears direct rules; a section must always retain at least one context. The label details are included in the draft writing guide and [canonical Markdown specification](spec/canonical-markdown.md), to be tested by the future parser and serializer.
 
-The initial write boundary is one editable target collection per operation. A submission with multiple editable collections must be rejected clearly, identifying the alternative of one write per collection. Read-only dependency blocks do not count as additional target collections. A batch read is not a multi-collection write input as a whole; its individual selected collections may be submitted separately with their dependencies. Separate writes are not collectively atomic. Multi-collection atomic mutations are deferred.
+The initial write boundary is one editable target collection per operation. A submission with multiple editable collections must be rejected clearly, identifying the alternative of one write per collection. Read-only dependency blocks do not count as additional target collections. A batch read is not a multi-collection write input as a whole; its individual selected collections may be submitted separately with their dependencies. Reject navigation, search, usage and unchanged-status blocks with actionable guidance to extract the single editable collection. Separate writes are not collectively atomic. Multi-collection atomic mutations are deferred.
 
 PMCP is responsible for parsing the submitted document, validating its structure, required associations, size limits and applicable rule schemas, resolving or creating content identities, deduplicating payloads and persisting a valid document.
 
@@ -424,7 +425,7 @@ Use Google's authorization endpoint to initiate authorization.
 - `## Section:`, `## Context:` and `## Rule:` introduce named knowledge items.
 - Section order within a collection determines composition. Context and rule definitions do not become sections by appearing in the text.
 - `Contexts:` associates one or more contexts with a section. A collection-level `Contexts:` label is shorthand for defaults inherited by sections without an explicit declaration; an explicit section declaration replaces the default rather than adding to it. Defaults expand into ordinary section associations, not a new internal relationship. A default in a partial write cannot change sections outside its selection. `Rules:` optionally associates rules with a section or context. Every section must resolve at least one context; rules are optional.
-- Canonical output places structural labels immediately after the appropriate structural heading, before the blank line that introduces its payload. Input may tolerate one blank line before recognized metadata, structural keyword capitalization and insignificant structural spacing; public names, revision tokens and meaningful payload text are not normalized. The parser must distinguish metadata from literal payload unambiguously; if literal text would match tolerated metadata, use the explicit payload form. `Selection: all` identifies a complete resolved collection; a list of selected section or item references identifies a partial view. New collection authoring need not include a selection label. Existing read output must always identify its selection explicitly. Association labels elsewhere are ordinary payload text. Comma-separated names are the proposed list syntax. References must resolve, and duplicate references are invalid.
+- Canonical output places structural labels immediately after the appropriate structural heading, before the blank line that introduces its payload. Input may tolerate one blank line before recognized metadata, structural keyword capitalization and insignificant structural spacing; public names, revision tokens and meaningful payload text are not normalized. The parser must distinguish metadata from literal payload unambiguously; if literal text would match tolerated metadata, use the explicit payload form. `Selection: all` identifies a complete resolved collection; a list of selected kind/name locators identifies a partial view (bare section names are input-only shorthand). New collection authoring need not include a selection label. Existing read output must always identify its selection explicitly. Association labels elsewhere are ordinary payload text. Comma-separated names are the proposed list syntax. References must resolve, and duplicate references are invalid.
 - The minimal form requires no revision for new knowledge. Returned existing knowledge uses public revisions. A name alone must never imply permission to overwrite an existing item. The proposed public name syntax is lowercase ASCII kebab-case.
 - Ordinary Markdown prose and code blocks remain available within payloads.
 
@@ -460,7 +461,7 @@ Reusing a context also preserves its applicable rules. Explicit references reuse
 
 A rule heading names a constraint. The draft generic representation uses a fenced JSON object with readable fields, preserving every schema-defined property. A schema-specific readable projection may be added only if lossless and reversible.
 
-The proposed `Schema:` label accepts an exact existing rule reference to reuse that rule's schema. For a new schema, `Schema: inline` introduces a fenced `pmcp-schema` JSON Schema object followed by the fenced `json` rule payload. Ordinary reads omit the schema body and identify its association through an exact rule revision reference. This requires no separate schema entity or tool. The proposed baseline uses self-contained JSON Schema 2020-12 and deterministic compact JSON for validated rule payloads; see the [rule and schema examples](spec/canonical-markdown.md#5-rules-and-schemas).
+The proposed `Schema:` label accepts an exact existing rule reference to reuse that rule's schema. For a new schema, `Schema: inline` introduces a fenced `pmcp-schema` JSON Schema object followed by the fenced `json` rule payload. Ordinary reads omit the schema body and identify its association through an exact rule revision reference. This requires no separate schema entity or tool. The built-in Schema: default-v1 uses the immutable [default rule schema](schemas/default-rule-v1.schema.json) for ordinary rules. The proposed baseline uses self-contained JSON Schema 2020-12 and deterministic compact JSON for validated rule payloads; see the [rule and schema examples](spec/canonical-markdown.md#5-rules-and-schemas).
 
 These are draft technical choices, not executed validation. PMCP validates rule structure, never assumes compliance or executes rule content.
 
@@ -491,7 +492,7 @@ A partial selection:
 
 ```markdown
 # Collection: authentication@r8
-Selection: google-oauth2
+Selection: section/google-oauth2
 
 ## Context: oauth2@r2
 
@@ -509,7 +510,7 @@ External dependencies are separated visibly:
 
 ```markdown
 # Collection: mobile-authentication@r4
-Selection: google-login
+Selection: section/google-login
 
 ## Section: google-login@r2
 Contexts: authentication#context/oauth2@r2
@@ -612,33 +613,35 @@ Storage layout, schema files, ingestion from GitHub Markdown, indexing, publicat
 
 ## 10. Next design work
 
-The architectural foundation, public operation signatures, draft grammar, guides, request JSON Schemas, response/error contracts and acceptance scenarios are recorded. The next phase resolves the remaining operational decisions and implements the contracts.
+The architectural foundation and v1.11 public contract are recorded. The review refinements simplify the interface without weakening strict validation.
 
 | Artifact | Status |
 | --- | --- |
 | [Canonical Markdown](spec/canonical-markdown.md) | Draft lexical and semantic specification |
-| [Search guide](guides/search-guide.md) | Draft, 1,581 UTF-8 bytes |
-| [Writing guide](guides/write-guide.md) | Draft, 3,937 UTF-8 bytes |
-| [Public request schemas](schemas/) | Five JSON Schema 2020-12 definitions; meta-validated |
-| [Public responses and errors](spec/public-responses.md) | Draft Markdown results, acknowledgements, error codes and transport mapping |
-| [Request schema tests](tests/test_request_schemas.py) | 64 valid/invalid request cases passed locally |
+| [Search guide](guides/search-guide.md) | Draft, 1,578 UTF-8 bytes |
+| [Writing guide](guides/write-guide.md) | Recipe-based draft, 4,054 UTF-8 bytes |
+| [Public request schemas](schemas/) | Five flat, documented tool schemas |
+| [Server-side validation](spec/request-validation.md) | Strict argument and semantic validation contract |
+| [Default rule schema](schemas/default-rule-v1.schema.json) | Versioned rule authoring convenience |
+| [Public responses and errors](spec/public-responses.md) | Draft results, acknowledgements and errors |
+| [Request and rule tests](tests/test_request_schemas.py) | Updated regression suite; execution pending |
 | [Contract acceptance fixtures](tests/fixtures/contract-cases.md) | Behavioral scenarios; not executed |
 
-Guide measurements include final newlines and exclude transport metadata. Both fit the proposed 4,096-byte cap. Request-schema tests ran locally using copies matching the GitHub blob hashes, with jsonschema 4.26.0. These tests validate request shape only, not server behavior. No runtime dependency or server implementation was added.
+Both guides fit the proposed 4,096-byte limit including final newlines. Guide content versions are explicit; only an actual change to the required writing guide invalidates its consultation proof, not an unrelated specification release. The v1.10 request suite passed previously; the changed v1.11 suite requires a fresh run. No server implementation has been added.
 
-Run the development-only schema tests from the repository root:
+Run the development-only tests from the repository root:
 
 ```sh
 python -m pip install -r tests/requirements.txt
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-1. Finalize guide-delivery scope for MCP and HTTP, revision retention and pinning, schema resource safety, aggregate request/response limits, bounded errors, pagination and rule conflict handling.
+1. Finalize guide-delivery scope for MCP and HTTP, revision retention, authorization and verified rule provenance, schema resource safety, aggregate limits, pagination and rule conflict handling.
 2. Implement the parser and serializer with executable acceptance fixtures; the first behavioral acceptance test is an unchanged read-to-write no-op.
 3. Design persistence, indexing, authorization and Cloudflare deployment against the established public contracts.
-4. Connect the five operations and test end-to-end retrieval, writing, search, validation and transport behavior.
+4. Connect the five operations and test end-to-end behavior.
 
-Deferred implementation candidates: opt-in cross-request omission (but not its grammar design), atomic multi-collection writes, explicitly requested partial delivery and nonblocking semantic near-duplicate suggestions. Semantic duplicate detection is not required for initial implementation. Out of scope for the initial design: automatic full matching payloads in search results, temporary rejected-document storage, recursive contexts, implicit session knowledge retention and automatic propagation of shared edits.
+Deferred implementation candidates: opt-in cross-request omission (but not its grammar design), atomic multi-collection writes, explicitly requested partial delivery and nonblocking semantic near-duplicate suggestions. No token estimation, automatic full matching payloads in search results, temporary rejected-document storage, recursive contexts, implicit session knowledge retention or automatic propagation of shared edits.
 
 Do not add public operations or internal abstractions merely to anticipate hypothetical requirements.
 
