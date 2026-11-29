@@ -1,3 +1,4 @@
+import { BoundedResponse } from "./BoundedResponse.ts";
 import { ProviderBackoff } from "./ProviderBackoff.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import { createRemoteJWKSet, customFetch, jwtVerify, errors } from "jose";
@@ -43,23 +44,7 @@ export class OAuthTokenVerifier {
       await response.body?.cancel();
       throw new Error("Invalid key provider response.");
     }
-    const reader=response.body.getReader();
-    const decoder=new TextDecoder("utf-8",{fatal:true});
-    let size=0,text="";
-    try{
-      while(true){
-        signal.throwIfAborted();
-        const {done,value}=await reader.read();
-        signal.throwIfAborted();
-        if(done)break;
-        size+=value.byteLength;
-        if(size>limit)throw new Error("Key provider response too large.");
-        text+=decoder.decode(value,{stream:true});
-      }
-      text+=decoder.decode();
-    }finally{
-      try{await reader.cancel();}finally{reader.releaseLock();}
-    }
+    const text=await BoundedResponse.text(response.body,limit,signal);
     const set=new StrictJson().decode(text,limit) as {keys?:unknown[]};
     if(!set||!Array.isArray(set.keys)||set.keys.length===0||set.keys.length>64||
       set.keys.some(key=>!key||typeof key!=="object"||Array.isArray(key)))throw new Error("Invalid key set.");

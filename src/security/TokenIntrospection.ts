@@ -1,3 +1,4 @@
+import { BoundedResponse } from "./BoundedResponse.ts";
 import { ProviderBackoff } from "./ProviderBackoff.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
@@ -36,25 +37,7 @@ export class TokenIntrospection {
         await response.body?.cancel();
         throw new Error("Invalid introspection response.");
       }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder("utf-8", { fatal: true });
-      let size = 0;
-      let text = "";
-      try {
-        while (true) {
-          signal.throwIfAborted();
-          const { done, value } = await reader.read();
-          signal.throwIfAborted();
-          if (done) break;
-          size += value.byteLength;
-          if (size > 16384) throw new Error("Introspection response too large.");
-          text += decoder.decode(value, { stream: true });
-        }
-        text += decoder.decode();
-      } finally {
-        await reader.cancel();
-        reader.releaseLock();
-      }
+      const text=await BoundedResponse.text(response.body,16384,signal);
       const result = this.#json.decode(text, 16384) as {active?:unknown};
       if (!result || typeof result !== "object" || Array.isArray(result) || typeof result.active !== "boolean") {
         throw new Error("Invalid introspection response.");
