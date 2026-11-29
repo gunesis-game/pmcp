@@ -119,7 +119,7 @@ One KnowledgeStore owns reading, searching and writing. Knowledge parsing, exact
 
 Security uses one bounded in-memory rate limiter, a single in-process concurrency limiter, and sanitized rate-limited diagnostic output on stderr. No production local database. No security data in Turso. The SDK request handler tracks pending work through teardown.
 
-Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify literal relative imports across source and tests (including type imports), exported classes and observed runtime import cycles, not static typing or a complete method call graph.
+Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify literal relative imports across the production entry point, source and tests (including type imports), exported classes and observed runtime import cycles, not static typing or a complete method call graph.
 
 ## Deployment
 

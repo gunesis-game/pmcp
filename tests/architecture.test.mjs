@@ -47,12 +47,15 @@ test("implementation modules export one class; runtime import graph is acyclic",
   for (const url of urls) visit(url);
 });
 
-test("all source and test relative imports resolve, including erased type imports",()=>{
+test("all entry point, source and test relative imports resolve, including erased type imports",()=>{
   const project=fileURLToPath(new URL("../",import.meta.url));
+  const sources=[resolve(project,"pmcp.ts")];
   for(const directory of ["src","tests"]){
     for(const entry of readdirSync(resolve(project,directory),{recursive:true,withFileTypes:true})){
-      if(!entry.isFile()||! /\.(?:ts|mjs)$/.test(entry.name))continue;
-      const file=resolve(entry.parentPath,entry.name);
+      if(entry.isFile()&&/\.(?:ts|mjs)$/.test(entry.name))sources.push(resolve(entry.parentPath,entry.name));
+    }
+  }
+  for(const file of sources){
       const source=readFileSync(file,"utf8");
       // Repository convention: literal ESM specifiers, explicit extensions.
       // This is an existence check, not a TypeScript parser or type checker.
@@ -61,6 +64,5 @@ test("all source and test relative imports resolve, including erased type import
         const target=fileURLToPath(new URL(specifier,pathToFileURL(file)));
         assert.ok(statSync(target,{throwIfNoEntry:false})?.isFile(),relative(project,file)+" imports missing "+specifier);
       }
-    }
   }
 });
