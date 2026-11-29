@@ -115,7 +115,7 @@ Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST)
 
 The single application composition root is `PmcpApplication`, with `NodeHttpListener` and one stateless `McpEndpoint`. The official SDK owns MCP protocol handling. The five tool definitions and request validators are shared. OAuth read/write scopes govern the entire repository; there are no item or collection permissions.
 
-One KnowledgeStore owns reading, searching and writing. Knowledge parsing, exact reference resolution, immutable mutation planning, transactional publication, retrieval, bounded search and all five tool handlers are implemented and tested locally. The durable schema is [knowledge-v1.sql](src/storage/knowledge-v1.sql). The local SQLite knowledge adapter is test-only; the remote transaction adapter still requires the official Turso client appropriate to the selected engine. No production executable or live database is configured. KnowledgeSchema initializes only an empty database and verifies existing schema definitions exactly; structural differences must prevent startup. Never automatically migrate, repair or alter an existing schema. Structural migrations require explicit user approval.
+One KnowledgeStore owns reading, searching and writing. Knowledge parsing, exact reference resolution, immutable mutation planning, transactional publication, retrieval, bounded search and all five tool handlers are implemented and tested locally. The durable schema is [knowledge-v1.sql](src/storage/knowledge-v1.sql). The local SQLite knowledge adapter is test-only; the remote transaction adapter still requires the official Turso client appropriate to the selected engine. No production executable or live database is configured. KnowledgeSchema initializes only an empty database and verifies existing schema definitions exactly; structural differences prevent startup through PmcpApplication.create and PmcpApplication.listen. Never automatically migrate, repair or alter an existing schema. Structural migrations require explicit user approval.
 
 Security uses one bounded in-memory rate limiter, a single in-process concurrency limiter, and sanitized rate-limited diagnostic output on stderr. No production local database. No security data in Turso. The SDK request handler tracks pending work through teardown.
 
@@ -137,7 +137,7 @@ Use one dedicated remote Turso database named pmcp. No local security databases 
 
 ## Remaining work
 
-- Official Turso SDK selection, startup schema compatibility gate integration, startup executable, process signals, provider/network timeouts, actual quota verification and live OAuth/MCP deployment tests.
+- Official Turso SDK selection, startup executable, process signals, provider/network timeouts, actual quota verification and live OAuth/MCP deployment tests.
 - Complete response contracts: exact resolved sizes, response-limit alternatives, batch deduplication, usage queries, fork acknowledgements and validation feedback.
 - Improve bounded SQL execution and resource accounting; current local budgets are not provider billing limits.
 - Resolve empty collection and retention policies. Preserve all reachable published revisions.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {mkdtempSync,rmSync,readFileSync,readdirSync} from "node:fs";
+import {mkdtempSync,rmSync,readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
@@ -13,8 +13,7 @@ test("application composition requires authentication without local security fil
  const db=new DatabaseSync(":memory:");
  let app;
  try{
-  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
-  app=new PmcpApplication({database:new SqliteKnowledgeDatabase(db),resource:"https://pmcp.example/mcp",
+  app=await PmcpApplication.create({database:new SqliteKnowledgeDatabase(db),resource:"https://pmcp.example/mcp",
    issuer:"https://auth.example",jwksUri:"https://auth.example/jwks",introspection:{endpoint:"https://auth.example/introspect",clientId:"client",clientSecret:"test"},
    origins:[]});
   assert.deepEqual(readdirSync(dir).sort(),[]);
@@ -38,4 +37,39 @@ test("deployment configuration fails closed without required secrets or a remote
  assert.equal(config.read(env).turso.url,env.TURSO_DATABASE_URL);
  assert.throws(()=>config.read({...env,TURSO_AUTH_TOKEN:undefined}),/TURSO_AUTH_TOKEN/);
  assert.throws(()=>config.read({...env,TURSO_DATABASE_URL:"file:local.db"}),/Remote Turso/);
+});
+
+test("verified startup initializes an empty database before accepting HTTP and rejects structural drift",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const config={database:new SqliteKnowledgeDatabase(db),resource:"https://pmcp.example/mcp",
+  issuer:"https://auth.example",jwksUri:"https://auth.example/jwks",
+  introspection:{endpoint:"https://auth.example/introspect",clientId:"client",clientSecret:"test"},origins:[]};
+ let listener;
+ try{
+  assert.throws(()=>new PmcpApplication(config),/verified application startup/);
+  const started=await PmcpApplication.listen(config,0);
+  listener=started.listener;
+  assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
+  const response=await fetch("http://127.0.0.1:"+started.port+"/.well-known/oauth-protected-resource/mcp",{headers:{Host:"pmcp.example"}});
+  assert.equal(response.status,200);
+  await listener.close();listener=undefined;
+  db.exec("INSERT INTO collections VALUES ('preserved'); ALTER TABLE collections ADD COLUMN unexpected TEXT");
+  const before=db.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name").all();
+  await assert.rejects(PmcpApplication.listen(config,0),/structure differs/);
+  assert.deepEqual(db.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name").all(),before);
+  assert.equal(db.prepare("SELECT name FROM collections").get().name,"preserved");
+ }finally{await listener?.close();db.close();}
+});
+
+test("cancelled verified startup cannot initialize or listen",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const config={database:new SqliteKnowledgeDatabase(db),resource:"https://pmcp.example/mcp",
+  issuer:"https://auth.example",jwksUri:"https://auth.example/jwks",
+  introspection:{endpoint:"https://auth.example/introspect",clientId:"client",clientSecret:"test"},origins:[]};
+ try{
+  const controller=new AbortController();controller.abort();
+  await assert.rejects(PmcpApplication.listen(config,0,controller.signal),{name:"AbortError"});
+  assert.equal(db.prepare("PRAGMA user_version").get().user_version,0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema").get().n,0);
+ }finally{db.close();}
 });

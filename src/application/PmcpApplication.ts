@@ -6,6 +6,8 @@ import { TokenIntrospection } from "../security/TokenIntrospection.ts";
 import { SecurityLog } from "../security/SecurityLog.ts";
 import { RateLimiter } from "../security/RateLimiter.ts";
 import { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
+import { KnowledgeSchema } from "../storage/KnowledgeSchema.ts";
+import { NodeHttpListener } from "../transport/NodeHttpListener.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
 
 type Config={
@@ -20,7 +22,31 @@ export class PmcpApplication {
   readonly #resource:URL;
   #active=0;
   #closed=false;
-  constructor(config:Config){
+  static readonly #construction=Symbol("verified application");
+
+  static async create(config:Config,signal?:AbortSignal):Promise<PmcpApplication>{
+    // Validate configuration before touching the database. The instance stays
+    // private until schema initialization has succeeded.
+    const app=new PmcpApplication(config,PmcpApplication.#construction);
+    await new KnowledgeSchema().initialize(config.database,signal);
+    signal?.throwIfAborted();
+    return app;
+  }
+
+  static async listen(config:Config,port:number,signal?:AbortSignal):Promise<{listener:NodeHttpListener;port:number}>{
+    if(!Number.isSafeInteger(port)||port<0||port>65535)throw new Error("Invalid listener configuration.");
+    const app=await PmcpApplication.create(config,signal);
+    const listener=new NodeHttpListener(app,config.resource);
+    try{
+      signal?.throwIfAborted();
+      const boundPort=await listener.listen(port);
+      signal?.throwIfAborted();
+      return {listener,port:boundPort};
+    }catch(error){await listener.close();throw error;}
+  }
+
+  private constructor(config:Config,construction:symbol){
+    if(construction!==PmcpApplication.#construction)throw new Error("Use verified application startup.");
     if(typeof config.database?.transaction!=="function" || !Array.isArray(config.origins))throw new Error("Explicit application configuration required.");
     const resource=new URL(config.resource);
     if(resource.protocol!=="https:"||resource.pathname!=="/mcp"||resource.username||resource.password||resource.search||resource.hash)throw new Error("HTTPS MCP resource URL required.");
