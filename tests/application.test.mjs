@@ -25,9 +25,9 @@ test("application composition requires authentication and isolates ephemeral sec
   assert.equal(denied.status,401);
   assert.equal((await app.fetch(new Request("https://pmcp.example/other"),"peer")).status,404);
   assert.equal(db.prepare("SELECT count(*) AS n FROM collections").get().n,0);
-  app.close();
+  await app.close();
   assert.equal((await app.fetch(new Request("https://pmcp.example/mcp"),"peer")).status,503);
- }finally{app?.close();db.close();process.umask(previous);rmSync(dir,{recursive:true,force:true});}
+ }finally{await app?.close();db.close();process.umask(previous);rmSync(dir,{recursive:true,force:true});}
 });
 
 test("deployment configuration fails closed without required secrets or free-tier verification",()=>{

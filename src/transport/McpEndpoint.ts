@@ -58,6 +58,8 @@ export class McpEndpoint {
     if (config.sessions) this.#sessions = new McpSessionRegistry({ ...config.sessions, limiter: config.limiter, handlers: config.handlersFor, telemetry: config.telemetry, deadline: this.#deadline });
   }
 
+  async close(){await this.#sessions?.close();}
+
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
     const limited = await this.#ingress.check(trustedPeer);
     if (limited) {
@@ -151,8 +153,7 @@ export class McpEndpoint {
     } finally {
       // Client disconnect can close the stream before a handler settles.
       // Never release admission while an already-dispatched operation runs.
-      await handler.close();
-      while (pending.size) await Promise.allSettled([...pending]);
+      try{await handler.close();}finally{while (pending.size) await Promise.allSettled([...pending]);}
     }
   }
 }

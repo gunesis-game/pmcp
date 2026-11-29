@@ -91,11 +91,12 @@ export class PmcpApplication {
     finally{this.#active--;}
   }
 
-  close(){
+  async close(){
     if(this.#active)throw new Error("Active requests must settle before shutdown.");
     if(this.#closed)return;
     this.#closed=true;
     let failed=false;
+    try{await this.#endpoint.close();}catch{failed=true;}
     for(const store of [this.#telemetry,this.#guide,this.#rate])try{store.close();}catch{failed=true;}
     if(failed)throw new Error("Local security storage shutdown failed.");
   }

@@ -15,6 +15,7 @@ type Session = {
   scope: GuideScope;
   transport: WebStandardStreamableHTTPServerTransport;
   expires: number;
+  pending: Set<Promise<unknown>>;
   active?: { identity: Identity; request: Request };
 };
 
@@ -72,13 +73,14 @@ export class McpSessionRegistry {
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: () => sessionId, enableJsonResponse: true, maxRequestBodySize: 262144, keepAliveMs: 0
       });
-      const session: Session = { scope, transport, expires: now + this.#ttl, active: { identity, request } };
+      const session: Session = { scope, transport, expires: now + this.#ttl, pending:new Set(), active: { identity, request } };
       this.#sessions.set(sessionId, session);
       try {
         const server = new Server({ name: "pmcp", version: "0.1.0" },
           { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() });
         server.setRequestHandler("tools/list", () => ({ tools: new ToolCatalog().list() }));
-        server.setRequestHandler("tools/call", async call => {
+        server.setRequestHandler("tools/call", call => {
+          const work=(async()=>{
           const active = session.active;
           if (!active || transport.sessionId !== sessionId) return { content: [{ type: "text", text: "# Error: UNAVAILABLE\n" }], isError: true };
           const boundary = new ToolBoundary(await this.#handlers(active.identity, {
@@ -86,6 +88,10 @@ export class McpSessionRegistry {
           }), { limiter: this.#limiter, principal: active.identity.principal, scopes: active.identity.scopes },
           { policy: this.#policy, scope }, this.#telemetry, this.#deadline);
           return boundary.callTool(call.params.name, call.params.arguments ?? {}, active.request.signal);
+          })();
+          session.pending.add(work);
+          void work.then(()=>session.pending.delete(work),()=>session.pending.delete(work));
+          return work;
         });
         await server.connect(transport);
         const response = await this.#serve(session, request, identity);
@@ -109,8 +115,14 @@ export class McpSessionRegistry {
       headers.set("Cache-Control", "no-store");
       return new Response(response.body, { status: response.status, headers });
     } finally {
+      while(session.pending.size)await Promise.allSettled([...session.pending]);
       session.active = undefined;
     }
+  }
+
+  async close(){
+    if([...this.#sessions.values()].some(session=>session.active||session.pending.size))throw new Error("Active sessions must settle before shutdown.");
+    for(const [id,session] of this.#sessions)await this.#remove(id,session);
   }
 
   async #remove(id: string, session: Session) {
