@@ -52,7 +52,13 @@ export class KnowledgeReader {
       const key=collection+"@"+(revision??"");
       if(!snapshots.has(key)){
         const found=await this.#source.snapshot(collection,revision);
-        if(!found||found.name!==collection||(revision&&found.revision!==revision))throw new KnowledgeFailure("NOT_FOUND","Knowledge unavailable.");
+        if(!found||found.name!==collection||(revision&&found.revision!==revision)){
+          if(!found&&revision){
+            const visible=snapshots.get(collection+"@")??await this.#source.snapshot(collection);
+            if(visible?.name===collection)throw new KnowledgeFailure("REVISION_UNAVAILABLE","Requested collection revision unavailable. Retrieve the current collection before retrying.");
+          }
+          throw new KnowledgeFailure("NOT_FOUND","Knowledge unavailable.");
+        }
         snapshots.set(key,found);
       }
       return snapshots.get(key)!;
@@ -106,7 +112,17 @@ export class KnowledgeReader {
     };
     for(const selection of selections){
       const s=await snapshot(selection.collection,selection.kind?undefined:selection.revision);
-      const roots=selection.kind?[(await resolve({collection:selection.collection,kind:selection.kind,name:selection.name!,revision:selection.revision})).reference]:[...s.sections,...s.contexts,...s.rules];
+      const roots=selection.kind?[await (async()=>{
+        const reference={collection:selection.collection,kind:selection.kind!,name:selection.name!,revision:selection.revision};
+        try{return (await resolve(reference)).reference;}
+        catch(error){
+          if(error instanceof KnowledgeFailure&&error.code==="NOT_FOUND"&&selection.revision&&
+            [...s.sections,...s.contexts,...s.rules].some(pin=>pin.kind===selection.kind&&pin.name===selection.name&&pin.collection===selection.collection)){
+            throw new KnowledgeFailure("REVISION_UNAVAILABLE","Requested item revision unavailable. Retrieve the current item before retrying.");
+          }
+          throw error;
+        }
+      })()]:[...s.sections,...s.contexts,...s.rules];
       // Resolve the complete dependency closure even for known declarations.
       const closure=new Map<string,ResolvedItem>();
       const visit=async(pin:Pin):Promise<void>=>{

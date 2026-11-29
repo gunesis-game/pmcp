@@ -94,3 +94,22 @@ test("collection discovery sizes and oversized read alternatives match complete 
   });
  }finally{db.close();}
 });
+
+test("historical retrieval distinguishes missing revisions only for visible identities",async()=>{
+ const {db,store}=fixture();
+ try{
+  const initial=await store.write(identity,{operation:"create",markdown:input});
+  const reader={principal:"reader",scopes:["pmcp:read"]};
+  const context=initial.changed.find(p=>p.kind==="context");
+  await store.write(identity,{operation:"update",markdown:"# Collection: auth\n\n## Context: oauth@"+context.revision+"\n\nNew context.\n"});
+  assert.match(await store.read(reader,{references:["auth#context/oauth@"+context.revision]}),/Shared/);
+  assert.match(await store.read(reader,{references:["auth@"+initial.revision]}),/Shared/);
+  for(const reference of ["auth@missing","auth#context/oauth@missing"])
+   await assert.rejects(store.read(reader,{references:[reference]}),error=>error.code==="REVISION_UNAVAILABLE");
+  for(const reference of ["unknown@missing","auth#context/unknown@missing","auth#context/unknown"])
+   await assert.rejects(store.read(reader,{references:[reference]}),error=>error.code==="NOT_FOUND");
+  await assert.rejects(store.read(identity,{references:["auth@missing"]}),/NOT_FOUND/);
+  const current=await store.read(reader,{references:["auth#context/oauth"],known:["auth#context/oauth@missing"]});
+  assert.match(current,/New context/);
+ }finally{db.close();}
+});
