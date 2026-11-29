@@ -45,3 +45,19 @@ test("permission denial and failed head publication leave no partial changes",as
       assert.equal(db.prepare("SELECT count(*) AS n FROM "+table).get().n,0,table);
   }finally{db.close();}
 });
+
+test("store routes search and retrieval to read mode and publication to write mode",async()=>{
+  const {db,adapter}=fixture();
+  try{
+    const modes=[];
+    const store=new KnowledgeStore({transaction(work,signal,mode){
+      modes.push(mode??"write");return adapter.transaction(work,signal,mode);
+    }});
+    await store.write(identity,{operation:"create",markdown:input});
+    const reader={principal:"reader",scopes:["pmcp:read"]};
+    await store.search(reader,{query:"auth"});
+    // Even a rejected retrieval must use the read transaction path.
+    await store.read(reader,{references:["auth"]}).catch(()=>{});
+    assert.deepEqual(modes,["write","read","read"]);
+  }finally{db.close();}
+});

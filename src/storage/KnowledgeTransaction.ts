@@ -4,6 +4,7 @@ export interface KnowledgeTransaction {
   query(sql:string,args?:readonly SqlValue[]):Promise<readonly SqlRow[]>;
   execute(sql:string,args?:readonly SqlValue[]):Promise<number>;
 }
+export type TransactionMode = "read" | "write";
 export interface KnowledgeDatabase {
-  transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal):Promise<T>;
+  transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal,mode?:TransactionMode):Promise<T>;
 }

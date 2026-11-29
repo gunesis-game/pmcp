@@ -44,7 +44,7 @@ export class KnowledgeStore {
         lookup:ref=>rows.lookup(ref)
       });
       return reader.read(request,signal);
-    },signal);
+    },signal,"read");
   }
 
   async search(identity:{principal:string;scopes:readonly string[]},request:Parameters<KnowledgeSearch["search"]>[1],signal?:AbortSignal){
@@ -55,6 +55,6 @@ export class KnowledgeStore {
         candidates:(filters,after,limit)=>searchRows.candidates(filters,after,limit),
         lookup:ref=>rows.lookup(ref)
       },this.#cursors).search(identity.principal,request,signal);
-    },signal);
+    },signal,"read");
   }
 }

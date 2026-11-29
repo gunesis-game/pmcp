@@ -126,3 +126,29 @@ test("cancellation before SQLite commit rolls back completed statements",async()
     assert.equal(db.prepare("SELECT count(*) AS n FROM data").get().n,0);
   }finally{db.close();}
 });
+
+test("read mode reaches remote client and rejects mutation attempts even if caught",async()=>{
+  const {calls,database}=remote();
+  const bounded=new BoundedKnowledgeDatabase(database);
+  await bounded.transaction(tx=>tx.query("SELECT 1"),undefined,"read");
+  assert.deepEqual(calls,["read",{sql:"PRAGMA foreign_keys",args:[]},{sql:"SELECT 1",args:[]},"commit","close"]);
+  calls.length=0;
+  await assert.rejects(database.transaction(async tx=>{
+    try{await tx.execute("INSERT INTO data VALUES (1)");}catch{}
+  },undefined,"read"),/unavailable/);
+  assert.deepEqual(calls,["read",{sql:"PRAGMA foreign_keys",args:[]},"rollback","close"]);
+});
+
+test("SQLite read transaction blocks SQL mutations and restores write mode",async()=>{
+  const db=new DatabaseSync(":memory:");
+  try{
+    db.exec("CREATE TABLE data(value TEXT)");
+    const adapter=new SqliteKnowledgeDatabase(db);
+    await assert.rejects(adapter.transaction(tx=>tx.query("INSERT INTO data VALUES ('a') RETURNING value"),undefined,"read"),/readonly/i);
+    await assert.rejects(adapter.transaction(async tx=>{
+      try{await tx.execute("INSERT INTO data VALUES ('b')");}catch{}
+    },undefined,"read"),/Read-only/);
+    await adapter.transaction(tx=>tx.execute("INSERT INTO data VALUES ('c')"));
+    assert.deepEqual(db.prepare("SELECT value FROM data").all().map(row=>row.value),["c"]);
+  }finally{db.close();}
+});
