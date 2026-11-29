@@ -1,6 +1,6 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
-**Version:** 1.4.0  
+**Version:** 1.5.0  
 **Status:** Draft — architectural foundation and public contract requirements  
 **Target infrastructure:** Cloudflare / TypeScript (persistence and deployment design pending)
 
@@ -8,7 +8,7 @@
 
 PMCP is a content-addressable knowledge and rules system designed for AI agents and other API consumers. It enables them to discover, retrieve, author and reuse structured knowledge, grounded in explicit context, presented through deliberate perspectives and accompanied by applicable rules, through a small public interface.
 
-PMCP is not a document management system. Documents are an internal composition mechanism; Markdown is the public language.
+PMCP is not a document management system. Consumers create and name knowledge collections, composed of sections grounded in contexts and governed by applicable rules. Documents and frames are internal composition mechanisms; Markdown is the public language.
 
 Knowledge is independent of the document in which it appears. Documents compose deliberately framed information, grounded in context and associated with explicit rules.
 
@@ -148,15 +148,17 @@ Public knowledge locators may resolve to documents or selected knowledge interna
 
 ### 4.6 Public knowledge references
 
-Documents, their sections and reusable knowledge must have meaningful public references so that consumers can select or reuse information without copying it byte for byte. Public references describe knowledge, not its storage identity. They are resolved internally and do not imply public CRUD operations on individual entities.
+Collections, sections, contexts and rules must have meaningful public references so that consumers can select or reuse information without copying it byte for byte. Public references describe knowledge, not its storage identity. They are resolved internally and do not imply public CRUD operations on individual entities.
 
-The proposed starting point is document-qualified named references, with a way to pin the referenced revision. For example, `authentication#google-oauth2` could identify a section. The syntax, naming, discoverability and revision binding of reusable contexts and rules remain to be defined in the public contracts. Exact checksums still provide physical deduplication; public references provide intentional reuse without requiring semantic hashing.
+The proposed starting point is collection-qualified named references, with a way to pin the referenced revision. For example, `authentication#google-oauth2` could identify a section. The syntax, naming, discoverability and revision binding of reusable contexts and rules remain to be defined in the public contracts. Exact checksums still provide physical deduplication; public references provide intentional reuse without requiring semantic hashing.
 
 ### 4.7 Revision and change isolation
 
-Published documents expose an opaque revision identifier representing the resolved document state, including dependencies. Updates to an existing document must support revision checking to prevent stale writes from silently overwriting newer changes. Retrieval must support conditional requests against the revision of the selected representation. A stale write must report the current revision and, when comparison information is available, the affected public references and their revisions. Do not require unbounded revision history merely to provide detailed conflict feedback. The revision format, retention requirements and concurrency protocol are deferred.
+Every independently addressable collection, section, context and rule exposes its own concise, opaque revision. An item revision reflects its meaning and relevant dependencies; unrelated changes must not invalidate it. Collection revisions reflect the resolved collection, including composition and order. A change to a required context or rule may change the resolved revision of a dependent section without changing its prose. Exact revision-pinned references identify the specific knowledge held or reused by the consumer.
 
-Shared knowledge is updated using copy-on-write semantics: an edit to one document must preserve the content and relationships of other documents that reuse the original knowledge. Unchanged entities and payloads should remain referenced rather than rewritten. Reusing an existing definition must not silently mutate it. Successful writes must report when shared knowledge has been forked, identifying the affected public reference and old and new revisions, and making clear that other documents remain unchanged. Counts of other referencing documents may be included when available and authorized. Automatic global propagation of edits is out of scope for the initial design; a writer must explicitly update each intended document.
+Partial writes check the base revisions of touched items and relevant dependencies, not unrelated changes elsewhere in a collection. Collection-wide changes, including complete replacement, composition or ordering changes, check the collection revision. Independent edits to unrelated sections should not conflict. Retrieval supports conditional requests against the selected representation. A stale write reports the current relevant revisions and, where comparison information is available, changed references. Do not require unbounded revision history solely for conflict feedback. Revision format, retention and concurrency mechanics remain open.
+
+Shared knowledge is updated using copy-on-write semantics: an edit to one document must preserve the content and relationships of other documents that reuse the original knowledge. Unchanged entities and payloads should remain referenced rather than rewritten. Reusing an existing definition must not silently mutate it. Successful writes must report when shared knowledge has been forked, identifying the affected public reference and old and new revisions, and making clear that other documents remain unchanged. Counts of other referencing documents may be included when available and authorized. Automatic global propagation of edits is out of scope for the initial design; a writer must explicitly update each intended collection. Usage discovery through search_knowledge must make those affected public references discoverable, subject to authorization.
 
 ## 5. Size limits and decomposition
 
@@ -177,17 +179,17 @@ Oversized context, frame or rule content must be rejected with actionable feedba
 
 Size compliance does not by itself guarantee semantic atomicity. The writing guide should teach authors to keep each entity focused on one meaningful concern.
 
-Individual limits do not bound the total size of a resolved document or selected section. Aggregate resolved-frame, document and response limits must be defined before implementation. Oversized reads must not silently omit required context or rules; the consumer should receive a clear error with smaller selectable public references and their resolved byte sizes where available, without requiring a separate outline request. Actual serialized byte sizes may be reported to support retrieval decisions. PMCP does not estimate or manage model-specific consumption.
+Individual limits do not bound the total size of a resolved document or selected section. Aggregate resolved-frame, document and response limits must be defined before implementation. Oversized reads must not silently omit required context or rules; the consumer should receive a clear error with smaller selectable public references and their resolved byte sizes where available, without requiring a separate outline request. Actual serialized byte sizes may be reported to support retrieval decisions. Consumers must be able to request a maximum response size in UTF-8 bytes, subject to server limits. Strict retrieval is the default: return the complete resolved selection or a bounded error identifying smaller valid alternatives. Partial retrieval, if supported, must be explicitly requested, return complete knowledge units and identify omitted selections. Never omit required context or applicable rules merely to fit a size budget. PMCP does not estimate or manage model-specific consumption.
 
 ## 6. Public boundary
 
-The MCP and public API expose the same five knowledge and rules operations. There are no separate public CRUD operations for internal entities. Consumers discover, retrieve and author knowledge and rules rather than manage documents or navigate the internal model.
+The MCP and public API expose the same five knowledge and rules operations. There are no separate public CRUD operations for internal entities. Consumers discover, retrieve and author knowledge and rules, including creating and naming collections, without navigating the internal model. The four public nouns are collection, section, context and rule; knowledge is the umbrella term, not a separate entity. Use these nouns consistently in tool descriptions, guides, public references, Markdown and errors.
 
 | Operation | Purpose | Session prerequisite |
 | --- | --- | --- |
 | `search_guide` | Learn how to discover knowledge and rules | None |
 | `search_knowledge` | Discover relevant knowledge and applicable rules | To be decided with the search contract |
-| `get_knowledge` | Retrieve selected knowledge, its context, perspectives and applicable rules | None |
+| `get_knowledge` | Retrieve selected knowledge with required context and applicable rules | None |
 | `write_guide` | Learn how to author and reuse knowledge and rules | None |
 | `write_knowledge` | Create or selectively update reusable knowledge and rules | Consult the writing guide |
 
@@ -195,7 +197,7 @@ These five knowledge-oriented operation names define the public API and MCP tool
 
 Every response should enable the next operation: guides describe valid inputs; search results provide directly usable retrieval or reuse references; reads provide understandable knowledge and revision information; writes confirm changes or return actionable errors.
 
-The consumer understands knowledge collections, background context, perspectives, applicable rules, guide instructions and public knowledge references. It does not need to understand the internal entity model, checksums, reference tables, indexing, ranking or storage.
+The consumer understands collections, sections, contexts, rules, guide instructions and public knowledge references. It does not need to understand the internal entity model, checksums, reference tables, indexing, ranking or storage.
 
 The tables and types in this README describe the architecture for implementers; they are not the guides delivered to consumers.
 
@@ -215,7 +217,7 @@ The tables and types in this README describe the architecture for implementers; 
 
 ### 6.1 search_guide
 
-**AI-facing tool description:** Learn how to discover relevant knowledge, contextual information, perspectives and rules for your current task.
+**AI-facing tool description:** Learn supported search capabilities and query syntax for discovering knowledge and rules.
 
 Returns a concise, versioned guide describing how to communicate search intent, interpret results and retrieve relevant knowledge.
 
@@ -223,23 +225,23 @@ The guide defines the supported public search language, not how PMCP searches in
 
 ### 6.2 search_knowledge
 
-**AI-facing tool description:** Discover existing knowledge and applicable rules relevant to your task. Returns concise descriptions and references for selective retrieval or reuse.
+**AI-facing tool description:** Discover knowledge and applicable rules relevant to your task. Returns directly usable references, relevant excerpts and resolved sizes. Find existing knowledge to reuse or discover where it is used.
 
 Discovers relevant knowledge and rules from the consumer's expressed search intent.
 
 PMCP may use knowledge, context, framing, rules and their relationships internally to determine relevance. The consumer does not select internal tables, traverse relationships or supply internal references.
 
-Results must provide public references directly usable by get_knowledge or, where appropriate, for authoring reuse, without translation into internal identifiers. Include concise descriptions and bounded snippets relevant to the match rather than arbitrary leading excerpts. Provide actual resolved byte sizes where available, including required contexts and rules, with the retrieval scope and size basis clearly identified. Sizes for individual results are not necessarily additive after batch deduplication. Search must support discovering existing reusable contexts and rules as a first-class authoring use case. Results must not automatically expand full knowledge collections or selected knowledge payloads. Duplicate results must be removed while retaining distinct useful matches, perspectives and rule applicability. Keep the default result limit small; bounded continuation or pagination mechanics will be specified with the search contract.
+Results must provide public references directly usable by get_knowledge or, where appropriate, for authoring reuse, without translation into internal identifiers. Include concise descriptions and bounded snippets relevant to the match rather than arbitrary leading excerpts. Provide actual resolved byte sizes where available, including required contexts and rules, with the retrieval scope and size basis clearly identified. Sizes for individual results are not necessarily additive after batch deduplication. Search must support discovering existing reusable contexts and rules as a first-class authoring use case. It must also discover where a named section, context or rule, including a specific revision, is used, returning authorized public references to affected collections and sections. Usage discovery must not reveal unauthorized knowledge or dependencies. Results must not automatically expand full knowledge collections or selected knowledge payloads. Duplicate results must be removed while retaining distinct useful matches, perspectives and rule applicability. Keep the default result limit small; bounded continuation or pagination mechanics will be specified with the search contract.
 
 The query interface, supported intent expressions, matching and ranking mechanisms, result representation and limits are deliberately unspecified at this stage.
 
 ### 6.3 get_knowledge
 
-**AI-facing tool description:** Retrieve selected knowledge together with the context, perspectives and applicable rules necessary to understand and use it. Supports retrieving multiple knowledge references in a single request.
+**AI-facing tool description:** Retrieve knowledge with its required context and applicable rules. Accepts multiple references, supports collection overviews, size limits and revision checks.
 
-Retrieves knowledge and rules using public references. It must support outline-only views, full-document retrieval, targeted section retrieval and batched selections spanning multiple documents in one request, without requiring additional public methods. The union of selected knowledge is resolved and deduplicated across the entire response. Document boundaries, selection provenance and document composition must remain explicit; a batch does not create a new document.
+Retrieves knowledge and rules using public references. It must support overview-only views, full-collection retrieval, targeted section retrieval and batched selections spanning multiple collections in one request, without requiring additional public methods. Contexts and rules are also independently addressable. The union of selected knowledge is resolved and deduplicated across the entire response. Collection boundaries, selection provenance and collection composition must remain explicit; a batch does not create a new collection.
 
-An outline is a navigation view, not a substitute for resolved knowledge. It should provide directly usable section references and resolved sizes, with compact dependency counts where useful. Outline depth and other navigation parameters remain open. Exact selection parameters, batch limits and result limits are deferred.
+An overview is a navigation view, not a substitute for resolved knowledge. It should provide directly usable section references and resolved sizes, with compact dependency counts where useful. Overview depth and other navigation parameters remain open. Exact selection parameters, batch limits and result limits are deferred.
 
 Internally, PMCP resolves the selected frames, their required contexts, associated rules and referenced content. Repeated resolved references and identical payloads are deduplicated before canonical Markdown serialization. Partial retrieval must include the context and applicable rules necessary to interpret the selected knowledge. Concise back-reference labels at each frame must preserve associations when shared definitions appear elsewhere in the response.
 
@@ -247,11 +249,11 @@ Every resolved read is self-contained by default. Do not assume a consumer still
 
 Deduplication must preserve distinct perspectives, context and rule associations, document composition and order. Different frames referencing identical content must not be merged solely because of that content identity.
 
-The response exposes meaningful knowledge, not a dump of the relational model. Consumers do not perform additional internal entity lookup calls. It must be intelligible without either guide, provide public references and the document revision, and clearly label contexts, frames and the rules that apply to them. Conditional retrieval is a required capability: when a supplied revision matches the requested representation, return a compact unchanged response rather than the full payload. For batched requests, revision conditions must be unambiguously associated with their respective selections. Revision and conditional-response syntax remain open.
+The response exposes meaningful knowledge, not a dump of the relational model. Consumers do not perform additional internal entity lookup calls. It must be intelligible without either guide, provide public references and per-item revisions, and clearly label sections, contexts and the rules that apply to them. A concise rule-authority statement must accompany returned rules: apply rules within their declared scope, subject to the consumer's governing instructions and authorized task. Conditional retrieval is a required capability: when a supplied revision matches the requested representation, return a compact unchanged response rather than the full payload. For batched requests, revision conditions must be unambiguously associated with their respective selections. Revision and conditional-response syntax remain open.
 
 ### 6.4 write_guide
 
-**AI-facing tool description:** Learn how to author, organize, reuse and update knowledge, context, perspectives and rules. Consult this guide before writing knowledge.
+**AI-facing tool description:** Consult before authoring or modifying knowledge. Explains canonical Markdown, knowledge reuse, size limits and writing requirements.
 
 Returns a concise, versioned guide describing the canonical Markdown authoring format, required contexts for framing, content size limits, focused knowledge decomposition, rule authoring, reference reuse (including searching for existing knowledge before defining new knowledge), partial edits, revision checking and validation feedback.
 
@@ -261,29 +263,29 @@ Its exact syntax and examples will be finalized with the canonical Markdown gram
 
 ### 6.5 write_knowledge
 
-**AI-facing tool description:** Create or update structured, reusable knowledge and rules. Preserve relevant context, reuse existing knowledge where appropriate and submit only information that needs to change. Requires prior consultation of the writing guide.
+**AI-facing tool description:** Create collections or selectively update knowledge and rules. Consult the writing guide first. Reuse existing references, submit only necessary changes and provide applicable base revisions. Returns compact change confirmations or validation errors.
 
-Accepts canonical Markdown authored by a consumer that has consulted the writing guide in the current session. It must support creating documents, replacing documents and targeted changes to existing sections (including adding, replacing and removing sections) without resubmitting unrelated content. Exact mutation syntax and method signatures are deferred.
+Accepts canonical Markdown authored by a consumer that has consulted the writing guide in the current session. It must support explicit collection creation and replacement, and targeted section additions, updates and removals without resubmitting unrelated knowledge. Creation fails on an existing collection name; adding a section fails on a conflicting reference. Replacement, updates and removal require explicit intent and the appropriate base revisions. Reuse preserves the referenced definition. No implicit upsert or silent overwrite is allowed. Exact mutation syntax and method signatures are deferred.
 
 PMCP is responsible for parsing the submitted document, validating its structure, required associations, size limits and applicable rule schemas, resolving or creating content identities, deduplicating payloads and persisting a valid document.
 
 The writer is responsible for the meaning and decomposition of the submitted knowledge. PMCP must not silently rewrite the author's information.
 
-A rejected write must not leave a partially published document. Validation must cover the resulting document and its dependencies, not only the submitted fragment. Return all independently detectable validation errors in one bounded response where possible; parsing failures may prevent further checks. Each error should identify the affected public reference or section, the problem, actual and permitted sizes where relevant, and a concise corrective instruction. If the response limit prevents reporting every error, make that fact explicit.
+A rejected write must not leave a partially published collection. Validation must cover the resulting collection and its dependencies, not only the submitted fragment. Return all independently detectable validation errors in one bounded response where possible; parsing failures may prevent further checks. Each error should identify the affected public reference or section, the problem, actual and permitted sizes where relevant, and a concise corrective instruction. If the response limit prevents reporting every error, make that fact explicit.
 
-Unchanged content and references must be preserved. An unchanged round-trip write must be a no-op. Writes must follow revision checking and copy-on-write isolation. A successful write returns a compact acknowledgement with the resulting revision, changed references and relevant sizes, and any copy-on-write forks, without echoing the document. Errors must not expose internal identifiers or stack traces.
+Unchanged content and references must be preserved. An unchanged round-trip write must be a no-op. Writes must follow revision checking and copy-on-write isolation. A successful write returns a compact acknowledgement with the resulting revision, changed references and relevant sizes, and any copy-on-write forks, without echoing the collection. Errors must not expose internal identifiers or stack traces.
 
-Rejected submissions are not persisted as editable drafts. Existing documents can be corrected through ordinary partial writes, and new documents may be authored through smaller independently valid writes when appropriate. Do not introduce a temporary draft lifecycle for validation retries. The concrete write interface, update semantics, concurrency protocol and persistence mechanics remain to be designed.
+Rejected submissions are not persisted as editable drafts. Existing collections can be corrected through ordinary partial writes, and new collections may be authored through smaller independently valid writes when appropriate. Do not introduce a temporary draft lifecycle for validation retries. The concrete write interface, update semantics, concurrency protocol and persistence mechanics remain to be designed.
 
 ## 7. Guide consultation
 
-Before the first write in a session, the consumer must request write_guide. The search_guide operation remains available; whether consultation is mandatory before searching will be decided with the search language. If the tool description is sufficient for simple searches, the search guide may be optional. If the search language requires a separate contract, consultation may be required. Consulting one guide does not satisfy any prerequisite associated with the other.
+Before the first accepted write in a session, the consumer must have received the current writing guide, normally by requesting write_guide. The search_guide operation remains available; whether consultation is mandatory before searching will be decided with the search language. If the tool description is sufficient for simple searches, the search guide may be optional. If the search language requires a separate contract, consultation may be required. Consulting one guide does not satisfy any prerequisite associated with the other.
 
 Retrieving knowledge does not require either guide. Both guide operations remain part of the public interface.
 
-Where consultation is required, a guide is consulted once per session; the proposed default is to require consultation again if its version changes. The server should enforce mandatory prerequisites rather than rely solely on a tool description. The write tool description must clearly state the prerequisite, and the server must check it before expensive parsing and validation of the submitted knowledge. A missing-guide rejection should identify the required guide without repeatedly returning the entire guide. A successful guide request demonstrates consultation, not comprehension. Guide version compatibility and proof of consultation are distinct concerns; a version field alone does not establish that a guide has been requested.
+Where consultation is required, a guide is consulted once per session; the proposed default is to require consultation again if its version changes. The server should enforce mandatory prerequisites rather than rely solely on a tool description. The write tool description must clearly state the prerequisite, and the server must check it before expensive parsing and validation of the submitted knowledge. The first missing-guide rejection for a session and guide version must return the complete current writing guide and count its delivery as consultation, allowing the next submission to proceed to validation without a separate guide call. The rejected write must not mutate knowledge. Do not repeatedly return the guide within the same valid consultation scope. The normal workflow remains write_guide followed by write_knowledge. A successful guide request demonstrates consultation, not comprehension. Guide version compatibility and proof of consultation are distinct concerns; a version field alone does not establish that a guide has been requested.
 
-Session identity, guide versioning and enforcement across MCP and the public API are open implementation decisions. No additional public knowledge operation is required for them.
+Session identity, guide versioning and enforcement across MCP and the public API are open implementation decisions. Account for reconnecting clients, subagents and stateless HTTP callers; a claimed guide version alone does not prove delivery. No additional public knowledge operation is required for them.
 
 ## 8. Canonical Markdown
 
@@ -297,10 +299,10 @@ The format must be:
 - Deterministic and unambiguous.
 - Capable of representing context, framing, rules and composition without exposing the internal storage model.
 - Deduplicated without losing meaning or associations.
-- Suitable for lossless read-modify-write and selective update workflows, without requiring the consumer to regenerate unchanged payloads. A complete resolved document returned by get_knowledge must be valid input to write_knowledge for that document, and a selected section must be usable as partial-write input. Unchanged round trips must preserve knowledge and relationships without creating new revisions.
-- Preserve document boundaries in batched reads; outlines and unchanged acknowledgements are navigation or status responses, not document write input.
+- Suitable for lossless read-modify-write and selective update workflows, without requiring the consumer to regenerate unchanged payloads. A complete resolved collection returned by get_knowledge must be valid input to write_knowledge for that collection, and a selected section must be usable as partial-write input. Unchanged round trips must preserve knowledge and relationships without creating new revisions.
+- Preserve collection boundaries in batched reads; overviews and unchanged acknowledgements are navigation or status responses, not collection write input.
 - Distinguish new definitions, local content, reused definitions and exact revision-pinned back-references, including those representing consumer-declared known knowledge.
-- Keep the smallest valid document short and natural; introduce additional syntax only for capabilities that need it.
+- Keep the smallest valid collection short and natural; introduce additional syntax only for capabilities that need it.
 - Self-explanatory on reads through clear headings, labels and public back-references.
 - Able to reference reusable knowledge explicitly, including its revision where needed.
 - Strictly parseable and validatable.
@@ -309,18 +311,16 @@ Rules must be visibly distinct from explanatory knowledge, presented as readable
 
 ### Public terminology
 
-The public language describes meaning rather than storage. These terms guide the design of tool descriptions, guides and response formats; they do not introduce additional entities or prescribe a final Markdown grammar.
+The public language uses four nouns consistently. Perspective describes how a section presents knowledge, not an additional public entity. Knowledge is the umbrella term. These names do not introduce additional internal entities or prescribe a final Markdown grammar.
 
-| Internal concept | Consumer-facing terminology |
-| --- | --- |
-| Document | Knowledge collection |
-| Frame | Perspective |
-| Context | Context / background understanding |
-| Rule | Rule / applicable constraint |
-| Content | Information |
-| Entity reference | Knowledge reference |
-| Document revision | Knowledge revision |
-| Document outline | Knowledge overview |
+| Public concept | Meaning | Internal representation |
+| --- | --- | --- |
+| Collection | Named, purposeful composition of knowledge | Document |
+| Section | Knowledge presented from a particular perspective | Frame as used in a collection |
+| Context | Background knowledge that grounds understanding | Context |
+| Rule | Constraint applicable within its declared scope | Rule |
+
+Content is entirely internal. Public knowledge references and per-item revisions are opaque locators and version labels, not storage identifiers. Use collection overview rather than document outline in consumer-facing language.
 
 The exact grammar and layout are deliberately deferred. In particular, payload boundaries, escaping, how reusable knowledge is expressed, rule representation and how rule schemas are identified in the public format must be resolved before implementing the parser or serializer.
 
@@ -339,10 +339,10 @@ Storage layout, schema files, ingestion from GitHub Markdown, indexing, publicat
 The architectural foundation is established. The next design phase prioritizes the public language and operation contracts before further internal implementation design. Exact method signatures and grammar remain to be agreed.
 
 1. Design canonical Markdown first: minimal valid knowledge collections, context, perspectives, rules, public references, revision-pinned reuse, batch boundaries and known-knowledge back-references. Make unchanged read-to-write round-trip compatibility the first grammar acceptance test.
-2. Define get_knowledge outline, full, selective, batched and conditional retrieval, including deduplication, self-contained serialization and aggregate response limits.
-3. Define write_guide and write_knowledge together: full and partial authoring, reuse, revision checking, copy-on-write reporting, bounded multi-error validation and compact acknowledgements.
-4. Define search_guide and search_knowledge together: search language, discovery of reusable knowledge, directly usable result references, match snippets, sizes, limits and the search-guide consultation policy.
-5. Finalize guide consultation, version compatibility and session enforcement, revision retention, reference pinning, numerical size limits and rule conflict handling against the public contracts.
+2. Define get_knowledge overview, full, selective, batched and conditional retrieval, including per-item revisions, deduplication, self-contained serialization and consumer-defined response size limits.
+3. Define write_guide and write_knowledge together: explicit creation and update intent, full and partial authoring, reuse, affected-item revision checking, copy-on-write reporting, bounded multi-error validation and compact acknowledgements.
+4. Define search_guide and search_knowledge together: search language, discovery of reusable knowledge and where it is used, directly usable result references, match snippets, sizes, limits and the search-guide consultation policy.
+5. Finalize guide consultation and missing-guide recovery, version compatibility and session enforcement for MCP and stateless API clients, revision retention, reference pinning, numerical size limits and rule conflict handling against the public contracts.
 6. Design the internal parser, serializer, formal schemas, tests, persistence, indexing and deployment against the established public contracts.
 
 Deferred implementation candidates: opt-in cross-request omission (but not its grammar design). Out of scope for the initial design: automatic full matching payloads in search results, temporary rejected-document storage, recursive contexts, implicit session knowledge retention and automatic propagation of shared edits.
