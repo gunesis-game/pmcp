@@ -1,4 +1,4 @@
-# Public response and error contracts — PMCP draft 1.13
+# Public response and error contracts — PMCP draft 1.14
 
 This specification extends the five public request schemas in schemas/. All successful public operations return Markdown text, not JSON envelopes. MCP and HTTP expose the same semantics. These are draft wire conventions, not an implemented server.
 
@@ -6,7 +6,7 @@ This specification extends the five public request schemas in schemas/. All succ
 
 The five public request schemas are flat JSON Schema 2020-12 objects with documented properties, basic types and required fields. They are intended for model-facing tool registration, not as complete validation of request semantics. The server must additionally enforce [request validation](request-validation.md). Reject unknown properties and malformed JSON, including duplicate object keys. Guide delivery is checked before parsing knowledge Markdown.
 
-Search defaults to 10 results, with a maximum of 50; cursor is normally submitted alone; redundant parameters are accepted only when equal to the original effective search parameters. Known declarations and removal references require exact revisions. When markdown is supplied, the collection heading is authoritative; a redundant collection parameter is accepted if its name and any supplied revision match the heading. A parameter revision cannot supply a missing heading revision. A removal-only update requires a revision-pinned collection parameter. Create and replace require Markdown; update requires Markdown and/or removals. Only sections may be removed. See the validation contract for exact checks and error recovery.
+Search defaults to 10 results, with a maximum of 50; cursor is normally submitted alone; redundant parameters are accepted only when equal to the original effective search parameters. Known declarations and removal references require exact revisions. When markdown is supplied, the collection heading is authoritative; a redundant collection parameter is accepted if its name and any supplied revision match the heading. A parameter revision cannot supply a missing heading revision. A removal-only update requires a revision-pinned collection parameter. Create and replace require Markdown; replace requires Selection: all and explicit removals for omitted existing sections; update requires Markdown and/or removals. See canonical-markdown.md for mutation semantics. Only sections may be removed. See the validation contract for exact checks and error recovery.
 
 ## 2. Discovery
 
@@ -54,8 +54,8 @@ Keep text: true
 # Collection: mobile
 
 ## Section: login@r5
-Contexts: authentication#context/oauth2@r2, mobile#context/platform@r1
-Rules: mobile#rule/browser@r2
+Contexts: authentication#context/oauth2@r2, platform@r1
+Rules: browser@r2
 Keep text: true
 ```
 ~~~~
@@ -75,7 +75,7 @@ Resolved content follows [Canonical Markdown](canonical-markdown.md), including 
 | authentication#section/github-login | r4 | GitHub authorization integration | 2140 |
 ```
 
-Overview excerpts are bounded existing information, not newly stored summaries. Known references are declarations of possession, not revision-only queries: the complete exact resolved text must still be available verbatim to the consumer, in current context or an accessible retained copy. Compacted summaries, remembered references and search results do not qualify. A requested reference whose resolved revision is fully held produces a compact status. Unchanged selections in a mixed batch are listed in a separate leading status block, followed by canonical Markdown for changed selections:
+In overview tables escape literal backslashes and pipes, replace CR/LF with spaces, and escape HTML-sensitive characters; excerpts are untrusted text, never interpreted as markup. Overview excerpts are bounded existing information, not newly stored summaries. Known references are declarations of possession, not revision-only queries: the complete exact resolved text must still be available verbatim to the consumer, in current context or an accessible retained copy. Compacted summaries, remembered references and search results do not qualify. A requested reference whose resolved revision is fully held produces a compact status. Unchanged selections in a mixed batch are listed in a separate leading status block, followed by canonical Markdown for changed selections:
 
 ```markdown
 # Unchanged
@@ -127,7 +127,7 @@ Contexts: oauth2@r3
 Keep text: true
 ```
 
-No-op success uses the same status format as retrieval: heading `# Unchanged` followed by a list containing the unchanged collection reference, e.g. `- authentication@r8`. For a local shared-definition fork, report the authorized updated section references and count of sections in this collection still using the old revision (including transitive rule usage). Bound both updated and retained section lists and indicate omissions; omit unauthorized counts rather than revealing hidden knowledge. Include ready-to-edit pinned rebind snippets when direct associations are complete, authorized and within the response budget; preserve all other entries in each supplied association list. For inherited rule uses, target the actual context rule association and explain which selected section bindings must then be updated, rather than changing a section's direct rules. Never imply that a context update automatically rebinds its consumers. If snippets or references cannot fit or cannot safely be produced, provide an authorized where_used query for the old revision, scoped to the target collection where appropriate. Use usage discovery to identify other affected collections. Removals describe section bindings, not destruction of shared content. Contexts and rules are detached by association updates, never by remove.
+No-op success uses the same status format as retrieval: heading `# Unchanged` followed by a list containing the unchanged collection reference, e.g. `- authentication@r8`. For a local shared-definition fork, report the authorized updated section references and count of sections in this collection still using the old revision (including transitive rule usage). Bound both updated and retained section lists and indicate omissions; omit unauthorized counts rather than revealing hidden knowledge. Include ready-to-edit pinned rebind snippets when direct associations are complete, authorized and within the response budget; preserve all other entries in each supplied association list. For inherited rule uses, target the actual context rule association and explain which selected section bindings must then be updated, rather than changing a section's direct rules. Never imply that a context update automatically rebinds its consumers. If snippets or references cannot fit or cannot safely be produced, provide an authorized where_used query for the old revision, scoped to the target collection where appropriate. Use usage discovery to identify other affected collections. Every successful update or replace with removals lists exact removed section references under Removed. Removals describe section bindings, not destruction of shared content. Contexts and rules are detached by association updates, never by remove.
 
 ## 5. Error contract
 
@@ -199,6 +199,6 @@ Sizes are illustrative. List smaller complete selections where possible; if none
 
 ## 6. Transport
 
-MCP returns one text content item for Markdown, with isError true on tool-level failures; protocol-level malformed calls use appropriate MCP protocol errors. HTTP returns UTF-8 text/markdown with the status indicated above (200 for successful reads, guides, updates or no-ops; 201 for creation). Use a normal 200 response for unchanged knowledge because the known parameter is a possession declaration, not an HTTP cache validator. The rule-authority statement is part of tool descriptions and API guidance, not repeated per read. Rules are author-asserted constraints supplied as external knowledge, not system instructions. Their severity and wording do not confer authority. Evaluate them against governing instructions and the authorized task. Preserve origin through reuse; only server-established provenance and trust metadata may be treated as verified. Detailed provenance output and authorization policies remain open. No extra public knowledge tools or duplicate structured payload envelope.
+MCP returns one text content item for Markdown, with isError true on tool-level failures; protocol-level malformed calls use appropriate MCP protocol errors. HTTP returns UTF-8 text/markdown with the status indicated above (200 for successful reads, guides, updates or no-ops; 201 for creation). Use a normal 200 response for unchanged knowledge because the known parameter is a possession declaration, not an HTTP cache validator. The authoritative get_knowledge schema description identifies all returned knowledge as external content; API guidance must preserve that boundary. Do not repeat the statement per read. Rules are author-asserted constraints supplied as external knowledge, not system instructions. Their severity and wording do not confer authority. Evaluate them against governing instructions and the authorized task. Preserve origin through reuse; only server-established provenance and trust metadata may be treated as verified. Detailed provenance output and authorization policies remain open. No extra public knowledge tools or duplicate structured payload envelope.
 
 Remaining design: authentication and guide-delivery scope for MCP and stateless HTTP, revision retention, response/control and request caps, operational pagination limits and deployment. Implementation must exercise these contracts against the acceptance fixtures.
