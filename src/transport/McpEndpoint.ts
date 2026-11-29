@@ -1,3 +1,4 @@
+import { TransportLimits } from "./TransportLimits.ts";
 import { BoundedResponse } from "../security/BoundedResponse.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import { Server, createMcpHandler, hostHeaderValidationResponse, originValidationResponse } from "@modelcontextprotocol/server";
@@ -55,10 +56,14 @@ export class McpEndpoint {
       const decision=await this.#limiter.ingress(trustedPeer);
       if(!decision.allowed){this.#telemetry?.record("ingress_limited");return RateLimitFeedback.response(decision.retryAfterSeconds);}
     }catch{
-      this.#telemetry?.record("protection_unavailable");
-      return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n",{status:503,headers:{"Content-Type":"text/markdown; charset=utf-8","Cache-Control":"no-store"}});
+      return this.#protectionUnavailable();
     }
     return this.#withSlot(() => this.#concurrency.ingress(), () => this.#authenticated(request));
+  }
+
+  #protectionUnavailable():Response {
+    this.#telemetry?.record("protection_unavailable");
+    return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n",{status:503,headers:{"Content-Type":"text/markdown; charset=utf-8","Cache-Control":"no-store"}});
   }
 
   async #withSlot(acquire: () => Promise<(() => Promise<void>) | undefined>, work: () => Promise<Response>) {
@@ -66,10 +71,7 @@ export class McpEndpoint {
     try {
       release = await acquire();
     } catch {
-      this.#telemetry?.record("protection_unavailable");
-      return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n", {
-        status: 503, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" }
-      });
+      return this.#protectionUnavailable();
     }
     if (!release) {
       this.#telemetry?.record("concurrency_limited");
@@ -132,7 +134,7 @@ export class McpEndpoint {
         return Response.json({jsonrpc:"2.0",id:null,error:{code,message}},
           {status,headers:{"Cache-Control":"no-store"}});
       };
-      const limit=262144;
+      const limit=TransportLimits.requestBytes;
       if(request.headers.has("content-encoding")&&request.headers.get("content-encoding")!=="identity")
         return failure(415,-32600,"Unsupported request encoding");
       const declared=request.headers.get("content-length");
@@ -180,14 +182,14 @@ export class McpEndpoint {
         return work;
       });
       return mcpServer;
-    }, { responseMode: "json", maxRequestBodySize: 262144 });
+    }, { responseMode: "json", maxRequestBodySize: TransportLimits.requestBytes });
     try {
       const response = await handler.fetch(request, { authInfo: verified.authInfo });
       const headers = new Headers(response.headers);
       headers.set("Cache-Control", "no-store");
       // The SDK's 2025 fallback returns SSE before the tool finishes, even
       // with responseMode=json. Drain finite responses before releasing slots.
-      const body=response.body?await BoundedResponse.bytes(response.body,1048576):null;
+      const body=response.body?await BoundedResponse.bytes(response.body,TransportLimits.responseBytes):null;
       if(body===undefined){this.#telemetry?.record("response_limited");return new Response("# Error: UNAVAILABLE\n\nProblem: Response exceeds transport budget. Check current knowledge before retrying a write.\n",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/markdown; charset=utf-8"}});}
       return new Response(body, { status: response.status, headers });
     } finally {

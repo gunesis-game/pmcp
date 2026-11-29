@@ -1,3 +1,4 @@
+import { TransportLimits } from "./TransportLimits.ts";
 import { BoundedResponse } from "../security/BoundedResponse.ts";
 import { createServer } from "node:http";
 import type { Server, IncomingMessage, ServerResponse } from "node:http";
@@ -83,7 +84,7 @@ export class NodeHttpListener {
         headers.append(name,req.rawHeaders[i+1]!);
       }
       const declared=headers.get("content-length");
-      if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>262144)){this.#reject(res,413);return;}
+      if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>TransportLimits.requestBytes)){this.#reject(res,413);return;}
       if(headers.has("content-encoding")&&headers.get("content-encoding")!=="identity"){this.#reject(res,415);return;}
       const chunks:Buffer[]=[];
       let size=0;
@@ -94,7 +95,7 @@ export class NodeHttpListener {
         for await(const chunk of req){
           const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
           size+=bytes.length;
-          if(size>262144){this.#reject(res,413);return;}
+          if(size>TransportLimits.requestBytes){this.#reject(res,413);return;}
           chunks.push(bytes);
         }
       }finally{abort.signal.removeEventListener("abort",stop);}
@@ -104,7 +105,7 @@ export class NodeHttpListener {
       const request=new Request(target,{method:req.method,headers,signal:abort.signal,...(size?{body:Buffer.concat(chunks,size)}:{})});
       const response=await this.#app.fetch(request,peer);
       // MCP is finite-response only in the current implementation.
-      const output=response.body?await BoundedResponse.bytes(response.body,1048576):Buffer.alloc(0);
+      const output=response.body?await BoundedResponse.bytes(response.body,TransportLimits.responseBytes):Buffer.alloc(0);
       if(!output){this.#reject(res,503);return;}
       const length=output.length;
       if(res.destroyed)return;
