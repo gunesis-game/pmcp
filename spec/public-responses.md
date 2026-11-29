@@ -1,4 +1,4 @@
-# Public response and error contracts — PMCP draft 1.12
+# Public response and error contracts — PMCP draft 1.13
 
 This specification extends the five public request schemas in schemas/. All successful public operations return Markdown text, not JSON envelopes. MCP and HTTP expose the same semantics. These are draft wire conventions, not an implemented server.
 
@@ -6,7 +6,7 @@ This specification extends the five public request schemas in schemas/. All succ
 
 The five public request schemas are flat JSON Schema 2020-12 objects with documented properties, basic types and required fields. They are intended for model-facing tool registration, not as complete validation of request semantics. The server must additionally enforce [request validation](request-validation.md). Reject unknown properties and malformed JSON, including duplicate object keys. Guide delivery is checked before parsing knowledge Markdown.
 
-Search defaults to 10 results, with a maximum of 50; cursor is normally submitted alone; redundant parameters are accepted only when equal to the original effective search parameters. Known declarations and removal references require exact revisions. When markdown is supplied, the collection heading is the sole source of collection identity and revision; the collection parameter is prohibited. A removal-only update requires a revision-pinned collection parameter. Create and replace require Markdown; update requires Markdown and/or removals. Only sections may be removed. See the validation contract for exact checks and error recovery.
+Search defaults to 10 results, with a maximum of 50; cursor is normally submitted alone; redundant parameters are accepted only when equal to the original effective search parameters. Known declarations and removal references require exact revisions. When markdown is supplied, the collection heading is authoritative; a redundant collection parameter is accepted if its name and any supplied revision match the heading. A parameter revision cannot supply a missing heading revision. A removal-only update requires a revision-pinned collection parameter. Create and replace require Markdown; update requires Markdown and/or removals. Only sections may be removed. See the validation contract for exact checks and error recovery.
 
 ## 2. Discovery
 
@@ -95,7 +95,7 @@ Use GitHub authorization.
 
 The stub assumes the context is actually known, either explicitly or through a fully held resolved item. Include any applicable rule associations and required rules not independently held. No implicit assumption about prior calls or session memory. An unknown or expired known revision is not used to omit content; an unavailable explicitly requested pinned revision fails. Current local definitions remain local; only external or historical dependencies are read-only. Canonical resolved reads always show explicit section context associations, and direct Rules lists when nonempty; never emit collection-level context defaults. Navigation/status blocks must be excluded when resubmitting editable Markdown; reject with VALIDATION_FAILED and explain which single collection block to extract.
 
-Strict max_bytes limits the successful serialized UTF-8 Markdown body, including status/overview content and dependencies but excluding transport framing. An oversized selection fails rather than truncating. A bounded error response has its own server control-response budget (including alternatives), independent of the consumer's successful-read byte limit: a tiny requested byte limit cannot encode useful recovery instructions. This is an explicit exception to the successful body budget, not permission to exceed it with knowledge. Server-wide hard caps still apply to every response.
+max_bytes defaults to 16,384 UTF-8 bytes, with an inclusive requested range of 1,024–65,536; reject values outside that range with INVALID_REQUEST. Strict max_bytes limits the successful serialized UTF-8 Markdown body, including status/overview content and dependencies but excluding transport framing. An oversized selection fails rather than truncating. A bounded error response has its own server control-response budget (including alternatives), independent of the consumer's successful-read byte limit: a tiny requested byte limit cannot encode useful recovery instructions. This is an explicit exception to the successful body budget, not permission to exceed it with knowledge. Server-wide hard caps still apply to every response.
 
 ## 4. Write acknowledgements
 
@@ -113,11 +113,21 @@ A successful mutation returns the target collection and resulting revision, then
 ## Forked
 - authentication#context/oauth2@r2 -> authentication#context/oauth2@r3
   Updated sections: google-login
-  Sections retaining r2 in this collection: 1
+  Sections retaining r2 in this collection: 1 (authentication#section/github-login@r4)
   Other collections unchanged.
 ```
 
-No-op success uses the same status format as retrieval: heading `# Unchanged` followed by a list containing the unchanged collection reference, e.g. `- authentication@r8`. For a local shared-definition fork, report the authorized updated section references and count of sections in this collection still using the old revision (including transitive rule usage). Bound the list of updated sections and indicate omissions; omit unauthorized counts rather than revealing hidden knowledge. Use usage discovery to identify other affected collections. Removals describe section bindings, not destruction of shared content. Contexts and rules are detached by association updates, never by remove.
+Suggested rebind (submit as operation update, not as the entire acknowledgement):
+
+```markdown
+# Collection: authentication
+
+## Section: github-login@r4
+Contexts: oauth2@r3
+Keep text: true
+```
+
+No-op success uses the same status format as retrieval: heading `# Unchanged` followed by a list containing the unchanged collection reference, e.g. `- authentication@r8`. For a local shared-definition fork, report the authorized updated section references and count of sections in this collection still using the old revision (including transitive rule usage). Bound both updated and retained section lists and indicate omissions; omit unauthorized counts rather than revealing hidden knowledge. Include ready-to-edit pinned rebind snippets when direct associations are complete, authorized and within the response budget; preserve all other entries in each supplied association list. For inherited rule uses, target the actual context rule association and explain which selected section bindings must then be updated, rather than changing a section's direct rules. Never imply that a context update automatically rebinds its consumers. If snippets or references cannot fit or cannot safely be produced, provide an authorized where_used query for the old revision, scoped to the target collection where appropriate. Use usage discovery to identify other affected collections. Removals describe section bindings, not destruction of shared content. Contexts and rules are detached by association updates, never by remove.
 
 ## 5. Error contract
 
@@ -162,7 +172,18 @@ Limit: 4096 bytes
 Fix: Decompose into smaller contexts.
 ```
 
-Return all independently detectable validation errors within the bounded control-response budget. If omitted, state More errors not shown. A structural failure may prevent further validation. A conflict should provide current relevant revisions and authorized changed knowledge within budget or directly usable retrieval references; never silently rebase. Include the current complete writing guide on the first GUIDE_REQUIRED rejection and register its delivery; no mutation, even for an otherwise valid payload. Immediately after the error heading, say: The writing guide below has now been delivered. Review its requirements and resubmit your request for validation. Do not imply the original submission has been validated or guaranteed to succeed. The required guide is at most 4096 UTF-8 bytes, and the server control budget must accommodate it plus the error header.
+Return all independently detectable validation errors within the bounded control-response budget. If omitted, state More errors not shown. A structural failure may prevent further validation. A conflict should provide current relevant revisions and authorized changed knowledge within budget or directly usable retrieval references; never silently rebase. For explicit unpinned local associations that would change an existing revision without a submitted definition, show both exact alternatives. For example:
+
+```markdown
+# Error: CONFLICT
+Reference: authentication#section/login@r4
+Existing context: oauth2@r2
+Current context: oauth2@r3
+Retain: Contexts: oauth2@r2
+Adopt: Contexts: oauth2@r3
+```
+
+These are illustrative single-entry lists; actual corrections must preserve any additional associations. Include the current complete writing guide on the first GUIDE_REQUIRED rejection and register its delivery; no mutation, even for an otherwise valid payload. Immediately after the error heading, say: The writing guide below has now been delivered. Review its requirements and resubmit your request for validation. Do not imply the original submission has been validated or guaranteed to succeed. The required guide is at most 4096 UTF-8 bytes, and the server control budget must accommodate it plus the error header.
 
 ```markdown
 # Error: RESPONSE_LIMIT
