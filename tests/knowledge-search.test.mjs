@@ -1,3 +1,4 @@
+import {KnowledgeSearchRows} from "../src/storage/KnowledgeSearchRows.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
@@ -62,5 +63,33 @@ test("usage includes affected collections and distinguishes simultaneous direct 
   assert.match(result,/Rules: mixed#rule\/policy@/);
   const unrelated=await search.search(identity,{where_used:"private#context/secret",kinds:["collection"]});
   assert.match(unrelated,/No results/);
+ }finally{db.close();}
+});
+
+test("candidate paging preserves global keyset order and loads only selected payloads",async()=>{
+ const {db,search}=await fixture();
+ try{
+  await search.write(identity,{operation:"create",markdown:"# Collection: aa\n\n## Context: a\n\nFirst.\n\n## Context: b\n\nSecond.\n"});
+  const adapter=new SqliteKnowledgeDatabase(db);
+  const seen=[];
+  await adapter.transaction(async tx=>{
+   const rows=new KnowledgeSearchRows({
+    async query(sql,args){const result=await tx.query(sql,args);seen.push({sql,args,count:result.length});return result;},
+    execute:(sql,args)=>tx.execute(sql,args)
+   });
+   const expected=["aa:collection:","aa:context:a","aa:context:b","auth:collection:","auth:context:oauth","auth:section:login","auth:section:signup","private:collection:","private:context:secret"];
+   const all=[];let after;
+   for(let i=0;i<6;i++){
+    const page=await rows.candidates({},after,2);
+    all.push(...page.map(row=>[row.collection,row.kind,row.name].join(":")));
+    if(!page.length)break;
+    after=page.at(-1);
+   }
+   assert.deepEqual(all,expected);
+   const scoped=await rows.candidates({scope:["auth"],kinds:["section","context"]},undefined,2);
+   assert.deepEqual(scoped.map(row=>[row.kind,row.name,row.payload]),[["context","oauth","Background."],["section","login","OAuth login."]]);
+  },undefined,"read");
+  assert.ok(seen.filter(x=>x.sql.startsWith("WITH requested")).every(x=>x.args.length<=6&&x.count<=2));
+  assert.ok(seen.filter(x=>!x.sql.startsWith("WITH requested")).every(x=>!x.sql.includes("JOIN content")&&x.count<=2));
  }finally{db.close();}
 });
