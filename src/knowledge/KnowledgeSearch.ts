@@ -34,9 +34,10 @@ export class KnowledgeSearch {
     const snapshots=new Map<string,CollectionSnapshot|undefined>();
     const renderer=new KnowledgeReader({snapshot:async()=>undefined,lookup:r=>this.#source.lookup(r)});
     let lookups=0;
-    const closure=async(pin:Pin,visited:Map<string,ResolvedItem>):Promise<boolean>=>{
+    const closure=async(pin:Pin,visited:Map<string,ResolvedItem>,optional=false):Promise<boolean>=>{
       const key=ReferenceFormat.format(pin);
       if(visited.has(key))return true;
+      if(optional&&(visited.size>=64||lookups>=384))return false;
       if(visited.size>=256)throw new KnowledgeFailure("RESOURCE_LIMIT","Search dependency limit exceeded.");
       signal?.throwIfAborted();
       let item=cache.get(key);
@@ -46,8 +47,9 @@ export class KnowledgeSearch {
         if(!item||ReferenceFormat.format(item.reference)!==key)return false;
         cache.set(key,item);
       }
+      if(optional&&pin.kind==="section"&&!item.contexts.length)return false;
       visited.set(key,item);
-      for(const child of [...item.contexts,...item.rules])if(!await closure(child,visited))return false;
+      for(const child of [...item.contexts,...item.rules])if(!await closure(child,visited,optional))return false;
       return true;
     };
     const matches=(p:Pin)=>Boolean(target&&p.collection===target[1]&&p.kind===target[2]&&p.name===target[3]&&(!target[4]||p.revision===target[4]));
@@ -59,7 +61,7 @@ export class KnowledgeSearch {
     for(const [index,candidate] of candidates.entries()){
       signal?.throwIfAborted();
       if(index>=128){more=true;break;}
-      const reference=candidate.kind==="collection"?candidate.collection:candidate.collection+"#"+candidate.kind+"/"+candidate.name;
+      const reference=candidate.kind==="collection"?candidate.collection:ReferenceFormat.format({collection:candidate.collection,kind:candidate.kind as Pin["kind"],name:candidate.name});
       const matching=!query||(reference+" "+candidate.payload).toLowerCase().includes(query);
       if(blocks.length>=limit&&matching){more=true;break;}
       position={collection:candidate.collection,kind:candidate.kind,name:candidate.name};
@@ -75,19 +77,7 @@ export class KnowledgeSearch {
               const visited=new Map<string,ResolvedItem>();
               // Optional sizing must not exhaust the shared lookup budget.
               let complete=roots.length<=32&&lookups<=384;
-              const boundedVisit=async(pin:Pin):Promise<boolean>=>{
-                const id=ReferenceFormat.format(pin);
-                if(visited.has(id))return true;
-                if(visited.size>=64||lookups>=384)return false;
-                signal?.throwIfAborted();
-                let item=cache.get(id);
-                if(!item){lookups++;item=await this.#source.lookup(pin);if(!item||ReferenceFormat.format(item.reference)!==id)return false;cache.set(id,item);}
-                if(pin.kind==="section"&&!item.contexts.length)return false;
-                visited.set(id,item);
-                for(const child of [...item.contexts,...item.rules])if(!await boundedVisit(child))return false;
-                return true;
-              };
-              if(complete)for(const root of roots)if(!await boundedVisit(root)){complete=false;break;}
+              if(complete)for(const root of roots)if(!await closure(root,visited,true)){complete=false;break;}
               if(complete){
                 size=new TextEncoder().encode(renderer.renderSelection(snapshot,roots,visited,true)).length;
                 const payload=snapshot.sections.map(pin=>visited.get(ReferenceFormat.format(pin))?.payload).find(value=>value?.trim());
