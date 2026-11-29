@@ -1,7 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "search_guide",
+  "description": "Optional guidance for advanced discovery.",
   "type": "object",
-  "additionalProperties": false,
-  "properties": {}
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
 }
