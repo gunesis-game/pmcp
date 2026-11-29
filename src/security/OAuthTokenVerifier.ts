@@ -1,4 +1,5 @@
-import { createRemoteJWKSet, jwtVerify, errors } from "jose";
+import { StrictJson } from "../schema/StrictJson.ts";
+import { createRemoteJWKSet, customFetch, jwtVerify, errors } from "jose";
 import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { TokenIntrospection } from "./TokenIntrospection.ts";
@@ -25,8 +26,42 @@ export class OAuthTokenVerifier {
     this.#issuer = config.issuer;
     this.#resource = config.resource;
     this.#keys = createRemoteJWKSet(new URL(config.jwksUri), {
-      timeoutDuration: 3000, cooldownDuration: 30000, cacheMaxAge: 300000
+      timeoutDuration: 3000, cooldownDuration: 30000, cacheMaxAge: 300000,
+      [customFetch]: async (url,options)=>this.#fetchKeys(url,options)
     });
+  }
+
+  async #fetchKeys(url:string,options:{headers:Headers;method:"GET";redirect:"manual";signal:AbortSignal}):Promise<Response>{
+    const signal=options.signal;
+    const response=await fetch(url,{...options,redirect:"error",cache:"no-store"});
+    signal.throwIfAborted();
+    const limit=65536;
+    if(response.status!==200||!response.body||!/^application\/(?:json|jwk-set\+json)(?:\s*;|$)/i.test(response.headers.get("Content-Type")??"")){
+      await response.body?.cancel();
+      throw new Error("Invalid key provider response.");
+    }
+    const reader=response.body.getReader();
+    const decoder=new TextDecoder("utf-8",{fatal:true});
+    let size=0,text="";
+    try{
+      while(true){
+        signal.throwIfAborted();
+        const {done,value}=await reader.read();
+        signal.throwIfAborted();
+        if(done)break;
+        size+=value.byteLength;
+        if(size>limit)throw new Error("Key provider response too large.");
+        text+=decoder.decode(value,{stream:true});
+      }
+      text+=decoder.decode();
+    }finally{
+      try{await reader.cancel();}finally{reader.releaseLock();}
+    }
+    const set=new StrictJson().decode(text,limit) as {keys?:unknown[]};
+    if(!set||!Array.isArray(set.keys)||set.keys.length===0||set.keys.length>64||
+      set.keys.some(key=>!key||typeof key!=="object"||Array.isArray(key)))throw new Error("Invalid key set.");
+    signal.throwIfAborted();
+    return Response.json(set);
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {

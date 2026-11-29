@@ -72,3 +72,29 @@ test("OAuth principal identity is stable across verified tokens", async () => {
   assert.equal(first.principal,repeat.principal);
   assert.equal(first.principal,second.principal);
 });
+
+test("JWKS retrieval rejects oversized and ambiguous responses before signature verification",async t=>{
+ const {privateKey,publicKey}=await generateKeyPair("ES256");
+ const jwk={...await exportJWK(publicKey),kid:"key",alg:"ES256",use:"sig"};
+ const now=Math.floor(Date.now()/1000);
+ const token=await new SignJWT({iss:issuer,aud:resource,sub:"alice",client_id:"agent",jti:"id",scope:"pmcp:read",iat:now,exp:now+300}).setProtectedHeader({alg:"ES256",kid:"key",typ:"at+jwt"}).sign(privateKey);
+ const responses=[
+  ()=>Response.json({keys:[jwk],padding:"x".repeat(65536)}),
+  ()=>new Response('{"keys":[],"keys":'+JSON.stringify([jwk])+'}',{headers:{"Content-Type":"application/json"}}),
+  ()=>Response.json({keys:Array.from({length:65},()=>jwk)}),
+  ()=>new Response("redirect",{status:302}),
+  ()=>Response.json({keys:[jwk]})
+ ];
+ let checks=0;
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  assert.equal(String(url),issuer+"/keys");
+  assert.equal(options.redirect,"error");
+  assert.equal(options.cache,"no-store");
+  return responses.shift()();
+ });
+ const verifier=new OAuthTokenVerifier({issuer,resource,jwksUri:issuer+"/keys",introspection:{active:async()=>{checks++;return true;}}});
+ for(let i=0;i<4;i++)await assert.rejects(verifier.verifyAccessToken(token),/Token verification unavailable/);
+ assert.equal(checks,0);
+ assert.deepEqual((await verifier.verifyAccessToken(token)).scopes,["pmcp:read"]);
+ assert.equal(checks,1);
+});
