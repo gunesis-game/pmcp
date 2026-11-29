@@ -68,3 +68,34 @@ test("public contract: fork suggestion can be submitted and historical reads sta
   await call("get_knowledge",{references:["auth#section/login@missing"]},"REVISION_UNAVAILABLE");
  }finally{db.close();}
 });
+
+test("public receipt matches committed collection, changed pins, byte counts and removal",async()=>{
+ const {db,call}=fixture();
+ try{
+  const created=await call("write_knowledge",{operation:"create",markdown:initial});
+  const full=await call("get_knowledge",{references:["auth"]});
+  const revision=/^# Collection: auth@([^\n]+)/.exec(full)[1];
+  assert.equal(created.split("\n")[0],"# Written: auth@"+revision);
+  for(const [kind,name,payload] of [["Section","login","Login."],["Section","signup","Signup."],["Context","oauth","Background."]]){
+   const pin=new RegExp("## "+kind+": "+name+"@([^\\n]+)").exec(full)[1];
+   assert.ok(created.includes("- auth#"+kind.toLowerCase()+"/"+name+"@"+pin+" — "+Buffer.byteLength(payload)+" bytes"),created);
+  }
+  const removed="auth#section/signup@"+/## Section: signup@([^\n]+)/.exec(full)[1];
+  const result=await call("write_knowledge",{operation:"update",collection:"auth@"+revision,remove:[removed]});
+  assert.ok(result.includes("## Removed\n- "+removed+"\n"),result);
+  const next=await call("get_knowledge",{references:["auth"]});
+  assert.doesNotMatch(next,/## Section: signup@/);
+  assert.equal(result.split("\n")[0],next.split("\n")[0].replace("# Collection:","# Written:"));
+ }finally{db.close();}
+});
+test("public oversized acknowledgement rejection leaves no publication",async()=>{
+ const {db,call,changes}=fixture();
+ try{
+  const name="a".repeat(900);
+  const markdown="# Collection: large\n\n"+Array.from({length:80},(_,i)=>"## Context: "+name+"-"+i+"\n\nShared.\n").join("\n");
+  const before=changes();
+  await call("write_knowledge",{operation:"create",markdown},"RESOURCE_LIMIT");
+  assert.equal(changes(),before);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM collections").get().n,0);
+ }finally{db.close();}
+});
