@@ -48,8 +48,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Audit all dependencies
         run: pnpm audit --audit-level high
-      - name: Typecheck
-        run: pnpm typecheck
       - name: Test
         run: pnpm test
       - name: Verify dependency files unchanged

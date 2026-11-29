@@ -84,7 +84,16 @@ The v1.13 request and rule suite previously passed 81 and 6 cases respectively. 
 
 ## Engineering
 
-ESM TypeScript modules, classes and methods, single responsibility, one exported class per implementation file. Prefer short acyclic dependency paths and explicit composition. Do not introduce frameworks or layers without need. Use a pnpm workspace, exact toolchain pins and a committed lockfile, strict ten-day minimum dependency release age, no release-age exemptions and no unapproved build scripts. CI must audit all dependencies with pnpm and fail on high or critical vulnerabilities, without ignores.
+The following engineering rules are mandatory, not optional preferences:
+
+- One modular application named `pmcp`, one root `package.json`, one `pnpm-workspace.yaml`, one committed `pnpm-lock.yaml`. Modules are source directories, never separate packages.
+- Use the latest stable Node.js 26+ and pnpm 12+ with exact reproducible toolchain pins. Use pnpm exclusively for dependency management and project commands; never invoke npm, npx, yarn, or alternative package managers, even to bootstrap pnpm or indirectly through setup actions. Bootstrap the official native pnpm release with a verified checksum.
+- Execute TypeScript directly using Node.js native type stripping. Do not install TypeScript, tsc, ts-node, tsx, transpilers or a separate compiler toolchain. Use erasable TypeScript syntax, explicit `.ts` imports and `import type` where needed. Native execution does not perform static type checking; do not claim otherwise. Use native Node tests through pnpm.
+- ESM modules, ES6+ classes and methods, single responsibility and exactly one exported implementation class per file; type-only files are permitted. Prefer explicit composition, short directed dependencies and no circular imports, service locators, re-export barrels or speculative layers. Keep method call paths simple and reviewable, not a spider web.
+- Dependencies must be at least ten days old (including transitives), with no age exemptions or missing publication timestamps, no unapproved build scripts and no lockfile trust bypass.
+- Generate and commit the lockfile with dependency changes before CI. CI uses only frozen installation, never generates or repairs a lockfile, and fails on dependency-file changes.
+- CI must run `pnpm audit --audit-level high` over all dependencies, including development dependencies. High or critical vulnerabilities and audit failures block CI; no ignores or bypasses.
+
 
 Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST); preserve raw payload bytes via source positions. PMCP defines only its domain syntax, not a new Markdown parser.
 
@@ -92,7 +101,7 @@ Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST)
 
 PMCP is one ESM application, named `pmcp`, with one root manifest, one pnpm workspace and one committed lockfile. Source modules live under [src/](src/) and tests under [tests/](tests/); modules are not separate packages. The first slice contains MarkdownSource, CollectionReader and ReplacementGuard. Native Node tests cover these boundaries and enforce class and static-import architecture conventions. These are initial components, not a complete parser or transaction engine.
 
-Use only pnpm for dependency management and script execution. Never use other package managers or their bootstrap commands. CI installs the official pinned native pnpm binary with a verified SHA-256 digest, requires the committed lockfile and runs frozen installation, audit, typecheck and tests. Dependency changes require local pnpm installation and committing the resulting lockfile before CI. CI never generates or repairs a lockfile. Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high`, `pnpm typecheck` and `pnpm test`. The prior package-layout baseline passed ten tests; this single-manifest migration requires a fresh CI run.
+Use only pnpm for dependency management and script execution. Never use other package managers or their bootstrap commands. CI installs the official pinned native pnpm binary with a verified SHA-256 digest, requires the committed lockfile and runs frozen installation, audit and native Node tests. Dependency changes require local pnpm installation and committing the resulting lockfile before CI. CI never generates or repairs a lockfile. Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. The prior package-layout baseline passed ten tests; the native-only migration requires a fresh CI run. Architecture checks cover runtime exports and observed internal runtime imports, not static type checking or a complete method call DAG.
 
 ## Implementation sequence
 

@@ -10,13 +10,9 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "typecheck": "tsc --noEmit",
     "audit": "pnpm audit --audit-level high"
   },
   "dependencies": {
     "mdast-util-from-markdown": "2.1.0"
-  },
-  "devDependencies": {
-    "typescript": "5.9.3"
   }
 }
