@@ -86,7 +86,7 @@ export class ToolBoundary {
     }
     signal.throwIfAborted();
     if (name === "write_guide" || name === "write_knowledge") {
-      // A transport without verified session/credential context cannot enable writes.
+      // A transport without verified credential context cannot enable writes.
       if (!this.#consultation) {
         this.#telemetry?.record("guide_unavailable", name);
         return this.#result({

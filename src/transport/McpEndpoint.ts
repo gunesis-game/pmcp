@@ -8,9 +8,7 @@ import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import { ExecutionDeadline } from "../security/ExecutionDeadline.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
 import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
-import { McpSessionRegistry } from "./McpSessionRegistry.ts";
 import type { GuideConsultation } from "../security/GuideConsultation.ts";
-import type { GuideDeliveryStore } from "../security/GuideDeliveryStore.ts";
 
 type Identity = { principal: string; credentialId?: string; scopes: readonly string[]; authInfo?: McpHandlerRequestOptions["authInfo"] };
 type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
@@ -26,7 +24,7 @@ export class McpEndpoint {
   readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
   readonly #metadata: (request: Request) => Response | undefined;
-  readonly #sessions?: McpSessionRegistry;
+  readonly #guide?: GuideConsultation;
   readonly #hosts: string[];
   readonly #origins: string[];
 
@@ -40,7 +38,7 @@ export class McpEndpoint {
     metadata: (request: Request) => Response | undefined;
     hosts: string[];
     origins: string[];
-    sessions?: { policy: GuideConsultation; store: GuideDeliveryStore; capacity?: number; ttlMs?: number; clock?: () => number };
+    guide?: GuideConsultation;
   }) {
     if (!config.limiter || !config.concurrency || typeof config.authenticate !== "function" ||
         typeof config.metadata !== "function" || typeof config.handlersFor !== "function" || !config.hosts?.length ||
@@ -55,10 +53,8 @@ export class McpEndpoint {
     this.#handlersFor = config.handlersFor;
     this.#hosts = [...config.hosts];
     this.#origins = [...config.origins];
-    if (config.sessions) this.#sessions = new McpSessionRegistry({ ...config.sessions, limiter: config.limiter, handlers: config.handlersFor, telemetry: config.telemetry, deadline: this.#deadline });
+    this.#guide=config.guide;
   }
-
-  async close(){await this.#sessions?.close();}
 
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
     const limited = await this.#ingress.check(trustedPeer);
@@ -122,20 +118,18 @@ export class McpEndpoint {
   }
 
   async #serve(request: Request, verified: Identity): Promise<Response> {
-    if (this.#sessions) return this.#sessions.fetch(request, verified);
     const pending = new Set<Promise<unknown>>();
     const handler = createMcpHandler(async context => {
-      // This SDK handler is stateless; do not infer a verified session from a request header.
-      // ToolBoundary refuses write tools until a verified consultation scope is supplied.
+      const consultation=this.#guide&&verified.credentialId?{policy:this.#guide,scope:{principal:verified.principal,credentialId:verified.credentialId}}:undefined;
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
-        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, undefined, this.#telemetry, this.#deadline);
+        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, consultation, this.#telemetry, this.#deadline);
       const server = new Server(
         { name: "pmcp", version: "0.1.0" },
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
       );
       server.setRequestHandler("tools/list", () => boundary.listTools());
       server.setRequestHandler("tools/call", request => {
-        const work = boundary.callTool(request.params.name, request.params.arguments ?? {}, context.requestInfo?.signal);
+        const work = boundary.callTool(request.params.name, request.params.arguments ?? {}, request.signal);
         pending.add(work);
         void work.then(() => pending.delete(work), () => pending.delete(work));
         return work;

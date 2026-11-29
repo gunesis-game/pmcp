@@ -17,17 +17,15 @@ export class SqliteGuideDeliveryStore implements GuideDeliveryStore {
       this.#db.exec(`
         PRAGMA busy_timeout = 50;
         PRAGMA trusted_schema = OFF;
-        CREATE TABLE IF NOT EXISTS guide_delivery (
-          transport TEXT NOT NULL CHECK (transport IN ('mcp','http')),
+        CREATE TABLE IF NOT EXISTS credential_guide_delivery (
           principal TEXT NOT NULL,
           credential TEXT NOT NULL,
-          session TEXT NOT NULL,
           version TEXT NOT NULL,
           expires INTEGER NOT NULL,
-          PRIMARY KEY (transport, principal, credential, session, version)
+          PRIMARY KEY (principal, credential, version)
         ) STRICT;
-        CREATE INDEX IF NOT EXISTS guide_delivery_expiry ON guide_delivery(expires);
-        CREATE INDEX IF NOT EXISTS guide_delivery_credential ON guide_delivery(principal, credential);
+        CREATE INDEX IF NOT EXISTS credential_guide_delivery_expiry ON credential_guide_delivery(expires);
+        CREATE INDEX IF NOT EXISTS credential_guide_delivery_credential ON credential_guide_delivery(principal, credential);
       `);
     } catch (error) {
       this.#db.close();
@@ -39,8 +37,8 @@ export class SqliteGuideDeliveryStore implements GuideDeliveryStore {
     const key = this.#key(scope, version);
     const now = this.#now();
     return this.#db.prepare(`
-      SELECT 1 FROM guide_delivery
-      WHERE transport = ? AND principal = ? AND credential = ? AND session = ? AND version = ? AND expires > ?
+      SELECT 1 FROM credential_guide_delivery
+      WHERE principal = ? AND credential = ? AND version = ? AND expires > ?
     `).get(...key, now) !== undefined;
   }
 
@@ -49,17 +47,16 @@ export class SqliteGuideDeliveryStore implements GuideDeliveryStore {
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       const now = this.#now();
-      this.#db.prepare("DELETE FROM guide_delivery WHERE expires <= ?").run(now);
+      this.#db.prepare("DELETE FROM credential_guide_delivery WHERE expires <= ?").run(now);
       const existing = this.#db.prepare(`
-        SELECT 1 FROM guide_delivery WHERE transport = ? AND principal = ? AND credential = ? AND session = ? AND version = ?
+        SELECT 1 FROM credential_guide_delivery WHERE principal = ? AND credential = ? AND version = ?
       `).get(...key);
-      const count = this.#db.prepare("SELECT COUNT(*) AS total FROM guide_delivery").get() as { total: number };
+      const count = this.#db.prepare("SELECT COUNT(*) AS total FROM credential_guide_delivery").get() as { total: number };
       if (!existing && count.total >= this.#capacity) throw new Error("Guide storage capacity reached.");
-      // HTTP: 24 hours since actual delivery, never since a write. MCP: bounded
-      // retention as defense in depth, additionally invalidate on session termination.
+      // Expire since actual delivery, never since an ordinary write.
       this.#db.prepare(`
-        INSERT INTO guide_delivery VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(transport, principal, credential, session, version)
+        INSERT INTO credential_guide_delivery VALUES (?, ?, ?, ?)
+        ON CONFLICT(principal, credential, version)
         DO UPDATE SET expires = excluded.expires
       `).run(...key, now + 86400000);
       this.#db.exec("COMMIT");
@@ -72,14 +69,7 @@ export class SqliteGuideDeliveryStore implements GuideDeliveryStore {
   async invalidateCredential(principal: string, credentialId: string): Promise<void> {
     this.#identity(principal);
     this.#identity(credentialId);
-    this.#db.prepare("DELETE FROM guide_delivery WHERE principal = ? AND credential = ?").run(principal, credentialId);
-  }
-
-  async invalidateSession(scope: GuideScope): Promise<void> {
-    if (scope.transport !== "mcp") throw new Error("An MCP session is required.");
-    const [transport, principal, credential, session] = this.#key(scope, "unused");
-    this.#db.prepare("DELETE FROM guide_delivery WHERE transport = ? AND principal = ? AND credential = ? AND session = ?")
-      .run(transport, principal, credential, session);
+    this.#db.prepare("DELETE FROM credential_guide_delivery WHERE principal = ? AND credential = ?").run(principal, credentialId);
   }
 
   close() { this.#db.close(); }
@@ -89,11 +79,8 @@ export class SqliteGuideDeliveryStore implements GuideDeliveryStore {
     return value;
   }
 
-  #key(scope: GuideScope, version: string): [string, string, string, string, string] {
-    if (scope.transport !== "mcp" && scope.transport !== "http") throw new Error("Invalid guide transport.");
-    if (scope.transport === "http" && scope.sessionId !== undefined) throw new Error("Unexpected HTTP session.");
-    return [scope.transport, this.#identity(scope.principal), this.#identity(scope.credentialId),
-      scope.transport === "mcp" ? this.#identity(scope.sessionId!) : "", this.#identity(version)];
+  #key(scope: GuideScope, version: string): [string, string, string] {
+    return [this.#identity(scope.principal),this.#identity(scope.credentialId),this.#identity(version)];
   }
 
   #now() {

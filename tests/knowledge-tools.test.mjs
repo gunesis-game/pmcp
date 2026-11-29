@@ -20,7 +20,7 @@ test("five public operations share the same scope, consultation and knowledge bo
   const guide=readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
   const policy=new GuideConsultation(guideStore,guide,"1.1");
   const limiter=new RateLimiter(new MemoryRateLimitStore());
-  const scope={transport:"mcp",principal:"writer",credentialId:"credential",sessionId:"session"};
+  const scope={principal:"writer",credentialId:"credential"};
   const writer={principal:"writer",scopes:["pmcp:write"]};
   const reader={principal:"other",scopes:["pmcp:read"]};
   const write=new ToolBoundary(tools.handlersFor(writer),{...writer,limiter},{policy,scope});

@@ -2,11 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 
 type Event = "ingress_limited" | "operation_limited" | "concurrency_limited" | "authentication_denied" |
   "authentication_unavailable" | "host_denied" | "origin_denied" | "permission_denied" |
-  "request_invalid" | "session_denied" | "session_limited" | "session_unavailable" |
+  "request_invalid" |
   "protection_unavailable" | "guide_unavailable" | "handler_unavailable" | "execution_timeout" | "schema_denied";
 const events = new Set<string>(["ingress_limited","operation_limited","concurrency_limited","authentication_denied",
   "authentication_unavailable","host_denied","origin_denied","permission_denied","request_invalid",
-  "session_denied","session_limited","session_unavailable","protection_unavailable","guide_unavailable",
+  "protection_unavailable","guide_unavailable",
   "handler_unavailable","execution_timeout","schema_denied"]);
 const operations = new Set(["search_guide","search_knowledge","get_knowledge","write_guide","write_knowledge"]);
 

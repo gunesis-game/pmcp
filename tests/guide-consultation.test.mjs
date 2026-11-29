@@ -9,8 +9,8 @@ import { GuideConsultation } from "../src/security/GuideConsultation.ts";
 import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 
 const guide = readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
-const http = {transport:"http",principal:"alice",credentialId:"agent-a"};
-const mcp = {...http,transport:"mcp",sessionId:"session-a"};
+const http = {principal:"alice",credentialId:"agent-a"};
+const mcp = {...http,credentialId:"agent-c"};
 
 test("first write delivers complete guide without permitting mutation; later write is admitted", async () => {
   const store = new SqliteGuideDeliveryStore(":memory:");
@@ -23,15 +23,15 @@ test("first write delivers complete guide without permitting mutation; later wri
     assert.equal(await policy.beforeWrite(http),undefined);
     assert.equal((await policy.deliver(mcp)).markdown,guide);
     assert.equal(await policy.beforeWrite(mcp),undefined);
-    for (const scope of [{...mcp,sessionId:"session-b"},{...http,principal:"bob"},{...http,credentialId:"agent-b"}]) {
+    for (const scope of [{...http,principal:"bob"},{...http,credentialId:"agent-b"}]) {
       assert.match((await policy.beforeWrite(scope)).markdown,/GUIDE_REQUIRED/);
     }
     assert.match((await new GuideConsultation(store,guide,"1.2").beforeWrite(http)).markdown,/GUIDE_REQUIRED/);
-    await store.invalidateSession(mcp);
+    await store.invalidateCredential("alice","agent-c");
     assert.match((await policy.beforeWrite(mcp)).markdown,/GUIDE_REQUIRED/);
     await store.invalidateCredential("alice","agent-a");
     assert.equal(await store.has(http,"1.1"),false);
-    assert.equal(await store.has(mcp,"1.1"),false);
+    assert.equal(await store.has(mcp,"1.1"),true);
   } finally { store.close(); }
 });
 
@@ -53,11 +53,11 @@ test("proof expires without sliding on writes and coexists with rate limits in o
   } finally { store.close(); rates.close(); rmSync(dir,{recursive:true,force:true}); }
 });
 
-test("missing trusted session, storage loss, capacity and failure never grant proof", async () => {
+test("missing trusted credential, storage loss, capacity and failure never grant proof", async () => {
   const store = new SqliteGuideDeliveryStore(":memory:",1);
   const policy = new GuideConsultation(store,guide,"1.1");
   try {
-    assert.match((await policy.beforeWrite({...mcp,sessionId:undefined})).markdown,/UNAVAILABLE/);
+    assert.match((await policy.beforeWrite({...mcp,credentialId:undefined})).markdown,/UNAVAILABLE/);
     assert.equal(await store.has(http,"1.1"),false);
     await policy.deliver(http);
     assert.match((await policy.beforeWrite(mcp)).markdown,/UNAVAILABLE/);

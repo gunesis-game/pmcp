@@ -71,7 +71,7 @@ export class PmcpApplication {
         telemetry,hosts:[resource.host],origins,
         authenticate:request=>gate.authenticate(request),metadata:request=>gate.metadata(request),
         handlersFor:identity=>tools.handlersFor(identity),
-        sessions:{policy:new GuideConsultation(delivery,guide,version),store:delivery}
+        guide:new GuideConsultation(delivery,guide,version)
       });
       this.#rate=rate;this.#guide=delivery;this.#telemetry=telemetry;
     }catch(error){
@@ -96,7 +96,6 @@ export class PmcpApplication {
     if(this.#closed)return;
     this.#closed=true;
     let failed=false;
-    try{await this.#endpoint.close();}catch{failed=true;}
     for(const store of [this.#telemetry,this.#guide,this.#rate])try{store.close();}catch{failed=true;}
     if(failed)throw new Error("Local security storage shutdown failed.");
   }

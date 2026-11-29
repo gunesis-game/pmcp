@@ -10,7 +10,7 @@ import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 const guide = readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
 const markdown = "# Collection: authentication\r\n\r\n## Section: login\r\n\r\nUse **PKCE** — café.\n";
 const args = {operation:"create",markdown};
-const scope = {transport:"mcp",principal:"alice",credentialId:"credential-a",sessionId:"verified-session"};
+const scope = {principal:"alice",credentialId:"credential-a"};
 const quota = () => ({limiter:new RateLimiter(new MemoryRateLimitStore()),principal:"alice",scopes:["pmcp:write"]});
 const content = result => result.content[0].text;
 
@@ -35,11 +35,11 @@ test("write dispatch requires proof and preserves exact Markdown after consultat
     const allowed = await boundary.callTool("write_knowledge",args);
     assert.deepEqual(allowed.content,[{type:"text",text:markdown}]);
     assert.equal(writes,1);
-    const otherScope = {...scope,sessionId:"new-session"};
+    const otherScope = {...scope};
     const other = new ToolBoundary(handlers,quota(),{policy,scope:otherScope});
     assert.equal(content(await other.callTool("write_guide")),guide);
     assert.equal(await store.has(otherScope,"1.1"),true);
-    await store.invalidateSession(scope);
+    await store.invalidateCredential(scope.principal,scope.credentialId);
     assert.match(content(await boundary.callTool("write_knowledge",args)),/GUIDE_REQUIRED/);
     assert.equal(writes,1);
     const newCredential = new ToolBoundary(handlers,quota(),{policy,scope:{...scope,credentialId:"credential-b"}});
