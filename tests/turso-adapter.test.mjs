@@ -1,3 +1,4 @@
+import { DatabaseConsumptionBudget } from "../src/storage/DatabaseConsumptionBudget.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
@@ -202,4 +203,52 @@ test("bounded adapter enforces exact statement and returned row limits before su
   await assert.rejects(tx.query("third"),/budget exceeded/);
  }),/budget exceeded/);
  assert.deepEqual(calls,["first","second","rollback"]);
+});
+
+test("aggregate transaction and statement budgets count failed attempts across operations",async()=>{
+ const calls=[];
+ const budget=new DatabaseConsumptionBudget({transactions:3,statements:2,returnedRows:10,affectedRows:10,bytes:1024});
+ const database=new BoundedKnowledgeDatabase({async transaction(work){
+  calls.push("begin");
+  try{const result=await work({async query(sql){calls.push(sql);if(sql==="fail")throw new Error("provider failed");return [];},async execute(){return 1;}});calls.push("commit");return result;}
+  catch(error){calls.push("rollback");throw error;}
+ }},undefined,budget);
+ await assert.rejects(database.transaction(tx=>tx.query("fail")),/provider failed/);
+ await database.transaction(tx=>tx.query("ok"),undefined,"read");
+ await assert.rejects(database.transaction(tx=>tx.query("blocked")),/Aggregate database budget exhausted/);
+ assert.deepEqual(calls,["begin","fail","rollback","begin","ok","commit"]);
+});
+test("aggregate affected row charges survive rollback and do not block reads",async()=>{
+ const db=new DatabaseSync(":memory:");
+ try{
+  db.exec("CREATE TABLE data(value TEXT)");
+  const budget=new DatabaseConsumptionBudget({transactions:10,statements:10,returnedRows:10,affectedRows:1,bytes:1024});
+  const database=new BoundedKnowledgeDatabase(new SqliteKnowledgeDatabase(db),undefined,budget);
+  await assert.rejects(database.transaction(async tx=>{
+   await tx.execute("INSERT INTO data VALUES ('a')");
+   throw new Error("rollback requested");
+  }),/rollback requested/);
+  await assert.rejects(database.transaction(tx=>tx.execute("INSERT INTO data VALUES ('b')")),/Aggregate database budget exhausted/);
+  const rows=await database.transaction(tx=>tx.query("SELECT value FROM data"),undefined,"read");
+  assert.equal(rows.length,0);
+ }finally{db.close();}
+});
+test("aggregate returned-row overrun rejects and prevents new acquisition",async()=>{
+ let acquisitions=0;
+ const budget=new DatabaseConsumptionBudget({transactions:10,statements:10,returnedRows:1,affectedRows:10,bytes:1024});
+ const database=new BoundedKnowledgeDatabase({async transaction(work){
+  acquisitions++;
+  return work({async query(){return [{value:1},{value:2}];},async execute(){return 0;}});
+ }},undefined,budget);
+ await assert.rejects(database.transaction(tx=>tx.query("SELECT value"),undefined,"read"),/Aggregate database budget exhausted/);
+ await assert.rejects(database.transaction(tx=>tx.query("SELECT value"),undefined,"read"),/Aggregate database budget exhausted/);
+ assert.equal(acquisitions,1);
+});
+test("aggregate acquisition allowance is charged before opening a provider transaction",async()=>{
+ let acquisitions=0;
+ const budget=new DatabaseConsumptionBudget({transactions:1,statements:10,returnedRows:10,affectedRows:10,bytes:1024});
+ const database=new BoundedKnowledgeDatabase({async transaction(){acquisitions++;throw new Error("acquisition failed");}},undefined,budget);
+ await assert.rejects(database.transaction(async()=>true),/acquisition failed/);
+ await assert.rejects(database.transaction(async()=>true),/Aggregate database budget exhausted/);
+ assert.equal(acquisitions,1);
 });

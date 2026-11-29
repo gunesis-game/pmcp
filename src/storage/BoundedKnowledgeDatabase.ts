@@ -1,11 +1,14 @@
+import { DatabaseConsumptionBudget } from "./DatabaseConsumptionBudget.ts";
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import type { KnowledgeDatabase, KnowledgeTransaction, TransactionMode, SqlValue } from "./KnowledgeTransaction.ts";
 
 /** Conservative operation-local resource admission; not provider billing accounting. */
 export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
   readonly #database:KnowledgeDatabase;
+  readonly #aggregate:DatabaseConsumptionBudget;
   readonly #limits:{statements:number;returnedRows:number;affectedRows:number;bytes:number};
-  constructor(database:KnowledgeDatabase,limits={statements:1024,returnedRows:8192,affectedRows:4096,bytes:4194304}){
+  constructor(database:KnowledgeDatabase,limits={statements:1024,returnedRows:8192,affectedRows:4096,bytes:4194304},aggregate=new DatabaseConsumptionBudget()){
+    this.#aggregate=aggregate;
     for(const value of Object.values(limits))if(!Number.isSafeInteger(value)||value<1)throw new Error("Invalid database budget.");
     this.#database=database;this.#limits={...limits};
   }
@@ -13,6 +16,7 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
   async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal,mode:TransactionMode="write"):Promise<T>{
     if(mode!=="read"&&mode!=="write")throw new Error("Invalid transaction mode.");
     signal?.throwIfAborted();
+    this.#aggregate.begin(mode);
     return this.#database.transaction(async tx=>{
       let statements=0,returned=0,affected=0,bytes=0,failed=false,open=true;
       let pending:Promise<unknown>|undefined;
@@ -23,9 +27,11 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
           failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Database operation budget exceeded.");
         }
       };
-      const admit=(sql:string,args:readonly SqlValue[])=>{
+      const admit=(sql:string,args:readonly SqlValue[],write:boolean)=>{
         signal?.throwIfAborted();
-        statements++;bytes+=size(sql)+size(args);check();
+        const inputBytes=size(sql)+size(args);
+        statements++;bytes+=inputBytes;check();
+        this.#aggregate.statement(inputBytes,write);
       };
       const run=async<T>(work:()=>Promise<T>):Promise<T>=>{
         check();
@@ -38,17 +44,20 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
       };
       const bounded:KnowledgeTransaction={
         query:(sql,args=[])=>run(async()=>{
-          admit(sql,args);
+          admit(sql,args,false);
           const rows=await tx.query(sql,args);
+          const outputBytes=size(rows);
+          this.#aggregate.result(rows.length,0,outputBytes);
           signal?.throwIfAborted();
-          returned+=rows.length;bytes+=size(rows);check();return rows;
+          returned+=rows.length;bytes+=outputBytes;check();return rows;
         }),
         execute:(sql,args=[])=>run(async()=>{
-          admit(sql,args);
           if(mode==="read"){failed=true;throw new Error("Read-only transaction.");}
           if(affected>=this.#limits.affectedRows){failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Database write budget exceeded.");}
+          admit(sql,args,true);
           const changes=await tx.execute(sql,args);
           if(!Number.isSafeInteger(changes)||changes<0){failed=true;throw new Error("Invalid database write result.");}
+          this.#aggregate.result(0,changes,0);
           signal?.throwIfAborted();
           affected+=changes;check();return changes;
         })
