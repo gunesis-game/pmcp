@@ -2,7 +2,6 @@ name: PMCP CI
 on:
   push:
     branches: [main]
-    paths-ignore: ['package.json']
   pull_request:
   workflow_dispatch:
   schedule:
