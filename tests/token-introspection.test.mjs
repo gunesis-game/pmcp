@@ -51,3 +51,17 @@ test("introspection refuses malformed responses, oversize, backend errors and in
   assert.throws(() => new TokenIntrospection({ endpoint: "http://auth.example", clientId: "pmcp", clientSecret: "secret" }), /configuration/);
   assert.throws(() => new OAuthTokenVerifier({ issuer, resource, jwksUri: issuer+"/keys" }), /introspection is required/);
 });
+
+test("introspection rejects ambiguous duplicate active fields and invalid UTF-8",async t=>{
+ const introspection=new TokenIntrospection({endpoint,clientId:"pmcp",clientSecret:"secret"});
+ const responses=[
+  new Response('{"active":false,"active":true}',{headers:{"Content-Type":"application/json"}}),
+  new Response(new Uint8Array([123,34,97,99,116,105,118,101,34,58,116,114,117,101,44,255,125]),{headers:{"Content-Type":"application/json"}}),
+  Response.json({active:false}),
+  Response.json({active:true})
+ ];
+ t.mock.method(globalThis,"fetch",async()=>responses.shift());
+ for(let i=0;i<2;i++)await assert.rejects(introspection.active("token"),/Token status unavailable/);
+ assert.equal(await introspection.active("token"),false);
+ assert.equal(await introspection.active("token"),true);
+});
