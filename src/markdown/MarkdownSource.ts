@@ -6,6 +6,10 @@ export class MarkdownSource {
     return fromMarkdown(source);
   }
 
+  closingFence(source:string,marker:string,indent=0):RegExpExecArray|null {
+    return new RegExp("(?:\\r?\\n)"+(indent?" {0,"+indent+"}":"")+marker[0]+"{"+marker.length+",}[ \\t]*$").exec(source);
+  }
+
   unwrap(source: string): string {
     // Only an actual leading fence can enclose the complete collection.
     // Leave ordinary Markdown to the structural reader's single AST parse.
@@ -23,7 +27,7 @@ export class MarkdownSource {
       throw new Error("Remove the surrounding code fence or submit one complete fenced collection.");
     }
     const marker = opening[1]!;
-    const closing = new RegExp("(?:\\r?\\n)" + marker[0] + "{" + marker.length + ",}[ \\t]*$").exec(block);
+    const closing = this.closingFence(block,marker);
     if (!closing) throw new Error("Close or remove the surrounding code fence.");
     return block.slice(opening[0].length, closing.index);
   }

@@ -155,7 +155,7 @@ export class ItemReader {
       if(n.type!=="code") throw new Error("Invalid rule fence.");
       const raw=body.slice(n.position!.start.offset,n.position!.end.offset);
       const open=/^(`{3,}|~{3,})(pmcp-schema|json)[ \t]*\r?\n/.exec(raw);
-      if(!open || !new RegExp("\\r?\\n"+open[1]![0]+"{"+open[1]!.length+",}[ \\t]*$").test(raw)) throw new Error("Close rule JSON fence.");
+      if(!open || !this.#markdown.closingFence(raw,open[1]!)) throw new Error("Close rule JSON fence.");
       return {lang:open[2],value:n.value};
     });
     if (schema==="inline" && blocks.length===2 && blocks[0]!.lang==="pmcp-schema" && blocks[1]!.lang==="json") {

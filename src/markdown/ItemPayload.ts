@@ -25,7 +25,7 @@ export class ItemPayload {
       const fence = /^ {0,3}(`{3,}|~{3,})[^\r\n]*(?:\r?\n|$)/.exec(raw);
       if (!fence) continue;
       const marker = fence[1]!;
-      if (!new RegExp("\\n {0,3}" + marker[0] + "{" + marker.length + ",}[ \\t]*$").test(raw)) {
+      if (!this.#markdown.closingFence(raw,marker,3)) {
         throw new Error("Close ordinary Markdown code fences.");
       }
     }
