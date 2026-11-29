@@ -6,9 +6,7 @@ const local = new RegExp("^("+name+")(?:@("+revision+"))?$");
 const full = new RegExp("^("+name+")#(section|context|rule)/("+name+")(?:@("+revision+"))?$");
 
 type Lookup = {
-  // Both callbacks run against the same trusted transaction/snapshot.
-  // Permission must be checked before accessing any item or current revision.
-  allowsRead: (collection:string)=>Promise<boolean>;
+  // Lookup runs against one trusted transaction snapshot.
   lookup: (reference:Reference)=>Promise<ResolvedItem|undefined>;
 };
 type Submitted = { readonly reference: Pin; readonly unchangedStale?: boolean };
@@ -17,7 +15,7 @@ type Submitted = { readonly reference: Pin; readonly unchangedStale?: boolean };
 export class ReferenceResolver {
   readonly #source: Lookup;
   constructor(source:Lookup) {
-    if (typeof source?.allowsRead!=="function" || typeof source.lookup!=="function") throw new Error("Authorized reference lookup is required.");
+    if (typeof source?.lookup!=="function") throw new Error("Reference lookup is required.");
     this.#source=source;
   }
 
@@ -39,8 +37,6 @@ export class ReferenceResolver {
   }
 
   async resolve(reference:Reference):Promise<ResolvedItem> {
-    // All callers must provide a trusted transaction-bound authorization callback.
-    if (await this.#source.allowsRead(reference.collection)!==true) throw new Error("Referenced knowledge unavailable.");
     const result=await this.#source.lookup(reference);
     if (!result || !result.reference.revision || result.reference.collection!==reference.collection ||
         result.reference.kind!==reference.kind || result.reference.name!==reference.name ||
@@ -82,8 +78,7 @@ export class ReferenceResolver {
           throw new Error("CONFLICT: Explicit historical reference required: "+this.format(pin));
         }
         // Submitted pins are transaction-planned definitions, not yet stored.
-        // The planner must authorize their publication and validate their dependencies.
-        if(await this.#source.allowsRead(pin.collection)!==true) throw new Error("Referenced knowledge unavailable.");
+        // The planner validates publication and dependencies.
       } else {
         pin=(await this.resolve(reference)).reference;
         if(reference.revision===undefined && previous.some(p=>p.revision!==pin.revision)) {

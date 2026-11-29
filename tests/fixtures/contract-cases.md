@@ -174,7 +174,7 @@ Change an item keyword to lowercase and add one blank line between heading and r
 - Create existing collection, foreign base revision, unresolved Already held stub, missing context, or stale touched item: reject with distinct actionable feedback.
 - Multiple independent validation failures: return all detectable errors within response limits.
 - Check exact UTF-8 byte boundaries on decoded payloads (including non-ASCII); exclude structural wrappers and labels from role limits.
-- Usage and retrieval must not reveal unauthorized dependencies; a write must not acquire access by referencing an unauthorized item.
+- Usage and retrieval require repository-wide read scope; writes require write scope. Internal dependency resolution during writes must not expose payloads to write-only callers.
 - Plain-language search and collection listing work without a guide; unpinned reads return latest and pinned reads return the exact available revision. Usage search across revisions or at one exact revision returns ready-to-edit snippets where authorized. Overviews include bounded excerpts.
 - Each full guide must fit the proposed 4,096-byte UTF-8 budget.
 

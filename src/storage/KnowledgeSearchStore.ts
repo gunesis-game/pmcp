@@ -4,7 +4,7 @@ import { KnowledgeSearchRows } from "./KnowledgeSearchRows.ts";
 import { KnowledgeRows } from "./KnowledgeRows.ts";
 import type { KnowledgeDatabase } from "./KnowledgeTransaction.ts";
 
-/** Search cursor state is local and ephemeral; permissions are checked anew per page. */
+/** Search cursor state is local and ephemeral; read scope is checked anew per page. */
 export class KnowledgeSearchStore {
   readonly #database:KnowledgeDatabase;
   readonly #cursors=new SearchCursor();
@@ -14,8 +14,7 @@ export class KnowledgeSearchStore {
     return this.#database.transaction(async tx=>{
       const rows=new KnowledgeRows(tx),searchRows=new KnowledgeSearchRows(tx);
       return new KnowledgeSearch({
-        candidates:(filters,after,limit)=>searchRows.candidates(identity.principal,filters,after,limit),
-        allowsRead:collection=>rows.allowed(identity.principal,collection,"read"),
+        candidates:(filters,after,limit)=>searchRows.candidates(filters,after,limit),
         lookup:ref=>rows.lookup(ref)
       },this.#cursors).search(identity.principal,request,signal);
     });

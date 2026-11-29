@@ -9,8 +9,6 @@ import defaultSchema from "../../schemas/default-rule-v1.schema.json" with { typ
 
 type Item=ReturnType<ItemReader["read"]>["items"][number];
 type Source={
-  allowsWrite:(collection:string)=>Promise<boolean>;
-  allowsRead:(collection:string)=>Promise<boolean>;
   snapshot:(collection:string)=>Promise<CollectionSnapshot|undefined>;
   lookup:(ref:Reference)=>Promise<ResolvedItem|undefined>;
 };
@@ -30,7 +28,6 @@ export class MutationPlanner {
     const [name,revision]=target.split("@");
     if(request.collection!==undefined && request.collection!==name && request.collection!==target) throw new Error("Collection mismatch.");
     if(!["create","update","replace"].includes(request.operation)) throw new Error("Invalid operation.");
-    if(await this.#source.allowsWrite(name!)!==true) throw new Error("Collection unavailable.");
     const current=await this.#source.snapshot(name!);
     const create=request.operation==="create",replace=request.operation==="replace";
     if(create ? Boolean(current)||Boolean(revision)||!document : !current) throw new Error("CONFLICT: Collection state changed.");
@@ -41,11 +38,9 @@ export class MutationPlanner {
     if(replace && document?.metadata.selection!=="all") throw new Error("Replacement requires Selection: all.");
     const items=document?.items??[];
     if(items.length>256 || remove.length>256) throw new Error("Mutation item limit exceeded.");
-    // Local revision lookup during a write is an internal permission-checked
-    // operation. External dependencies always require independent read access.
+    // Shared knowledge; write scope is checked by the store.
     let lookups=0;
     const resolver=new ReferenceResolver({
-      allowsRead:async collection=>collection===name || await this.#source.allowsRead(collection)===true,
       lookup:async ref=>{
         if(++lookups>4096) throw new Error("Mutation lookup limit exceeded.");
         return this.#source.lookup(ref);
@@ -114,7 +109,7 @@ export class MutationPlanner {
     ];
     const contexts=compose("context",current?.contexts??[]),rules=compose("rule",current?.rules??[]);
     // Walk the complete proposed graph, including inherited external rules.
-    // Validate permission on every retained pin, not merely edited items.
+    // Validate availability on every retained pin, not merely edited items.
     const visited=new Set<string>();
     const verify=async(pin:Pin):Promise<void>=>{
       const id=format(pin);

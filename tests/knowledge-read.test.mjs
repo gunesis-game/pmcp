@@ -13,7 +13,6 @@ async function fixture(){
  const db=new DatabaseSync(":memory:");
  const adapter=new SqliteKnowledgeDatabase(db);
  db.exec(schema);
- db.exec("INSERT INTO collections VALUES ('auth'),('external'); INSERT INTO collection_permissions VALUES ('auth','owner','read'),('auth','owner','write'),('external','owner','read'),('external','owner','write');");
  const write=new KnowledgeStore(adapter),read=new KnowledgeReadStore(adapter);
  const ext=await write.write(identity,{operation:"create",markdown:"# Collection: external\n\n## Context: shared\n\nBackground.\n"});
  const context=ext.changed[0];
@@ -35,11 +34,11 @@ test("authorized retrieval includes exact external dependencies and round trips 
   assert.equal(await read.read(identity,{references:["auth"],known:["auth@"+created.revision]}),"# Unchanged\n- auth@"+created.revision+"\n");
  }finally{db.close();}
 });
-test("revoked dependency access fails closed even when requested knowledge is known",async()=>{
+test("all read-scoped principals can access shared knowledge; missing read scope denies known requests",async()=>{
  const {db,read,created}=await fixture();
  try{
-  db.exec("DELETE FROM collection_permissions WHERE collection='external' AND action='read'");
-  await assert.rejects(read.read(identity,{references:["auth"],known:["auth@"+created.revision]}),/unavailable/i);
+  assert.match(await read.read({principal:"different-reader",scopes:["pmcp:read"]},{references:["auth"]}),/Background/);
+  await assert.rejects(read.read({principal:"owner",scopes:[]},{references:["auth"],known:["auth@"+created.revision]}),/NOT_FOUND/);
   await assert.rejects(read.read({principal:"owner",scopes:["pmcp:write"]},{references:["auth"]}),/NOT_FOUND/);
  }finally{db.close();}
 });

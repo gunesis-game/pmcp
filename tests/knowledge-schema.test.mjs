@@ -15,7 +15,7 @@ test("content IDs hash exact UTF-8 bytes without normalization or role prefixes"
   assert.throws(()=>address.create("\ud800"),/Unicode/);
 });
 
-test("durable schema supports sharing, ordered snapshots, exact external pins and independent grants",()=>{
+test("durable schema supports sharing, ordered snapshots, exact external pins and knowledge-only tables",()=>{
   const db=new DatabaseSync(":memory:");
   try {
     db.exec("PRAGMA foreign_keys=ON");
@@ -33,8 +33,7 @@ test("durable schema supports sharing, ordered snapshots, exact external pins an
     assert.throws(()=>db.exec("INSERT INTO section_context_pins VALUES ('a','s','r1',1,'b','c','missing')"));
     assert.throws(()=>db.exec("DELETE FROM context_revisions WHERE collection='b' AND name='c'"));
     assert.throws(()=>db.exec("INSERT INTO frame_contexts VALUES ('frame','ctx',1)"));
-    db.exec("INSERT INTO collection_permissions VALUES ('a','principal','read')");
-    assert.equal(db.prepare("SELECT count(*) AS n FROM collection_permissions WHERE principal=? AND action=?").get("principal","write").n,0);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name='collection_permissions'").get().n,0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM content").get().n,1);
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
     db.exec("BEGIN");

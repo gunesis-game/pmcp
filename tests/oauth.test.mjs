@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OAuthGate } from "../src/security/OAuthGate.ts";
 import { OAuthTokenVerifier } from "../src/security/OAuthTokenVerifier.ts";
-import { CollectionAuthorization } from "../src/security/CollectionAuthorization.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
 import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
@@ -57,16 +56,6 @@ test("standard OAuth discovery and bearer challenges; protected reads and writes
   assert.equal(read.headers.get("Cache-Control"), "no-store");
   assert.match(await (await call("writer", "write_knowledge")).text(), /UNAVAILABLE/);
   assert.equal(reads, 1); assert.equal(writes, 0);
-});
-
-test("collection policy requires scope and explicit permission, never implies write or dependency access", async () => {
-  const acl = new CollectionAuthorization(async (principal, collection, action) =>
-    principal === "alice" && collection === "engineering" && action === "read");
-  const identity = { principal: "alice", scopes: ["pmcp:read", "pmcp:write"] };
-  assert.equal(await acl.allows(identity, "engineering", "read"), true);
-  assert.equal(await acl.allows(identity, "engineering", "write"), false);
-  assert.equal(await acl.allows(identity, "finance", "read"), false);
-  assert.equal(await acl.allows({ ...identity, scopes: [] }, "engineering", "read"), false);
 });
 
 test("JWT verifier rejects malformed tokens before JWKS lookup and insecure configuration", async () => {

@@ -12,8 +12,6 @@ function fixture(){
   const db=new DatabaseSync(":memory:");
   const adapter=new SqliteKnowledgeDatabase(db);
   db.exec(schema);
-  // Explicit administrative provisioning: no arbitrary authenticated creation.
-  db.exec("INSERT INTO collections VALUES ('auth'); INSERT INTO collection_permissions VALUES ('auth','writer','write');");
   return {db,adapter,store:new KnowledgeStore(adapter)};
 }
 test("atomic publication deduplicates content and unchanged submission writes zero rows",async()=>{
@@ -30,7 +28,7 @@ test("atomic publication deduplicates content and unchanged submission writes ze
     assert.equal(unchanged.unchanged,true);
     assert.equal(unchanged.revision,created.revision);
     assert.equal(db.prepare("SELECT total_changes() AS n").get().n,before);
-    const changed=await store.write(identity,{operation:"update",markdown:"# Collection: auth\n\n## Context: oauth@"+context.revision+"\n\nChanged\n"});
+    const changed=await store.write({principal:"different-writer",scopes:["pmcp:write"]},{operation:"update",markdown:"# Collection: auth\n\n## Context: oauth@"+context.revision+"\n\nChanged\n"});
     assert.equal(changed.changed.length,1);
     assert.equal(db.prepare("SELECT count(*) AS n FROM context_revisions").get().n,2);
     assert.equal(db.prepare("SELECT target_revision FROM section_context_pins").get().target_revision,context.revision);
@@ -40,10 +38,10 @@ test("atomic publication deduplicates content and unchanged submission writes ze
 test("permission denial and failed head publication leave no partial changes",async()=>{
   const {db,store}=fixture();
   try{
-    await assert.rejects(store.write({principal:"other",scopes:["pmcp:write"]},{operation:"create",markdown:input}),/unavailable/);
+    await assert.rejects(store.write({principal:"other",scopes:["pmcp:read"]},{operation:"create",markdown:input}),/FORBIDDEN/);
     db.exec("CREATE TRIGGER fail_head BEFORE INSERT ON collection_heads BEGIN SELECT RAISE(ABORT,'test failure'); END;");
     await assert.rejects(store.write(identity,{operation:"create",markdown:input}),/test failure/);
-    for(const table of ["content","contexts","frames","documents","collection_revisions","section_revisions","collection_heads"])
+    for(const table of ["collections","content","contexts","frames","documents","collection_revisions","section_revisions","collection_heads"])
       assert.equal(db.prepare("SELECT count(*) AS n FROM "+table).get().n,0,table);
   }finally{db.close();}
 });

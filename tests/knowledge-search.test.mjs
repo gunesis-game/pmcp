@@ -11,14 +11,12 @@ const identity={principal:"owner",scopes:["pmcp:read","pmcp:write"]};
 async function fixture(){
  const db=new DatabaseSync(":memory:"),adapter=new SqliteKnowledgeDatabase(db);
  db.exec(schema);
- db.exec("INSERT INTO collections VALUES ('auth'),('private'); INSERT INTO collection_permissions VALUES ('auth','owner','read'),('auth','owner','write'),('private','owner','read'),('private','owner','write');");
  const writer=new KnowledgeStore(adapter);
  const created=await writer.write(identity,{operation:"create",markdown:"# Collection: auth\nContexts: oauth\n\n## Section: login\n\nOAuth login.\n\n## Section: signup\n\nOAuth signup.\n\n## Context: oauth\n\nBackground.\n"});
  await writer.write(identity,{operation:"create",markdown:"# Collection: private\n\n## Context: secret\n\nOAuth secret.\n"});
- db.exec("DELETE FROM collection_permissions WHERE collection='private' AND action='read'");
  return {db,search:new KnowledgeSearchStore(adapter),created};
 }
-test("authorized discovery, cursor filters and revocation",async()=>{
+test("shared discovery, cursor filters and independent scope gates",async()=>{
  const {db,search}=await fixture();
  try{
   const first=await search.search(identity,{query:"OAuth",kinds:["section"],limit:1});
@@ -28,9 +26,8 @@ test("authorized discovery, cursor filters and revocation",async()=>{
   const second=await search.search(identity,{cursor});
   assert.match(second,/auth#section\/signup/);
   assert.doesNotMatch(second,/Next:/);
-  assert.doesNotMatch(await search.search(identity,{query:"secret"}),/private|OAuth secret/);
-  db.exec("DELETE FROM collection_permissions WHERE collection='auth' AND action='read'");
-  assert.match(await search.search(identity,{cursor}),/No results/);
+  assert.match(await search.search({principal:"different-reader",scopes:["pmcp:read"]},{query:"secret"}),/private#context\/secret/);
+  await assert.rejects(search.search({principal:"owner",scopes:["pmcp:write"]},{cursor}),/NOT_FOUND/);
  }finally{db.close();}
 });
 test("usage pins identify complete direct associations",async()=>{

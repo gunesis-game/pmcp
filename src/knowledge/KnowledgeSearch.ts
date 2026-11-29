@@ -6,14 +6,13 @@ import { ReferenceResolver } from "./ReferenceResolver.ts";
 type Candidate=SearchPosition & {revision:string;payload:string};
 type Source={
   candidates:(filters:SearchFilters,after:SearchPosition|undefined,limit:number)=>Promise<readonly Candidate[]>;
-  allowsRead:(collection:string)=>Promise<boolean>;
   lookup:(reference:Reference)=>Promise<ResolvedItem|undefined>;
 };
 
 const name="[a-z0-9]+(?:-[a-z0-9]+)*";
 const usagePattern=new RegExp("^("+name+")#(context|rule|section)/("+name+")(?:@([A-Za-z0-9_-]+))?$");
 
-/** Permission-filtered, bounded discovery. No semantic inference or paid search services. */
+/** Scope-gated, bounded discovery. No semantic inference or paid search services. */
 export class KnowledgeSearch {
   readonly #source:Source;
   readonly #cursors:SearchCursor;
@@ -28,21 +27,14 @@ export class KnowledgeSearch {
     if(filters.query!==undefined&&filters.where_used!==undefined)throw new Error("INVALID_REQUEST: Use query or where_used.");
     const target=filters.where_used?usagePattern.exec(filters.where_used):null;
     if(filters.where_used&&!target)throw new Error("INVALID_REQUEST: Invalid usage reference.");
-    const permissions=new Map<string,boolean>();
-    const allowsRead=async(collection:string)=>{
-      signal?.throwIfAborted();
-      if(!permissions.has(collection))permissions.set(collection,await this.#source.allowsRead(collection)===true);
-      return permissions.get(collection)===true;
-    };
-    const resolver=new ReferenceResolver({allowsRead,lookup:r=>this.#source.lookup(r)});
-    if(target&&!await allowsRead(target[1]!))return "# Usage: "+filters.where_used+"\n\nNo results.\n";
+    const resolver=new ReferenceResolver({lookup:r=>this.#source.lookup(r)});
     const cache=new Map<string,ResolvedItem>();
     let lookups=0;
     const closure=async(pin:Pin,visited:Map<string,ResolvedItem>):Promise<boolean>=>{
       const key=resolver.format(pin);
       if(visited.has(key))return true;
       if(visited.size>=256)throw new Error("RESOURCE_LIMIT: Search dependency limit exceeded.");
-      if(!await allowsRead(pin.collection))return false;
+      signal?.throwIfAborted();
       let item=cache.get(key);
       if(!item){
         if(++lookups>512)throw new Error("RESOURCE_LIMIT: Search lookup limit exceeded.");
@@ -63,7 +55,6 @@ export class KnowledgeSearch {
       signal?.throwIfAborted();
       if(index>=128||blocks.length>=limit){more=true;break;}
       position={collection:candidate.collection,kind:candidate.kind,name:candidate.name};
-      if(!await allowsRead(candidate.collection))continue;
       const reference=candidate.kind==="collection"?candidate.collection:candidate.collection+"#"+candidate.kind+"/"+candidate.name;
       if(query&&!((reference+" "+candidate.payload).toLowerCase().includes(query)))continue;
       if(candidate.kind==="collection"){

@@ -15,6 +15,7 @@ export class KnowledgePublisher {
   async publish(plan:MutationPlan):Promise<void>{
     if(plan.unchanged)return;
     const snapshot=plan.snapshot;
+    if(plan.previousRevision===undefined)await this.#tx.execute("INSERT INTO collections(name) VALUES (?)",[snapshot.name]);
     for(const item of plan.additions)await this.#insert(item);
     const documentId=randomUUID();
     await this.#tx.execute("INSERT INTO documents(id) VALUES (?)",[documentId]);

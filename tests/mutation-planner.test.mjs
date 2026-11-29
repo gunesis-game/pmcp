@@ -7,8 +7,8 @@ const old=pin("context","oauth","r1"),current=pin("context","oauth","r2"),a=pin(
 const item=(reference,payload,contexts=[])=>({reference,payload,contexts,rules:[]});
 const snapshot={name:"auth",revision:"c1",sections:[a,b],contexts:[current],rules:[]};
 const values=[item(old,"old"),item(current,"new"),item(a,"A",[old]),item(b,"B",[old])];
-const planner=(snap=snapshot,read=true)=>new MutationPlanner({
-  allowsWrite:async()=>true,allowsRead:async()=>read,snapshot:async()=>snap,
+const planner=(snap=snapshot)=>new MutationPlanner({
+  snapshot:async()=>snap,
   lookup:async r=>values.find(v=>v.reference.collection===r.collection&&v.reference.kind===r.kind&&v.reference.name===r.name&&v.reference.revision===(r.revision??"r2"))
 });
 const markdown=(body)=>"# Collection: auth@c1\n\n"+body+"\n";
@@ -45,8 +45,8 @@ test("replacement requires exact explicit omissions; removal preserves surviving
   assert.deepEqual(removal.snapshot.sections,[b]);
 });
 
-test("create plans forward definitions without storage and rejects unauthorized external references",async()=>{
-  const empty=new MutationPlanner({allowsWrite:async()=>true,allowsRead:async()=>false,snapshot:async()=>undefined,lookup:async()=>{throw new Error("must not lookup");}});
+test("create plans forward definitions without storage and rejects unavailable external references",async()=>{
+  const empty=new MutationPlanner({snapshot:async()=>undefined,lookup:async()=>undefined});
   const input="# Collection: auth\nContexts: oauth\n\n## Section: a\n\nA\n\n## Context: oauth\n\nBackground\n";
   const plan=await empty.plan({operation:"create",markdown:input});
   assert.equal(plan.additions.length,2);

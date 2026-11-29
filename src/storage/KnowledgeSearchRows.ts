@@ -8,23 +8,22 @@ const itemTables={
   section:["collection_sections","section_revisions","frames","frame_id","content_id"]
 } as const;
 
-/** Bounded keyset discovery from current authorized memberships. */
+/** Bounded keyset discovery from current memberships. */
 export class KnowledgeSearchRows {
   readonly #tx:KnowledgeTransaction;
   constructor(tx:KnowledgeTransaction){this.#tx=tx;}
-  async candidates(principal:string,filters:SearchFilters,after:SearchPosition|undefined,limit:number){
+  async candidates(filters:SearchFilters,after:SearchPosition|undefined,limit:number){
     const selected=filters.kinds??kinds;
     const branches:string[]=[];
     const args:SqlValue[]=[];
     for(const kind of kinds){
       if(!selected.includes(kind))continue;
       if(kind==="collection"){
-        branches.push("SELECT h.collection,'collection' AS kind,'' AS name,h.revision,'' AS payload FROM collection_permissions p JOIN collection_heads h ON h.collection=p.collection WHERE p.principal=? AND p.action='read'");
+        branches.push("SELECT h.collection,'collection' AS kind,'' AS name,h.revision,'' AS payload FROM collection_heads h");
       }else{
         const [membership,revisions,entities,id,content]=itemTables[kind as keyof typeof itemTables];
-        branches.push("SELECT h.collection,'"+kind+"' AS kind,m.name,m.revision,c.content AS payload FROM collection_permissions p JOIN collection_heads h ON h.collection=p.collection JOIN "+membership+" m ON m.collection=h.collection AND m.collection_revision=h.revision JOIN "+revisions+" r ON r.collection=m.collection AND r.name=m.name AND r.revision=m.revision JOIN "+entities+" e ON e.id=r."+id+" JOIN content c ON c.id=e."+content+" WHERE p.principal=? AND p.action='read'");
+        branches.push("SELECT h.collection,'"+kind+"' AS kind,m.name,m.revision,c.content AS payload FROM collection_heads h JOIN "+membership+" m ON m.collection=h.collection AND m.collection_revision=h.revision JOIN "+revisions+" r ON r.collection=m.collection AND r.name=m.name AND r.revision=m.revision JOIN "+entities+" e ON e.id=r."+id+" JOIN content c ON c.id=e."+content+"");
       }
-      args.push(principal);
     }
     if(!branches.length)return [];
     const conditions:string[]=[];

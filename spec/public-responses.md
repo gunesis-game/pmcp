@@ -32,7 +32,7 @@ Next: opaque-cursor
 
 Sizes and cursor in the example are illustrative. Omit Next on the final page. With no matches return a heading and No results. Do not disclose whether hidden results exist. Pagination must not imply a guarantee of an immutable search snapshot unless one is implemented.
 
-A usage query returns the affected collection or item reference and revision. Unpinned where_used matches uses of the named item across revisions; pinned where_used matches uses of that exact revision. For an affected section/context include complete direct association lists where authorized and relevant; inherited rules must be labelled separately, never copied into direct rules. Where authorization prevents exposing a complete association list, do not imply it is safe to overwrite that list; return a reference or omit the result as appropriate.
+A usage query returns the affected collection or item reference and revision. Unpinned where_used matches uses of the named item across revisions; pinned where_used matches uses of that exact revision. For an affected section/context include complete direct association lists where authorized and relevant; inherited rules must be labelled separately, never copied into direct rules. If a complete association list cannot be supplied, do not imply it is safe to overwrite that list; return a reference or omit the result as appropriate.
 
 ~~~~markdown
 # Usage: authentication#context/oauth2@r2

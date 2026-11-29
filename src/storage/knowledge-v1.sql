@@ -144,13 +144,6 @@ CREATE TABLE context_rule_pins (
   FOREIGN KEY(collection,name,revision) REFERENCES context_revisions(collection,name,revision),
   FOREIGN KEY(target_collection,target_name,target_revision) REFERENCES rule_revisions(collection,name,revision)
 ) STRICT;
-CREATE TABLE collection_permissions (
-  collection TEXT NOT NULL REFERENCES collections(name),
-  principal TEXT NOT NULL,
-  action TEXT NOT NULL CHECK(action IN ('read','write')),
-  PRIMARY KEY(collection,principal,action)
-) STRICT;
-CREATE INDEX permission_principal ON collection_permissions(principal,action,collection);
 CREATE INDEX section_context_usage ON section_context_pins(target_collection,target_name,target_revision);
 CREATE INDEX section_rule_usage ON section_rule_pins(target_collection,target_name,target_revision);
 CREATE INDEX context_rule_usage ON context_rule_pins(target_collection,target_name,target_revision);

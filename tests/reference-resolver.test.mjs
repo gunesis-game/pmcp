@@ -7,7 +7,6 @@ const old=pin("auth","oauth","r1"),current=pin("auth","oauth","r2"),external=pin
 function fixture(){
   const calls=[];
   const resolver=new ReferenceResolver({
-    allowsRead:async collection=>collection!=="private",
     lookup:async ref=>{
       calls.push(ref);
       const found=[old,current,external].find(p=>p.collection===ref.collection&&p.kind===ref.kind&&p.name===ref.name&&p.revision===(ref.revision??"r2"));
@@ -17,15 +16,12 @@ function fixture(){
   return {resolver,calls};
 }
 
-test("exact public pins never fall back to current; authorization precedes lookup",async()=>{
+test("exact public pins never fall back to current",async()=>{
   const {resolver,calls}=fixture();
   assert.deepEqual((await resolver.resolve(resolver.parse("oauth@r1","auth","context"))).reference,old);
   assert.deepEqual((await resolver.resolve(resolver.parse("oauth","auth","context"))).reference,current);
   assert.deepEqual((await resolver.resolve(resolver.parse("other#context/oauth@r1","auth","context"))).reference,external);
   await assert.rejects(resolver.resolve(resolver.parse("oauth@missing","auth","context")),/unavailable/);
-  const before=calls.length;
-  await assert.rejects(resolver.resolve(resolver.parse("private#context/oauth@r1","auth","context")),/unavailable/);
-  assert.equal(calls.length,before);
   assert.throws(()=>resolver.parse("other#context/oauth","auth","context"));
   assert.throws(()=>resolver.parse("other#rule/oauth@r1","auth","context"));
 });

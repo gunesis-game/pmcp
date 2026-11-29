@@ -2,7 +2,7 @@ import { KnowledgeReader } from "../knowledge/KnowledgeReader.ts";
 import { KnowledgeRows } from "./KnowledgeRows.ts";
 import type { KnowledgeDatabase } from "./KnowledgeTransaction.ts";
 
-/** Read permission and dependency closure are checked inside one database transaction. */
+/** Read scope is checked before the transaction; dependencies resolve inside it. */
 export class KnowledgeReadStore {
   readonly #database:KnowledgeDatabase;
   constructor(database:KnowledgeDatabase){this.#database=database;}
@@ -12,7 +12,6 @@ export class KnowledgeReadStore {
     return this.#database.transaction(async tx=>{
       const rows=new KnowledgeRows(tx);
       const reader=new KnowledgeReader({
-        allowsRead:collection=>rows.allowed(identity.principal,collection,"read"),
         snapshot:(collection,revision)=>rows.snapshot(collection,revision),
         lookup:ref=>rows.lookup(ref)
       });

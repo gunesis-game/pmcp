@@ -6,19 +6,17 @@ import type { KnowledgeDatabase } from "./KnowledgeTransaction.ts";
 type Identity={principal:string;scopes:readonly string[]};
 type Request=Parameters<MutationPlanner["plan"]>[0];
 
-/** The plan cannot escape its permission-checked write transaction before publication. */
+/** The plan cannot escape its scope-gated write transaction before publication. */
 export class KnowledgeStore {
   readonly #database:KnowledgeDatabase;
   constructor(database:KnowledgeDatabase){this.#database=database;}
 
   async write(identity:Identity,request:Request,signal?:AbortSignal){
-    if(!identity.principal || !identity.scopes.includes("pmcp:write"))throw new Error("Collection unavailable.");
+    if(!identity.principal || !identity.scopes.includes("pmcp:write"))throw new Error("FORBIDDEN: Write scope required.");
     return this.#database.transaction(async tx=>{
       signal?.throwIfAborted();
       const rows=new KnowledgeRows(tx);
       const planner=new MutationPlanner({
-        allowsWrite:collection=>rows.allowed(identity.principal,collection,"write"),
-        allowsRead:async collection=>identity.scopes.includes("pmcp:read")&&await rows.allowed(identity.principal,collection,"read"),
         snapshot:collection=>rows.snapshot(collection),
         lookup:reference=>rows.lookup(reference)
       });

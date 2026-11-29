@@ -6,7 +6,6 @@ import { StrictJson } from "../schema/StrictJson.ts";
 import defaultSchema from "../../schemas/default-rule-v1.schema.json" with {type:"json"};
 
 type Source={
-  allowsRead:(collection:string)=>Promise<boolean>;
   snapshot:(collection:string,revision?:string)=>Promise<CollectionSnapshot|undefined>;
   lookup:(reference:Reference)=>Promise<ResolvedItem|undefined>;
 };
@@ -36,17 +35,10 @@ export class KnowledgeReader {
       if(!parsed.revision)throw new Error("INVALID_REQUEST: Known references require revisions.");
       return value;
     }));
-    const permissions=new Map<string,boolean>();
     const snapshots=new Map<string,CollectionSnapshot>();
     const resolved=new Map<string,ResolvedItem>();
-    const allowed=async(collection:string)=>{
-      signal?.throwIfAborted();
-      if(!permissions.has(collection))permissions.set(collection,await this.#source.allowsRead(collection)===true);
-      return permissions.get(collection)===true;
-    };
     let lookups=0;
     const resolver=new ReferenceResolver({
-      allowsRead:allowed,
       lookup:async ref=>{
         signal?.throwIfAborted();
         if(++lookups>1024)throw new Error("RESOURCE_LIMIT: Retrieval lookup limit exceeded.");
@@ -55,7 +47,7 @@ export class KnowledgeReader {
     });
     const format=(ref:Reference)=>resolver.format(ref);
     const snapshot=async(collection:string,revision?:string)=>{
-      if(!await allowed(collection))throw new Error("NOT_FOUND: Knowledge unavailable.");
+      signal?.throwIfAborted();
       const key=collection+"@"+(revision??"");
       if(!snapshots.has(key)){
         const found=await this.#source.snapshot(collection,revision);
