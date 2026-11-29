@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+import { ItemReader } from "../markdown/ItemReader.ts";
+import { ReferenceResolver } from "../knowledge/ReferenceResolver.ts";
+import type { Pin, Reference, ResolvedItem } from "../knowledge/Reference.ts";
+import type { CollectionSnapshot, MutationPlan } from "./MutationPlan.ts";
+import { RuleValidator } from "../schema/RuleValidator.ts";
+import { StrictJson } from "../schema/StrictJson.ts";
+import defaultSchema from "../../schemas/default-rule-v1.schema.json" with { type:"json" };
+
+type Item=ReturnType<ItemReader["read"]>["items"][number];
+type Source={
+  allowsWrite:(collection:string)=>Promise<boolean>;
+  allowsRead:(collection:string)=>Promise<boolean>;
+  snapshot:(collection:string)=>Promise<CollectionSnapshot|undefined>;
+  lookup:(ref:Reference)=>Promise<ResolvedItem|undefined>;
+};
+
+/** Plan against one authorized transaction snapshot. No database writes occur here. */
+export class MutationPlanner {
+  readonly #source:Source;
+  readonly #reader=new ItemReader();
+  readonly #rules=new RuleValidator();
+  readonly #defaultSchema=new StrictJson().encode(defaultSchema);
+  constructor(source:Source) { this.#source=source; }
+
+  async plan(request:{operation:"create"|"update"|"replace";markdown?:string;collection?:string;remove?:readonly string[]}):Promise<MutationPlan> {
+    const document=request.markdown===undefined?undefined:this.#reader.read(request.markdown);
+    const target=document?.collection??request.collection;
+    if(!target || !/^[a-z0-9]+(?:-[a-z0-9]+)*(?:@[A-Za-z0-9_-]+)?$/.test(target)) throw new Error("Invalid collection.");
+    const [name,revision]=target.split("@");
+    if(request.collection!==undefined && request.collection!==name && request.collection!==target) throw new Error("Collection mismatch.");
+    if(!["create","update","replace"].includes(request.operation)) throw new Error("Invalid operation.");
+    if(await this.#source.allowsWrite(name!)!==true) throw new Error("Collection unavailable.");
+    const current=await this.#source.snapshot(name!);
+    const create=request.operation==="create",replace=request.operation==="replace";
+    if(create ? Boolean(current)||Boolean(revision)||!document : !current) throw new Error("CONFLICT: Collection state changed.");
+    const remove=request.remove??[];
+    if(!document && (request.operation!=="update" || !remove.length)) throw new Error("Markdown required.");
+    if(create && remove.length) throw new Error("Create cannot remove sections.");
+    if((replace||remove.length) && revision!==current?.revision) throw new Error("CONFLICT: Current collection revision required.");
+    if(replace && document?.metadata.selection!=="all") throw new Error("Replacement requires Selection: all.");
+    const items=document?.items??[];
+    if(items.length>256 || remove.length>256) throw new Error("Mutation item limit exceeded.");
+    // Local revision lookup during a write is an internal permission-checked
+    // operation. External dependencies always require independent read access.
+    let lookups=0;
+    const resolver=new ReferenceResolver({
+      allowsRead:async collection=>collection===name || await this.#source.allowsRead(collection)===true,
+      lookup:async ref=>{
+        if(++lookups>4096) throw new Error("Mutation lookup limit exceeded.");
+        return this.#source.lookup(ref);
+      }
+    });
+    const format=(ref:Reference)=>resolver.format(ref);
+    const key=(ref:Reference)=>format({...ref,revision:undefined});
+    const existing=new Map((current?[...current.sections,...current.contexts,...current.rules]:[]).map(pin=>[key(pin),pin]));
+    const submitted=new Map<string,{reference:Pin;unchangedStale?:boolean}>();
+    const additions:ResolvedItem[]=[];
+    const planned=new Map<string,ResolvedItem>();
+    const same=(a:ResolvedItem,b:ResolvedItem)=>a.payload===b.payload && a.schemaJson===b.schemaJson &&
+      a.contexts.map(format).join(",")===b.contexts.map(format).join(",") && a.rules.map(format).join(",")===b.rules.map(format).join(",");
+    // Rule -> context -> section is the domain DAG. Forward references
+    // within associations therefore need no recursive mutation planning.
+    for(const kind of ["rule","context","section"] as const) {
+      for(const item of items.filter(i=>i.kind===kind&&!i.dependency)) {
+        const ref=resolver.parse(item.reference,name!,kind);
+        const head=existing.get(key(ref));
+        if(create && ref.revision) throw new Error("Create cannot supply base revisions.");
+        if(!ref.revision && head) throw new Error("CONFLICT: Existing item requires base revision.");
+        const base=ref.revision?await resolver.resolve(ref):undefined;
+        if(ref.revision && !head) throw new Error("CONFLICT: Item is not current.");
+        const candidate=await this.#definition(item,ref,base,resolver,submitted,document?.metadata.contexts,request.operation);
+        if(base && same(base,candidate)) {
+          const stale=head?.revision!==base.reference.revision;
+          if(stale && replace) throw new Error("CONFLICT: Replacement requires current item revision.");
+          submitted.set(key(ref),{reference:base.reference,unchangedStale:stale});
+          continue;
+        }
+        if(base && head?.revision!==base.reference.revision) throw new Error("CONFLICT: Edited item revision changed.");
+        const pin={...ref,revision:randomUUID()};
+        const resolved={...candidate,reference:pin};
+        additions.push(resolved);planned.set(format(pin),resolved);
+        submitted.set(key(ref),{reference:pin});
+      }
+    }
+    // Read-only definitions are checked against exact stored revisions,
+    // never published as editable definitions.
+    for(const item of items.filter(i=>i.dependency)) {
+      const ref=resolver.parse(item.reference,name!,item.kind);
+      const base=await resolver.resolve(ref);
+      const candidate=await this.#definition(item,ref,base,resolver,new Map(),undefined,"update");
+      if(!same(base,candidate)) throw new Error("Read-only dependency cannot be modified.");
+    }
+    const removed:Pin[]=[];
+    const removedKeys=new Set<string>();
+    for(const value of remove) {
+      const ref=resolver.parse(value,name!,"section");
+      const head=existing.get(key(ref));
+      if(!value.includes("#section/") || !ref.revision || ref.collection!==name || !head ||
+          head.revision!==ref.revision || removedKeys.has(key(ref)) || submitted.has(key(ref))) throw new Error("Invalid explicit removal.");
+      removedKeys.add(key(ref));removed.push(head);
+    }
+    const declaredSections=items.filter(i=>i.kind==="section"&&!i.dependency).map(i=>key(resolver.parse(i.reference,name!,"section")));
+    if(replace && current!.sections.some(p=>!declaredSections.includes(key(p))&&!removedKeys.has(key(p)))) throw new Error("Replacement requires explicit removal of omitted sections.");
+    const choose=(pin:Pin)=>submitted.get(key(pin))?.unchangedStale?pin:submitted.get(key(pin))?.reference??pin;
+    const sections=replace?declaredSections.map(k=>submitted.get(k)!.reference):[
+      ...(current?.sections??[]).filter(p=>!removedKeys.has(key(p))).map(choose),
+      ...declaredSections.filter(k=>!existing.has(k)).map(k=>submitted.get(k)!.reference)
+    ];
+    const compose=(kind:"context"|"rule",previous:readonly Pin[])=>[
+      ...previous.map(choose),
+      ...items.filter(i=>i.kind===kind&&!i.dependency).map(i=>key(resolver.parse(i.reference,name!,kind)))
+        .filter(k=>!existing.has(k)).map(k=>submitted.get(k)!.reference)
+    ];
+    const contexts=compose("context",current?.contexts??[]),rules=compose("rule",current?.rules??[]);
+    // Walk the complete proposed graph, including inherited external rules.
+    // Validate permission on every retained pin, not merely edited items.
+    const visited=new Set<string>();
+    const verify=async(pin:Pin):Promise<void>=>{
+      const id=format(pin);
+      if(visited.has(id))return;
+      if(visited.size>=4096)throw new Error("Mutation dependency limit exceeded.");
+      visited.add(id);
+      const value=planned.get(id)??await resolver.resolve(pin);
+      if(value.reference.kind==="section" && !value.contexts.length)throw new Error("Section requires at least one context.");
+      for(const child of [...value.contexts,...value.rules])await verify(child);
+    };
+    for(const pin of [...sections,...contexts,...rules])await verify(pin);
+    const unchanged=Boolean(current)&&!additions.length&&!removed.length&&sections.map(format).join(",")===current!.sections.map(format).join(",");
+    return {previousRevision:current?.revision,snapshot:{name:name!,revision:unchanged?current!.revision:randomUUID(),sections,contexts,rules},additions,removed,unchanged};
+  }
+
+  async #definition(item:Item,ref:Reference,base:ResolvedItem|undefined,resolver:ReferenceResolver,
+    submitted:ReadonlyMap<string,{reference:Pin;unchangedStale?:boolean}>,defaults:string|undefined,operation:string):Promise<ResolvedItem> {
+    const m=item.metadata;
+    const reference={...ref,revision:ref.revision??"planned"};
+    let payload=item.payload, schemaJson=item.schemaJson;
+    let contexts:readonly Pin[]=[],rules:readonly Pin[]=[];
+    if(m["keep text"] && operation!=="update")throw new Error("Keep text is update-only.");
+    if(m["keep text"] || m["already held"]) {
+      if(!base)throw new Error("Exact base required.");
+      payload=base.payload;schemaJson=base.schemaJson;
+    }
+    if(m.reuse || m["same text as"]) {
+      const value=m.reuse??m["same text as"]!;
+      const kind=value.includes("#section/")?"section":"context";
+      const source=await resolver.resolve(resolver.parse(value,ref.collection,kind));
+      payload=source.payload;
+      if(m.reuse) { contexts=source.contexts;rules=source.rules; }
+    }
+    if(payload===undefined)throw new Error("Payload required.");
+    if(item.kind==="rule") {
+      if(m.schema==="default-v1") schemaJson=this.#defaultSchema;
+      else if(m.schema==="inline") {if(!schemaJson)throw new Error("Inline schema required.");}
+      else if(m.schema) schemaJson=(await resolver.resolve(resolver.parse(m.schema,ref.collection,"rule"))).schemaJson;
+      if(!schemaJson)throw new Error("Rule schema unavailable.");
+      if(schemaJson===this.#defaultSchema) payload=this.#rules.decodeDefaultJson(payload).json;
+      else payload=this.#rules.decodeCustom(schemaJson,payload).json;
+    } else if(!m.reuse) {
+      const collection=ref.collection;
+      if(item.kind==="section")contexts=await resolver.associations({collection,kind:"context",explicit:m.contexts,previous:base?.contexts,defaults,submitted});
+      rules=await resolver.associations({collection,kind:"rule",explicit:m.rules,previous:base?.rules,submitted});
+    }
+    if(new TextEncoder().encode(payload).length>(item.kind==="context"?4096:2048))throw new Error("Payload limit exceeded.");
+    const result={reference,payload,contexts,rules,...(schemaJson!==undefined?{schemaJson}:{})};
+    if(m["already held"] && base && (payload!==base.payload||schemaJson!==base.schemaJson||
+      contexts.map(p=>resolver.format(p)).join(",")!==base.contexts.map(p=>resolver.format(p)).join(",")||
+      rules.map(p=>resolver.format(p)).join(",")!==base.rules.map(p=>resolver.format(p)).join(",")))throw new Error("Already held cannot change a definition.");
+    return result;
+  }
+}
