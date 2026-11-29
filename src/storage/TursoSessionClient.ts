@@ -21,6 +21,21 @@ export class TursoSessionClient {
     this.#session=session;
   }
 
+  // The SDK's close request has no AbortSignal. Bound the wait, not the
+  // remote request: a timeout is a permanent adapter failure, never permission
+  // to reuse a potentially live session.
+  async #close(session:NativeSession):Promise<void>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      await Promise.race([
+        Promise.resolve().then(()=>session.close()),
+        new Promise<never>((_resolve,reject)=>{
+          timer=setTimeout(()=>reject(new Error("Remote session cleanup deadline exceeded.")),this.#options.defaultQueryTimeout);
+        })
+      ]);
+    }finally{if(timer!==undefined)clearTimeout(timer);}
+  }
+
   async transaction(mode:TransactionMode){
     if(mode!=="read"&&mode!=="write")throw new Error("Invalid transaction mode.");
     const session=this.#session({...this.#options});
@@ -43,10 +58,10 @@ export class TursoSessionClient {
         },
         commit:async()=>{active();await session.sequence("COMMIT");if(session.inTransaction)throw new Error("Remote commit incomplete.");},
         rollback:async()=>{active();await session.sequence("ROLLBACK");if(session.inTransaction)throw new Error("Remote rollback incomplete.");},
-        close:async()=>{await session.close();}
+        close:async()=>{await this.#close(session);}
       };
     }catch{
-      try{await session.close();}catch{}
+      try{await this.#close(session);}catch{}
       throw new Error("Remote transaction acquisition failed.");
     }
   }

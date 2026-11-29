@@ -140,7 +140,7 @@ Use one dedicated remote Turso database named pmcp. No local security databases 
 
 ## Remaining work
 
-- Bounded SDK session cleanup, actual quota verification, and live Turso/OAuth/MCP deployment tests.
+- Actual quota verification, live Turso/OAuth/MCP deployment tests, and verification of remote session cleanup and process exit under network failure.
 - Complete response contracts: exact resolved sizes, response-limit alternatives, batch deduplication, usage queries, fork acknowledgements and validation feedback.
 - Improve bounded SQL execution and resource accounting; current local budgets are not provider billing limits.
 - Resolve empty collection and retention policies. Preserve all reachable published revisions.

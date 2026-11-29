@@ -33,3 +33,40 @@ test("native session refuses unverified read-only mode and retires on lost trans
  assert.ok(!lost.calls.includes("COMMIT"));
  await assert.rejects(lost.database.transaction(async()=>true),/unavailable/);
 });
+
+test("stalled SDK cleanup retires database adapter without changing a confirmed commit",async()=>{
+ let opened=0,commits=0,release;
+ const blocked=new Promise(resolve=>{release=resolve;});
+ const client=new TursoSessionClient({url:"https://pmcp.example",authToken:"test"},20,()=>{
+  opened++;
+  let active=false;
+  return {
+   get inTransaction(){return active;},
+   async sequence(sql){if(sql.startsWith("BEGIN"))active=true;if(sql==="COMMIT"){commits++;active=false;}},
+   async execute(){return {rows:[{foreign_keys:1}],rowsAffected:0};},
+   async close(){await blocked;throw new Error("late private cleanup error");}
+  };
+ });
+ const database=new TursoKnowledgeDatabase(client);
+ try{
+  assert.equal(await database.transaction(async()=>42),42);
+  assert.equal(commits,1);
+  await assert.rejects(database.transaction(async()=>true),/unavailable/);
+  assert.equal(opened,1);
+ }finally{release();}
+});
+
+test("failed acquisition with stalled cleanup cannot admit another remote transaction",async()=>{
+ let opened=0,release;
+ const blocked=new Promise(resolve=>{release=resolve;});
+ const client=new TursoSessionClient({url:"https://pmcp.example",authToken:"test"},20,()=>{
+  opened++;
+  return {inTransaction:false,async sequence(){throw new Error("private acquisition error");},async execute(){throw new Error("unexpected");},async close(){await blocked;}};
+ });
+ const database=new TursoKnowledgeDatabase(client);
+ try{
+  await assert.rejects(database.transaction(async()=>true),/unavailable/);
+  await assert.rejects(database.transaction(async()=>true),/unavailable/);
+  assert.equal(opened,1);
+ }finally{release();}
+});
