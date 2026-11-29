@@ -7,7 +7,7 @@ export class MetadataLabels {
     rule:["schema","severity","condition","already held"],
     dependencies:[]
   } as const;
-  static forKind(kind:keyof typeof MetadataLabels.#allowed):readonly string[]{
+  static forKind(kind:"collection"|"section"|"context"|"rule"|"dependencies"):readonly string[]{
     return MetadataLabels.#allowed[kind];
   }
   static known(label:string):boolean{
