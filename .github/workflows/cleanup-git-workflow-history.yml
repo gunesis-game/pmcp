@@ -5,8 +5,6 @@ on:
     workflows: ['PMCP CI', 'PMCP dependency update']
     types: [completed]
   workflow_dispatch:
-  schedule:
-    - cron: '35 2 * * *'
 permissions:
   actions: write
 jobs:
