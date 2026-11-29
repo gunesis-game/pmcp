@@ -45,8 +45,12 @@ CASES = {
         (False, {"scope": ["Authentication"]}),
         (False, {"where_used": "authentication"}),
         (False, {"where_used": "authentication#context/oauth2@r2\n"}),
-        (False, {"cursor": "opaque", "query": "changed"}),
-        (False, {"cursor": "opaque", "limit": 2}),
+        # Shape validation accepts redundant cursor fields; the server compares them
+        # with the original effective search (see behavioral fixtures).
+        (True, {"cursor": "opaque", "query": "oauth"}),
+        (True, {"cursor": "opaque", "limit": 2}),
+        (False, {"cursor": "opaque", "limit": 51}),
+        (False, {"cursor": "opaque", "kinds": ["invalid"]}),
         (False, {"query": "x", "unexpected": True}),
     ],
     "get-knowledge": [
