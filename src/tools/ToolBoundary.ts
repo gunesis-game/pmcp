@@ -13,13 +13,13 @@ type Handler = (args: unknown, signal: AbortSignal) => HandlerResult | Promise<H
 export class ToolBoundary {
   static readonly #catalog = new ToolCatalog();
   static readonly #validator = new RequestValidator(ToolBoundary.#catalog);
-  readonly #feedback = new RequestFeedback();
+  static readonly #feedback = new RequestFeedback();
   readonly #handlers: ReadonlyMap<string, Handler>;
 
   readonly #quota;
   readonly #deadline: ExecutionDeadline;
   readonly #telemetry?: SecurityLog;
-  readonly #rateFeedback = new RateLimitFeedback();
+
 
   constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string; scopes: readonly string[] }, telemetry?: SecurityLog, deadline = new ExecutionDeadline()) {
     if (!quota?.limiter || !quota.principal || !Array.isArray(quota.scopes)) throw new Error("Authenticated operation quota is required.");
@@ -55,11 +55,11 @@ export class ToolBoundary {
         const decision = await this.#quota.limiter.operation(this.#quota.principal, name);
         if (!decision.allowed) {
           this.#telemetry?.record("operation_limited", name);
-          return { content: [{ type: "text", text: this.#rateFeedback.markdown(decision.retryAfterSeconds) }], isError: true };
+          return this.#error(RateLimitFeedback.markdown(decision.retryAfterSeconds));
         }
       } catch {
         this.#telemetry?.record("protection_unavailable", name);
-        return { content: [{ type: "text", text: "# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n" }], isError: true };
+        return this.#error("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n");
       }
     }
     signal.throwIfAborted();
@@ -68,21 +68,25 @@ export class ToolBoundary {
       const required = name.startsWith("write_") ? "pmcp:write" : "pmcp:read";
       if (!this.#quota.scopes.includes(required)) {
         this.#telemetry?.record("permission_denied", name);
-        return { content: [{ type: "text", text: "# Error: FORBIDDEN\n\nProblem: Insufficient permission for this operation.\n" }], isError: true };
+        return this.#error("# Error: FORBIDDEN\n\nProblem: Insufficient permission for this operation.\n");
       }
     }
     const result = ToolBoundary.#validator.validate(name, args);
     if (!result.valid) {
       this.#telemetry?.record("request_invalid", name);
-      return { content: [{ type: "text", text: this.#feedback.format(name, result.errors, result.unknownTool) }], isError: true };
+      return this.#error(ToolBoundary.#feedback.format(name, result.errors, result.unknownTool));
     }
     signal.throwIfAborted();
     const handler = this.#handlers.get(name);
     if (!handler) {
       this.#telemetry?.record("handler_unavailable", name);
-      return { content: [{ type: "text", text: "# Error: UNAVAILABLE\n\nProblem: This operation is not implemented.\n" }], isError: true };
+      return this.#error("# Error: UNAVAILABLE\n\nProblem: This operation is not implemented.\n");
     }
     return this.#result(await handler(args, signal));
+  }
+
+  #error(markdown:string) {
+    return this.#result({markdown,isError:true});
   }
 
   #result(response: HandlerResult) {

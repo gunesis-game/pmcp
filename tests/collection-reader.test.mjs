@@ -28,3 +28,12 @@ test("fenced literal data and read-only dependencies are not editable section he
   const source = "# Collection: a\n\n## Section: x\n\n~~~pmcp-payload\n## Section: fake\n~~~\n\n# Dependencies (read-only)\n\n## Context: b#context/c@r2\n\nText";
   assert.deepEqual(reader.read(source).items.map(item => item.kind), ["section", "dependencies", "context"]);
 });
+
+test("ordinary Markdown and enclosing fences preserve the same source",()=>{
+  // Exercise both lexical paths without depending on implementation counters.
+  const plain="\n# Collection: a\n\n## Context: c\n\nText";
+  assert.equal(reader.read(plain).source,plain);
+  const fenced="~~~~markdown\n"+plain+"\n~~~~";
+  assert.equal(reader.read(fenced).source,plain);
+  assert.throws(()=>reader.read(fenced+"\n\nOutside"),/surrounding code fence/);
+});

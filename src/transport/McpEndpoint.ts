@@ -17,7 +17,6 @@ export class McpEndpoint {
   readonly #deadline: ExecutionDeadline;
   readonly #telemetry?: SecurityLog;
   readonly #concurrency: ConcurrencyLimiter;
-  readonly #feedback = new RateLimitFeedback();
   readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
   readonly #metadata: (request: Request) => Response | undefined;
@@ -52,7 +51,7 @@ export class McpEndpoint {
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
     try{
       const decision=await this.#limiter.ingress(trustedPeer);
-      if(!decision.allowed){this.#telemetry?.record("ingress_limited");return this.#feedback.response(decision.retryAfterSeconds);}
+      if(!decision.allowed){this.#telemetry?.record("ingress_limited");return RateLimitFeedback.response(decision.retryAfterSeconds);}
     }catch{
       this.#telemetry?.record("protection_unavailable");
       return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n",{status:503,headers:{"Content-Type":"text/markdown; charset=utf-8","Cache-Control":"no-store"}});
@@ -72,7 +71,7 @@ export class McpEndpoint {
     }
     if (!release) {
       this.#telemetry?.record("concurrency_limited");
-      return this.#feedback.response(1);
+      return RateLimitFeedback.response(1);
     }
     try {
       return await work();

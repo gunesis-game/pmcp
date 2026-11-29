@@ -7,6 +7,9 @@ export class MarkdownSource {
   }
 
   unwrap(source: string): string {
+    // Only an actual leading fence can enclose the complete collection.
+    // Leave ordinary Markdown to the structural reader's single AST parse.
+    if (!/^\s*(?:`{3,}|~{3,})/.test(source)) return source;
     const tree = this.parse(source);
     const first = tree.children[0];
     if (!first || first.type !== "code") return source;
