@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {ReferenceResolver} from "../src/knowledge/ReferenceResolver.ts";
+
+const pin=(collection,name,revision,kind="context")=>({collection,kind,name,revision});
+const old=pin("auth","oauth","r1"),current=pin("auth","oauth","r2"),external=pin("other","oauth","r1");
+function fixture(){
+  const calls=[];
+  const resolver=new ReferenceResolver({
+    allowsRead:async collection=>collection!=="private",
+    lookup:async ref=>{
+      calls.push(ref);
+      const found=[old,current,external].find(p=>p.collection===ref.collection&&p.kind===ref.kind&&p.name===ref.name&&p.revision===(ref.revision??"r2"));
+      return found?{reference:found,payload:"text",contexts:[],rules:[]}:undefined;
+    }
+  });
+  return {resolver,calls};
+}
+
+test("exact public pins never fall back to current; authorization precedes lookup",async()=>{
+  const {resolver,calls}=fixture();
+  assert.deepEqual((await resolver.resolve(resolver.parse("oauth@r1","auth","context"))).reference,old);
+  assert.deepEqual((await resolver.resolve(resolver.parse("oauth","auth","context"))).reference,current);
+  assert.deepEqual((await resolver.resolve(resolver.parse("other#context/oauth@r1","auth","context"))).reference,external);
+  await assert.rejects(resolver.resolve(resolver.parse("oauth@missing","auth","context")),/unavailable/);
+  const before=calls.length;
+  await assert.rejects(resolver.resolve(resolver.parse("private#context/oauth@r1","auth","context")),/unavailable/);
+  assert.equal(calls.length,before);
+  assert.throws(()=>resolver.parse("other#context/oauth","auth","context"));
+  assert.throws(()=>resolver.parse("other#rule/oauth@r1","auth","context"));
+});
+
+test("omission preserves pins; explicit unpinned drift conflicts; exact rebind is allowed",async()=>{
+  const {resolver}=fixture();
+  const base={collection:"auth",kind:"context",previous:[old]};
+  assert.deepEqual(await resolver.associations({...base,defaults:"oauth@r2"}),[old]);
+  await assert.rejects(resolver.associations({...base,explicit:"oauth"}),/CONFLICT.*r1.*r2/);
+  assert.deepEqual(await resolver.associations({...base,explicit:"oauth@r2"}),[current]);
+  await assert.rejects(resolver.associations({...base,explicit:"oauth@r1,auth#context/oauth@r1"}),/Duplicate/);
+  assert.deepEqual(await resolver.associations({collection:"auth",kind:"rule",explicit:"none"}),[]);
+  await assert.rejects(resolver.associations({collection:"auth",kind:"context"}),/at least one/);
+});
+
+test("submitted forward definitions win; stale unchanged copies cannot establish new historical bindings",async()=>{
+  const {resolver}=fixture();
+  const planned=pin("auth","oauth","r3");
+  const key="auth#context/oauth";
+  const base={collection:"auth",kind:"context",explicit:"oauth"};
+  assert.deepEqual(await resolver.associations({...base,previous:[old],submitted:new Map([[key,{reference:planned}]])}),[planned]);
+  const submitted=new Map([[key,{reference:old,unchangedStale:true}]]);
+  assert.deepEqual(await resolver.associations({...base,previous:[old],submitted}),[old]);
+  await assert.rejects(resolver.associations({...base,submitted}),/CONFLICT/);
+  await assert.rejects(resolver.associations({...base,previous:[current],submitted}),/CONFLICT/);
+  assert.deepEqual(await resolver.associations({...base,explicit:"oauth@r1",submitted}),[old]);
+});

@@ -132,3 +132,7 @@ One write targets one named collection, with explicit operation. When markdown i
 Lexical read/write round trips are tested; the unchanged persisted read-to-write no-op remains the first semantic acceptance test. Fixture scenarios are in tests/fixtures/contract-cases.md. No implementation tests have been executed.
 
 Remaining contract work: schema-specific projections (if needed), revision retention, authorization and additional server-wide limits. Response grammar is in public-responses.md. No additional public operations are introduced.
+
+### Initial reference resolution implementation
+
+ReferenceResolver resolves public identity and exact pins through an authorized snapshot lookup. It denies external unpinned references, checks read permission before lookup, rejects missing exact revisions without fallback, preserves omitted associations, detects explicit unpinned drift, normalizes qualified self-pins for duplicate detection and supports planned forward references and stale unchanged binding restrictions. The trusted mutation planner must classify unchanged definitions, allocate planned revisions, authorize publication, validate all transitive dependencies and recheck the snapshot before committing. The resolver alone is not a complete write planner or permission implementation. Its initial association cap is 128 entries per list; transaction-wide lookup budgets, actual SQL queries and durable integration remain pending.
