@@ -69,3 +69,7 @@ PmcpProcess runs the verified startup path, installs SIGINT and SIGTERM handlers
 
 ### Native Turso session integration
 The selected engine is Turso Database, not legacy libSQL. TursoSessionClient uses the pinned official serverless SDK Session API with one session per transaction and a default 5000 ms SDK query timeout. It requires verified query_only for reads, explicitly begins transactions, checks SDK transaction state before and after statements and refuses lost transactions. Foreign-key verification remains in TursoKnowledgeDatabase. Fake-session tests do not establish live engine support. SDK close requests are not covered by the documented query timeout; cleanup can still stall and must settle before admission is released. Production executable and actual Free-tier account verification remain pending.
+
+
+### Production entry point
+Run node pmcp.ts using the pinned native Node release. The entry point validates deployment configuration and an explicit nonzero loopback port, requires PMCP_FREE_TIER_VERIFIED=true as operator attestation of actual account-wide Free-tier capacity and billing controls, constructs the native Turso client, and delegates verified startup and signal handling to PmcpProcess. It emits a fixed sanitized failure message and nonzero exit status on startup/shutdown errors. The attestation is not provider enforcement or a quota measurement; actual verification is still required before deployment. No local database fallback or automatic schema migration. Session cleanup remains potentially unbounded in the pinned SDK.

@@ -16,7 +16,7 @@ export class DeploymentConfig {
     }
     const databaseUrl=required("TURSO_DATABASE_URL");
     const url=new URL(databaseUrl);
-    if(!["libsql:","https:"].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error("Remote Turso database URL required.");
+    if(!["libsql:","turso:","https:"].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error("Remote Turso database URL required.");
     const origins=env.PMCP_ALLOWED_ORIGINS===undefined||env.PMCP_ALLOWED_ORIGINS===""?[]:env.PMCP_ALLOWED_ORIGINS.split(",");
     if(origins.length>32)throw new Error("Too many allowed origins.");
     return {resource,issuer,jwksUri,origins,
