@@ -1,0 +1,16 @@
+{
+  "name": "@pmcp/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "mdast-util-from-markdown": "2.1.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
