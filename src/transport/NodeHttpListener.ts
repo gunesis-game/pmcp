@@ -1,3 +1,4 @@
+import { BoundedResponse } from "../security/BoundedResponse.ts";
 import { createServer } from "node:http";
 import type { Server, IncomingMessage, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
@@ -103,20 +104,9 @@ export class NodeHttpListener {
       const request=new Request(target,{method:req.method,headers,signal:abort.signal,...(size?{body:Buffer.concat(chunks,size)}:{})});
       const response=await this.#app.fetch(request,peer);
       // MCP is finite-response only in the current implementation.
-      const reader=response.body?.getReader();
-      const output:Uint8Array[]=[];
-      let length=0;
-      if(reader){
-        try{
-          while(true){
-            const {done,value}=await reader.read();
-            if(done)break;
-            length+=value.byteLength;
-            if(length>1048576){this.#reject(res,503);return;}
-            output.push(value);
-          }
-        }finally{await reader.cancel();reader.releaseLock();}
-      }
+      const output=response.body?await BoundedResponse.bytes(response.body,1048576):Buffer.alloc(0);
+      if(!output){this.#reject(res,503);return;}
+      const length=output.length;
       if(res.destroyed)return;
       res.statusCode=response.status;
       for(const [name,value] of response.headers){
@@ -124,7 +114,7 @@ export class NodeHttpListener {
       }
       res.setHeader("Cache-Control","no-store");
       res.setHeader("Content-Length",length);
-      res.end(Buffer.concat(output,length));
+      res.end(output);
     }catch{if(!res.destroyed&&!res.headersSent)this.#reject(res,503);else res.destroy();}
     finally{clearTimeout(timeout);req.off("aborted",cancel);res.off("close",cancel);}
   }

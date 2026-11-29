@@ -1,3 +1,4 @@
+import { BoundedResponse } from "../security/BoundedResponse.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import { Server, createMcpHandler, hostHeaderValidationResponse, originValidationResponse } from "@modelcontextprotocol/server";
 import type { McpHandlerRequestOptions, McpRequestContext } from "@modelcontextprotocol/server";
@@ -186,21 +187,8 @@ export class McpEndpoint {
       headers.set("Cache-Control", "no-store");
       // The SDK's 2025 fallback returns SSE before the tool finishes, even
       // with responseMode=json. Drain finite responses before releasing slots.
-      const reader=response.body?.getReader();
-      const chunks:Uint8Array[]=[];
-      let size=0;
-      if(reader){
-        try{
-          while(true){
-            const {done,value}=await reader.read();
-            if(done)break;
-            size+=value.byteLength;
-            if(size>1048576){this.#telemetry?.record("response_limited");return new Response("# Error: UNAVAILABLE\n\nProblem: Response exceeds transport budget. Check current knowledge before retrying a write.\n",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/markdown; charset=utf-8"}});}
-            chunks.push(value);
-          }
-        }finally{await reader.cancel();reader.releaseLock();}
-      }
-      const body=reader?Buffer.concat(chunks,size):null;
+      const body=response.body?await BoundedResponse.bytes(response.body,1048576):null;
+      if(body===undefined){this.#telemetry?.record("response_limited");return new Response("# Error: UNAVAILABLE\n\nProblem: Response exceeds transport budget. Check current knowledge before retrying a write.\n",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/markdown; charset=utf-8"}});}
       return new Response(body, { status: response.status, headers });
     } finally {
       // Client disconnect can close the stream before a handler settles.
