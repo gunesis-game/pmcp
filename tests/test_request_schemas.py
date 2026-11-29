@@ -70,6 +70,12 @@ CASES = {
         (False, {"references": ["authentication"], "known": ["authentication"]}),
         (False, {"references": ["authentication"], "known": []}),
         (False, {"references": ["authentication"], "max_bytes": 0}),
+        (False, {"references": ["authentication"], "max_bytes": 1}),
+        (False, {"references": ["authentication"], "max_bytes": 1023}),
+        (True, {"references": ["authentication"], "max_bytes": 1024}),
+        (True, {"references": ["authentication"], "max_bytes": 16384}),
+        (True, {"references": ["authentication"], "max_bytes": 65536}),
+        (False, {"references": ["authentication"], "max_bytes": 65537}),
         (False, {"references": ["authentication"], "max_bytes": True}),
         (False, {"references": ["authentication"], "overview": "true"}),
         (False, {"references": ["authentication"], "if_revision": {"authentication": "r8"}}),
@@ -97,7 +103,14 @@ CASES = {
         (False, {"collection": "Authentication@r8", "operation": "update", "remove": REMOVE}),
         (False, {"operation": "update", "markdown": MD, "guide_version": "1"}),
         (False, {"operation": "update", "collection": "authentication", "remove": REMOVE}),
-        (False, {"operation": "update", "collection": "authentication@r8", "markdown": MD}),
+        # Matching the collection parameter to the Markdown heading is a server check.
+        (True, {"operation": "update", "collection": "authentication", "markdown": MD}),
+        (True, {"operation": "update", "collection": "authentication@r8",
+                "markdown": "# Collection: authentication@r8\n"}),
+        (True, {"operation": "create", "collection": "authentication", "markdown": MD}),
+        (True, {"operation": "replace", "collection": "authentication@r8",
+                "markdown": "# Collection: authentication@r8\n"}),
+        (False, {"operation": "create", "collection": "authentication@r8", "markdown": MD}),
         (False, {"operation": "update", "collection": "authentication@r8",
                  "remove": ["authentication#context/oauth2@r2"]}),
     ],
@@ -130,6 +143,13 @@ class RequestSchemas(unittest.TestCase):
                     self.assertTrue(prop["description"], key)
                 for forbidden in ("anyOf", "allOf", "oneOf", "if", "then", "not", "pattern"):
                     self.assertNotIn(f'"{forbidden}"', json.dumps(schema))
+
+    def test_guides_fit_budget(self):
+        for name in ("search-guide", "write-guide"):
+            with self.subTest(guide=name):
+                body = (ROOT / "guides" / f"{name}.md").read_bytes()
+                self.assertLessEqual(len(body), 4096)
+                self.assertIn(b" v1.0", body.splitlines()[0])
 
     def test_default_rule(self):
         schema = json.loads((ROOT / "schemas/default-rule-v1.schema.json").read_text())
