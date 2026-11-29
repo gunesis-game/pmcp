@@ -52,3 +52,20 @@ test("historical collection retrieval and bounded complete responses",async()=>{
   await assert.rejects(read.read(identity,{references:["auth#section/login"],overview:true}),/INVALID_REQUEST/);
  }finally{db.close();}
 });
+
+test("exact known section possession covers its verified dependency pins in a mixed read",async()=>{
+ const {db,write,read,created,context}=await fixture();
+ try{
+  const section=created.changed.find(p=>p.kind==="section");
+  const rule=created.changed.find(p=>p.kind==="rule");
+  await write.write(identity,{operation:"update",markdown:"# Collection: auth\n\n## Section: signup\nContexts: external#context/shared@"+context.revision+"\nRules: pkce@"+rule.revision+"\n\nSignup.\n"});
+  const result=await read.read(identity,{references:["auth#section/login","auth#section/signup"],known:["auth#section/login@"+section.revision]});
+  assert.match(result,/# Unchanged/);
+  assert.match(result,/Signup\./);
+  assert.doesNotMatch(result,/Background\.|Use PKCE\./);
+  assert.equal(result.match(/Already held: true/g).length,2);
+  const unknown=await read.read(identity,{references:["auth#section/signup"],known:["auth#section/login@missing"]});
+  assert.match(unknown,/Background\./);
+  assert.match(unknown,/Use PKCE\./);
+ }finally{db.close();}
+});

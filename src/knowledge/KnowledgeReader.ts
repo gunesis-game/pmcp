@@ -157,6 +157,25 @@ export class KnowledgeReader {
       if(!selection.kind)group.all=true;
       for(const root of roots)group.roots.set(format(root),root);
     }
+    // Expand explicit possession declarations through exact, verified dependency
+    // graphs already resolved for this request. Never resolve unrelated known
+    // declarations or infer possession from a name or a newer revision.
+    const held=new Set(known);
+    const markHeld=(pin:Pin)=>{
+      const id=format(pin);
+      const value=resolved.get(id);
+      if(!value)return;
+      held.add(id);
+      for(const child of [...value.contexts,...value.rules]){
+        if(!held.has(format(child)))markHeld(child);
+      }
+    };
+    for(const value of resolved.values())if(known.has(format(value.reference)))markHeld(value.reference);
+    for(const s of snapshots.values()){
+      if(known.has(s.name+"@"+s.revision)){
+        for(const root of [...s.sections,...s.contexts,...s.rules])markHeld(root);
+      }
+    }
     for(const group of groups.values()){
       const s=group.snapshot;
       const items=new Map<string,ResolvedItem>();
@@ -166,7 +185,7 @@ export class KnowledgeReader {
         for(const child of [...value.contexts,...value.rules])await visit(child);
       };
       for(const root of group.roots.values())await visit(root);
-      blocks.push(this.renderSelection(s,[...group.roots.values()],items,group.all,known).trimEnd());
+      blocks.push(this.renderSelection(s,[...group.roots.values()],items,group.all,held).trimEnd());
     }
     return finish();
   }
