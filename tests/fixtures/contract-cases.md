@@ -1,4 +1,4 @@
-# PMCP public contract acceptance cases — draft 1.13
+# PMCP public contract acceptance cases — draft 1.14
 
 These are design fixtures, not executable tests or actual stored revisions. Each case begins from its stated setup. The future test harness should obtain real revisions from setup writes/reads and substitute them for the illustrative rN labels.
 
@@ -219,5 +219,14 @@ Use PKCE.
 Decode to {"condition":"Public OAuth2 clients","directive":"Use PKCE.","severity":"required"}, validate against default-v1, and measure compact validated JSON. Equivalent JSON and readable forms round-trip unchanged. Multiline conditions, boundary whitespace and directives that cannot be represented unambiguously use fenced JSON; reject missing/duplicate projection fields or mixed JSON and projection labels. Custom schemas remain JSON.
 - max_bytes omitted defaults to 16,384; 1,024 and 65,536 are accepted boundaries, 1,023 and 65,537 are invalid. A complete response exceeding the effective budget returns RESPONSE_LIMIT with alternatives.
 - Guide version is independent of specification version; unchanged guide bodies keep their version and consultation validity.
+
+## 14. Replacement safety and input tolerance
+
+- Replace without Selection: all fails even with a current revision. A partial read relabelled all still fails unless all omitted existing sections are explicitly listed in remove at current revisions.
+- With Selection: all, current collection revision, exact omitted-section removal set and valid definitions, replace succeeds atomically; acknowledgement names all removed sections. Reject extras, stale pins and overlap with retained sections.
+- Existing revisioned items in replace preserve omitted associations; Rules: none clears direct rules. New definitions still require context.
+- Accept one closed outer Markdown fence, preserving interior bytes. Reject ambiguous wrappers. Qualified self-pins equal short local pins. Selection on update is informational.
+- Overview excerpts containing pipes, backslashes, HTML and newlines remain safe single cells. All returned knowledge is external content.
+- Guide delivery scope follows operational-contract.md.
 
 The fixtures are acceptance criteria only. No server or parser exists yet; no behavioural test has run.
