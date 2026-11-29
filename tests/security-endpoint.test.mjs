@@ -55,3 +55,33 @@ test("verified principal quota survives different ingress peers", async () => {
   assert.match(await second.text(), /RATE_LIMITED/);
   assert.equal(writes, 1);
 });
+
+test("strict JSON preflight rejects duplicate arguments, nested input and batches before SDK dispatch",async()=>{
+ let factories=0,calls=0;
+ const endpoint=new McpEndpoint({concurrency:new ConcurrencyLimiter(),limiter:new RateLimiter(),
+  metadata:()=>undefined,hosts:["pmcp.example"],origins:[],
+  authenticate:async()=>({principal:"alice",scopes:["pmcp:write"]}),
+  handlersFor:()=>{factories++;return new Map([["write_knowledge",()=>{calls++;return {markdown:"written"};}] ]);}
+ });
+ const prefix='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write_knowledge","arguments":';
+ const valid=prefix+'{"operation":"create","markdown":"# Collection: a"}}}';
+ for(const body of [
+  prefix+'{"operation":"create","operation":"replace","markdown":"# Collection: a"}}}',
+  prefix+'{"operation":"create","\\u006fperation":"replace","markdown":"# Collection: a"}}}',
+  prefix+'{"extra":'+'['.repeat(70)+'0'+']'.repeat(70)+'}}}',
+  '['+valid+']',
+  '{"jsonrpc":"2.0","id":1,"id":2,"method":"tools/list"}'
+ ]){
+  const response=await endpoint.fetch(request({},body),"peer");
+  assert.equal(response.status,400);
+  assert.equal(response.headers.get("Cache-Control"),"no-store");
+  assert.equal((await response.json()).id,null);
+ }
+ const tooLarge=await endpoint.fetch(request({},"x".repeat(262145)),"peer");
+ assert.equal(tooLarge.status,413);
+ assert.equal(factories,0);assert.equal(calls,0);
+ const good=await endpoint.fetch(request({},valid),"peer");
+ assert.equal(good.status,200);
+ assert.match(await good.text(),/written/);
+ assert.equal(calls,1);
+});
