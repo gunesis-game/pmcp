@@ -139,3 +139,5 @@ Tool execution uses a configurable cooperative 10-second deadline and request ca
 Custom rule schemas pass a conservative bounded admission profile before external validation. No remote/dynamic references, recursion, user regular expressions or unsupported keywords. The initial supported subset is documented in spec/security.md; full dialect support and hard CPU isolation are not claimed.
 
 Strict rule JSON decoding rejects duplicate decoded keys, lossy numeric values and invalid Unicode. Deterministic compact serialization sorts object keys and preserves array order. Native JSON.parse owns JSON syntax; the safety preflight does not replace the parser. Rule Markdown extraction remains pending.
+
+Initial item lexical decoding uses CollectionReader and CommonMark source offsets, with exact literal payload wrappers, metadata checks and strict default/inline rule decoding. Pinned schema validation, association resolution, full serializer, operation-specific checks and end-to-end writes remain pending.
