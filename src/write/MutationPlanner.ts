@@ -2,7 +2,7 @@ import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import { randomUUID } from "node:crypto";
 import { ItemReader } from "../markdown/ItemReader.ts";
 import { ReferenceResolver } from "../knowledge/ReferenceResolver.ts";
-import type { Pin, Reference, ResolvedItem } from "../knowledge/Reference.ts";
+import { ReferenceFormat, type Pin, type Reference, type ResolvedItem } from "../knowledge/Reference.ts";
 import type { CollectionSnapshot, MutationPlan, DefinitionFork } from "./MutationPlan.ts";
 import { RuleValidator } from "../schema/RuleValidator.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
@@ -67,7 +67,7 @@ export class MutationPlanner {
         return this.#source.lookup(ref);
       }
     });
-    const format=(ref:Reference)=>resolver.format(ref);
+    const format=ReferenceFormat.format;
     const key=(ref:Reference)=>format({...ref,revision:undefined});
     const existing=new Map((current?[...current.sections,...current.contexts,...current.rules]:[]).map(pin=>[key(pin),pin]));
     const submitted=new Map<string,{reference:Pin;unchangedStale?:boolean}>();
@@ -243,8 +243,8 @@ export class MutationPlanner {
     if(new TextEncoder().encode(payload).length>(item.kind==="context"?4096:2048))throw new KnowledgeFailure("RESOURCE_LIMIT","Payload limit exceeded.");
     const result={reference,payload,contexts,rules,...(schemaJson!==undefined?{schemaJson}:{})};
     if(m["already held"] && base && (payload!==base.payload||schemaJson!==base.schemaJson||
-      contexts.map(p=>resolver.format(p)).join(",")!==base.contexts.map(p=>resolver.format(p)).join(",")||
-      rules.map(p=>resolver.format(p)).join(",")!==base.rules.map(p=>resolver.format(p)).join(",")))throw new KnowledgeFailure("VALIDATION_FAILED","Already held cannot change a definition.");
+      contexts.map(p=>ReferenceFormat.format(p)).join(",")!==base.contexts.map(p=>ReferenceFormat.format(p)).join(",")||
+      rules.map(p=>ReferenceFormat.format(p)).join(",")!==base.rules.map(p=>ReferenceFormat.format(p)).join(",")))throw new KnowledgeFailure("VALIDATION_FAILED","Already held cannot change a definition.");
     return result;
   }
 }

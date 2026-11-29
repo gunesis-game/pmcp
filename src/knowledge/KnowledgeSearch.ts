@@ -3,8 +3,7 @@ import type { CollectionSnapshot } from "../write/MutationPlan.ts";
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { SearchCursor } from "./SearchCursor.ts";
 import type { SearchFilters, SearchPosition } from "./SearchCursor.ts";
-import type { Pin, Reference, ResolvedItem } from "./Reference.ts";
-import { ReferenceResolver } from "./ReferenceResolver.ts";
+import { ReferenceFormat, type Pin, type Reference, type ResolvedItem } from "./Reference.ts";
 
 type Candidate=SearchPosition & {revision:string;payload:string};
 type Source={
@@ -31,13 +30,12 @@ export class KnowledgeSearch {
     if(filters.query!==undefined&&filters.where_used!==undefined)throw new KnowledgeFailure("INVALID_REQUEST","Use query or where_used.");
     const target=filters.where_used?usagePattern.exec(filters.where_used):null;
     if(filters.where_used&&!target)throw new KnowledgeFailure("INVALID_REQUEST","Invalid usage reference.");
-    const resolver=new ReferenceResolver({lookup:r=>this.#source.lookup(r)});
     const cache=new Map<string,ResolvedItem>();
     const snapshots=new Map<string,CollectionSnapshot|undefined>();
     const renderer=new KnowledgeReader({snapshot:async()=>undefined,lookup:r=>this.#source.lookup(r)});
     let lookups=0;
     const closure=async(pin:Pin,visited:Map<string,ResolvedItem>):Promise<boolean>=>{
-      const key=resolver.format(pin);
+      const key=ReferenceFormat.format(pin);
       if(visited.has(key))return true;
       if(visited.size>=256)throw new KnowledgeFailure("RESOURCE_LIMIT","Search dependency limit exceeded.");
       signal?.throwIfAborted();
@@ -45,7 +43,7 @@ export class KnowledgeSearch {
       if(!item){
         if(++lookups>512)throw new KnowledgeFailure("RESOURCE_LIMIT","Search lookup limit exceeded.");
         item=await this.#source.lookup(pin);
-        if(!item||resolver.format(item.reference)!==key)return false;
+        if(!item||ReferenceFormat.format(item.reference)!==key)return false;
         cache.set(key,item);
       }
       visited.set(key,item);
@@ -78,12 +76,12 @@ export class KnowledgeSearch {
               // Optional sizing must not exhaust the shared lookup budget.
               let complete=roots.length<=32&&lookups<=384;
               const boundedVisit=async(pin:Pin):Promise<boolean>=>{
-                const id=resolver.format(pin);
+                const id=ReferenceFormat.format(pin);
                 if(visited.has(id))return true;
                 if(visited.size>=64||lookups>=384)return false;
                 signal?.throwIfAborted();
                 let item=cache.get(id);
-                if(!item){lookups++;item=await this.#source.lookup(pin);if(!item||resolver.format(item.reference)!==id)return false;cache.set(id,item);}
+                if(!item){lookups++;item=await this.#source.lookup(pin);if(!item||ReferenceFormat.format(item.reference)!==id)return false;cache.set(id,item);}
                 if(pin.kind==="section"&&!item.contexts.length)return false;
                 visited.set(id,item);
                 for(const child of [...item.contexts,...item.rules])if(!await boundedVisit(child))return false;
@@ -92,7 +90,7 @@ export class KnowledgeSearch {
               if(complete)for(const root of roots)if(!await boundedVisit(root)){complete=false;break;}
               if(complete){
                 size=new TextEncoder().encode(renderer.renderSelection(snapshot,roots,visited,true)).length;
-                const payload=snapshot.sections.map(pin=>visited.get(resolver.format(pin))?.payload).find(value=>value?.trim());
+                const payload=snapshot.sections.map(pin=>visited.get(ReferenceFormat.format(pin))?.payload).find(value=>value?.trim());
                 if(payload)description=[...payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join("").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
               }
             }
@@ -117,22 +115,22 @@ export class KnowledgeSearch {
       const pin={collection:candidate.collection,kind:candidate.kind as Pin["kind"],name:candidate.name,revision:candidate.revision};
       const visited=new Map<string,ResolvedItem>();
       if(!await closure(pin,visited))continue;
-      const item=visited.get(resolver.format(pin))!;
+      const item=visited.get(ReferenceFormat.format(pin))!;
       if(target){
         const match=matches;
         if(![...visited.values()].some(v=>v!==item&&match(v.reference)))continue;
-        const exact=resolver.format(pin);
+        const exact=ReferenceFormat.format(pin);
         // A complete authorized direct association list, with inherited uses
         // clearly distinguished. No snippet claims independent write permission.
         const direct=[...item.contexts,...item.rules].some(match);
         const lines=["## Used by: "+exact];
         if(direct&&pin.kind!=="rule"){
           lines.push("","```markdown","# Collection: "+pin.collection,"","## "+(pin.kind==="section"?"Section":"Context")+": "+pin.name+"@"+pin.revision);
-          if(pin.kind==="section")lines.push("Contexts: "+item.contexts.map(p=>resolver.format(p)).join(", "));
-          lines.push("Rules: "+(item.rules.map(p=>resolver.format(p)).join(", ")||"none"),"Keep text: true","```");
+          if(pin.kind==="section")lines.push("Contexts: "+item.contexts.map(p=>ReferenceFormat.format(p)).join(", "));
+          lines.push("Rules: "+(item.rules.map(p=>ReferenceFormat.format(p)).join(", ")||"none"),"Keep text: true","```");
         }
-        const inherited=item.contexts.filter(context=>visited.get(resolver.format(context))?.rules.some(match));
-        if(inherited.length)lines.push("","Inherited use through context: "+inherited.map(p=>resolver.format(p)).join(", ")+". Inspect the direct context rule association before editing.");
+        const inherited=item.contexts.filter(context=>visited.get(ReferenceFormat.format(context))?.rules.some(match));
+        if(inherited.length)lines.push("","Inherited use through context: "+inherited.map(p=>ReferenceFormat.format(p)).join(", ")+". Inspect the direct context rule association before editing.");
         else if(!direct)lines.push("","Inspect the exact referenced knowledge before editing.");
         blocks.push(lines.join("\n"));
       }else{

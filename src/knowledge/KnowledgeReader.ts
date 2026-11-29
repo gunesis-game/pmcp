@@ -46,7 +46,7 @@ export class KnowledgeReader {
         return this.#source.lookup(ref);
       }
     });
-    const format=(ref:Reference)=>resolver.format(ref);
+    const format=ReferenceFormat.format;
     const snapshot=async(collection:string,revision?:string)=>{
       signal?.throwIfAborted();
       const key=collection+"@"+(revision??"");
