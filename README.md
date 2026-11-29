@@ -87,6 +87,8 @@ The native v1.14 request/rule suite passed 82 request cases and six default-rule
 
 The following engineering rules are mandatory, not optional preferences:
 
+- Always use GitHub MCP first for repository inspection, changes, commits and CI verification. Work exclusively on the `main` branch and commit directly to `main`. Do not create or use feature, preparation or temporary branches, and do not use pull requests as the implementation workflow. Commit related changes atomically, including the pnpm-generated lockfile when dependencies change; never bypass security checks.
+
 - One modular application named `pmcp`, one root `package.json`, one `pnpm-workspace.yaml`, one committed `pnpm-lock.yaml`. Modules are source directories, never separate packages.
 - Use the latest stable Node.js 26+ and pnpm 12+ with exact reproducible toolchain pins. Use pnpm exclusively for dependency management and project commands; never invoke npm, npx, yarn, or alternative package managers, even to bootstrap pnpm or indirectly through setup actions. Bootstrap the official native pnpm release with a verified checksum.
 - Execute TypeScript directly using Node.js native type stripping. Do not install TypeScript, tsc, ts-node, tsx, transpilers or a separate compiler toolchain. Use erasable TypeScript syntax, explicit `.ts` imports and `import type` where needed. Native execution does not perform static type checking; do not claim otherwise. Use native Node tests through pnpm.
