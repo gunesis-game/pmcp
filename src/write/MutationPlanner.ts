@@ -27,18 +27,18 @@ export class MutationPlanner {
     try{document=request.markdown===undefined?undefined:this.#reader.read(request.markdown);}
     catch{throw new KnowledgeFailure("VALIDATION_FAILED","Invalid knowledge Markdown. Review the writing guide and correct the definition.");}
     const target=document?.collection??request.collection;
-    if(!target || !/^[a-z0-9]+(?:-[a-z0-9]+)*(?:@[A-Za-z0-9_-]+)?$/.test(target)) throw new Error("Invalid collection.");
+    if(!target || !/^[a-z0-9]+(?:-[a-z0-9]+)*(?:@[A-Za-z0-9_-]+)?$/.test(target)) throw new KnowledgeFailure("INVALID_REQUEST","Invalid collection.");
     const [name,revision]=target.split("@");
-    if(request.collection!==undefined && request.collection!==name && request.collection!==target) throw new Error("Collection mismatch.");
-    if(!["create","update","replace"].includes(request.operation)) throw new Error("Invalid operation.");
+    if(request.collection!==undefined && request.collection!==name && request.collection!==target) throw new KnowledgeFailure("INVALID_REQUEST","Collection mismatch.");
+    if(!["create","update","replace"].includes(request.operation)) throw new KnowledgeFailure("INVALID_REQUEST","Invalid operation.");
     const current=await this.#source.snapshot(name!);
     const create=request.operation==="create",replace=request.operation==="replace";
     if(create ? Boolean(current)||Boolean(revision)||!document : !current) throw new KnowledgeFailure("CONFLICT","Collection state changed.");
     const remove=request.remove??[];
-    if(!document && (request.operation!=="update" || !remove.length)) throw new Error("Markdown required.");
-    if(create && remove.length) throw new Error("Create cannot remove sections.");
+    if(!document && (request.operation!=="update" || !remove.length)) throw new KnowledgeFailure("INVALID_REQUEST","Markdown required.");
+    if(create && remove.length) throw new KnowledgeFailure("INVALID_REQUEST","Create cannot remove sections.");
     if((replace||remove.length) && revision!==current?.revision) throw new KnowledgeFailure("CONFLICT","Current collection revision required.");
-    if(replace && document?.metadata.selection!=="all") throw new Error("Replacement requires Selection: all.");
+    if(replace && document?.metadata.selection!=="all") throw new KnowledgeFailure("VALIDATION_FAILED","Replacement requires Selection: all.");
     const items=document?.items??[];
     if(items.length>256 || remove.length>256) throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation item limit exceeded.");
     // Shared knowledge; write scope is checked by the store.
@@ -63,7 +63,7 @@ export class MutationPlanner {
       for(const item of items.filter(i=>i.kind===kind&&!i.dependency)) {
         const ref=resolver.parse(item.reference,name!,kind);
         const head=existing.get(key(ref));
-        if(create && ref.revision) throw new Error("Create cannot supply base revisions.");
+        if(create && ref.revision) throw new KnowledgeFailure("VALIDATION_FAILED","Create cannot supply base revisions.");
         if(!ref.revision && head) throw new KnowledgeFailure("CONFLICT","Existing item requires base revision.");
         const base=ref.revision?await resolver.resolve(ref):undefined;
         if(ref.revision && !head) throw new KnowledgeFailure("CONFLICT","Item is not current.");
@@ -87,7 +87,7 @@ export class MutationPlanner {
       const ref=resolver.parse(item.reference,name!,item.kind);
       const base=await resolver.resolve(ref);
       const candidate=await this.#definition(item,ref,base,resolver,new Map(),undefined,"update");
-      if(!same(base,candidate)) throw new Error("Read-only dependency cannot be modified.");
+      if(!same(base,candidate)) throw new KnowledgeFailure("VALIDATION_FAILED","Read-only dependency cannot be modified.");
     }
     const removed:Pin[]=[];
     const removedKeys=new Set<string>();
@@ -95,11 +95,11 @@ export class MutationPlanner {
       const ref=resolver.parse(value,name!,"section");
       const head=existing.get(key(ref));
       if(!value.includes("#section/") || !ref.revision || ref.collection!==name || !head ||
-          head.revision!==ref.revision || removedKeys.has(key(ref)) || submitted.has(key(ref))) throw new Error("Invalid explicit removal.");
+          head.revision!==ref.revision || removedKeys.has(key(ref)) || submitted.has(key(ref))) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid explicit removal.");
       removedKeys.add(key(ref));removed.push(head);
     }
     const declaredSections=items.filter(i=>i.kind==="section"&&!i.dependency).map(i=>key(resolver.parse(i.reference,name!,"section")));
-    if(replace && current!.sections.some(p=>!declaredSections.includes(key(p))&&!removedKeys.has(key(p)))) throw new Error("Replacement requires explicit removal of omitted sections.");
+    if(replace && current!.sections.some(p=>!declaredSections.includes(key(p))&&!removedKeys.has(key(p)))) throw new KnowledgeFailure("VALIDATION_FAILED","Replacement requires explicit removal of omitted sections.");
     const choose=(pin:Pin)=>submitted.get(key(pin))?.unchangedStale?pin:submitted.get(key(pin))?.reference??pin;
     const sections=replace?declaredSections.map(k=>submitted.get(k)!.reference):[
       ...(current?.sections??[]).filter(p=>!removedKeys.has(key(p))).map(choose),
@@ -120,7 +120,7 @@ export class MutationPlanner {
       if(visited.size>=4096)throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation dependency limit exceeded.");
       visited.add(id);
       const value=planned.get(id)??await resolver.resolve(pin);
-      if(value.reference.kind==="section" && !value.contexts.length)throw new Error("Section requires at least one context.");
+      if(value.reference.kind==="section" && !value.contexts.length)throw new KnowledgeFailure("VALIDATION_FAILED","Section requires at least one context.");
       for(const child of [...value.contexts,...value.rules])await verify(child);
     };
     for(const pin of [...sections,...contexts,...rules])await verify(pin);
@@ -134,9 +134,9 @@ export class MutationPlanner {
     const reference={...ref,revision:ref.revision??"planned"};
     let payload=item.payload, schemaJson=item.schemaJson;
     let contexts:readonly Pin[]=[],rules:readonly Pin[]=[];
-    if(m["keep text"] && operation!=="update")throw new Error("Keep text is update-only.");
+    if(m["keep text"] && operation!=="update")throw new KnowledgeFailure("VALIDATION_FAILED","Keep text is update-only.");
     if(m["keep text"] || m["already held"]) {
-      if(!base)throw new Error("Exact base required.");
+      if(!base)throw new KnowledgeFailure("VALIDATION_FAILED","Exact base required.");
       payload=base.payload;schemaJson=base.schemaJson;
     }
     if(m.reuse || m["same text as"]) {
@@ -146,12 +146,12 @@ export class MutationPlanner {
       payload=source.payload;
       if(m.reuse) { contexts=source.contexts;rules=source.rules; }
     }
-    if(payload===undefined)throw new Error("Payload required.");
+    if(payload===undefined)throw new KnowledgeFailure("VALIDATION_FAILED","Payload required.");
     if(item.kind==="rule") {
       if(m.schema==="default-v1") schemaJson=this.#defaultSchema;
-      else if(m.schema==="inline") {if(!schemaJson)throw new Error("Inline schema required.");}
+      else if(m.schema==="inline") {if(!schemaJson)throw new KnowledgeFailure("VALIDATION_FAILED","Inline schema required.");}
       else if(m.schema) schemaJson=(await resolver.resolve(resolver.parse(m.schema,ref.collection,"rule"))).schemaJson;
-      if(!schemaJson)throw new Error("Rule schema unavailable.");
+      if(!schemaJson)throw new KnowledgeFailure("VALIDATION_FAILED","Rule schema unavailable.");
       if(schemaJson===this.#defaultSchema) payload=this.#rules.decodeDefaultJson(payload).json;
       else payload=this.#rules.decodeCustom(schemaJson,payload).json;
     } else if(!m.reuse) {
@@ -163,7 +163,7 @@ export class MutationPlanner {
     const result={reference,payload,contexts,rules,...(schemaJson!==undefined?{schemaJson}:{})};
     if(m["already held"] && base && (payload!==base.payload||schemaJson!==base.schemaJson||
       contexts.map(p=>resolver.format(p)).join(",")!==base.contexts.map(p=>resolver.format(p)).join(",")||
-      rules.map(p=>resolver.format(p)).join(",")!==base.rules.map(p=>resolver.format(p)).join(",")))throw new Error("Already held cannot change a definition.");
+      rules.map(p=>resolver.format(p)).join(",")!==base.rules.map(p=>resolver.format(p)).join(",")))throw new KnowledgeFailure("VALIDATION_FAILED","Already held cannot change a definition.");
     return result;
   }
 }

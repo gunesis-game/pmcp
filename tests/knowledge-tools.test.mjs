@@ -65,3 +65,22 @@ test("uncertain remote publication reaches public tool feedback without leaking 
  assert.equal(retry.isError,true);
  assert.deepEqual(calls,["write","commit","rollback","close"]);
 });
+
+test("public write feedback distinguishes invalid definitions from service failures",async()=>{
+ const db=new DatabaseSync(":memory:");
+ try{
+  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
+  const writer={principal:"writer",scopes:["pmcp:write"]};
+  const boundary=new ToolBoundary(new KnowledgeTools(new SqliteKnowledgeDatabase(db)).handlersFor(writer),{...writer,limiter:new RateLimiter()});
+  const missing=await boundary.callTool("write_knowledge",{operation:"create",markdown:"# Collection: auth\n\n## Section: login\n\nOAuth login.\n"});
+  assert.equal(missing.isError,true);
+  assert.match(missing.content[0].text,/# Error: VALIDATION_FAILED/);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM collections").get().n,0);
+  const failing={async transaction(){throw new Error("private storage failure");}};
+  const unavailable=new ToolBoundary(new KnowledgeTools(failing).handlersFor(writer),{...writer,limiter:new RateLimiter()});
+  const result=await unavailable.callTool("write_knowledge",{operation:"create",markdown:"# Collection: auth\n\n## Section: login\n\nOAuth login.\n"});
+  assert.equal(result.isError,true);
+  assert.match(result.content[0].text,/# Error: UNAVAILABLE/);
+  assert.doesNotMatch(result.content[0].text,/private storage failure/);
+ }finally{db.close();}
+});

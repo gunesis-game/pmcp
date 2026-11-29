@@ -22,14 +22,14 @@ export class ReferenceResolver {
 
   parse(value:string, collection:string, kind:Kind):Reference {
     if (typeof value!=="string" || value.length>1024 || !new RegExp("^"+name+"$").test(collection) ||
-        !["section","context","rule"].includes(kind)) throw new Error("Invalid reference.");
+        !["section","context","rule"].includes(kind)) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid reference.");
     const qualified=full.exec(value);
     if (qualified) {
-      if (qualified[2]!==kind || (!qualified[4] && qualified[1]!==collection)) throw new Error("Invalid reference kind or missing external pin.");
+      if (qualified[2]!==kind || (!qualified[4] && qualified[1]!==collection)) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid reference kind or missing external pin.");
       return {collection:qualified[1]!,kind,name:qualified[3]!,...(qualified[4]?{revision:qualified[4]}:{})};
     }
     const match=local.exec(value);
-    if (!match || (kind==="rule" && match[1]==="none")) throw new Error("Invalid local reference.");
+    if (!match || (kind==="rule" && match[1]==="none")) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid local reference.");
     return {collection,kind,name:match[1]!,...(match[2]?{revision:match[2]}:{})};
   }
 
@@ -59,11 +59,11 @@ export class ReferenceResolver {
     }
     const value=config.explicit??config.defaults;
     if (value===undefined || (config.kind==="rule" && value==="none")) {
-      if(config.kind==="context") throw new Error("Section requires at least one context.");
+      if(config.kind==="context") throw new KnowledgeFailure("VALIDATION_FAILED","Section requires at least one context.");
       return [];
     }
     const values=value.split(",").map(v=>v.trim());
-    if(values.length>128) throw new Error("Association limit exceeded.");
+    if(values.length>128) throw new KnowledgeFailure("RESOURCE_LIMIT","Association limit exceeded.");
     const result:Pin[]=[];
     const seen=new Set<string>();
     for(const raw of values) {
@@ -87,7 +87,7 @@ export class ReferenceResolver {
         }
       }
       const exact=this.format(pin);
-      if(seen.has(exact)) throw new Error("Duplicate association.");
+      if(seen.has(exact)) throw new KnowledgeFailure("VALIDATION_FAILED","Duplicate association.");
       seen.add(exact);result.push({...pin});
     }
     return result;
