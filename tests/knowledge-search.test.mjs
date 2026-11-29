@@ -50,3 +50,17 @@ test("cursor expiry, caller binding and set-equivalent filters",()=>{
  now=300000;
  assert.throws(()=>cursors.resume("a",token,{}),/INVALID_REQUEST/);
 });
+
+test("usage includes affected collections and distinguishes simultaneous direct and inherited rules",async()=>{
+ const {db,search}=await fixture();
+ try{
+  await search.write(identity,{operation:"create",markdown:"# Collection: mixed\n\n## Section: login\nContexts: framing\nRules: policy\n\nLogin.\n\n## Context: framing\nRules: policy\n\nFraming.\n\n## Rule: policy\nSchema: default-v1\nSeverity: required\nCondition: Login\n\nReview.\n"});
+  const result=await search.search(identity,{where_used:"mixed#rule/policy",scope:["mixed"]});
+  assert.match(result,/## Used by: mixed@/);
+  assert.match(result,/## Used by: mixed#section\/login@/);
+  assert.match(result,/Inherited use through context: mixed#context\/framing@/);
+  assert.match(result,/Rules: mixed#rule\/policy@/);
+  const unrelated=await search.search(identity,{where_used:"private#context/secret",kinds:["collection"]});
+  assert.match(unrelated,/No results/);
+ }finally{db.close();}
+});

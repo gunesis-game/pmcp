@@ -52,6 +52,7 @@ export class KnowledgeSearch {
       for(const child of [...item.contexts,...item.rules])if(!await closure(child,visited))return false;
       return true;
     };
+    const matches=(p:Pin)=>Boolean(target&&p.collection===target[1]&&p.kind===target[2]&&p.name===target[3]&&(!target[4]||p.revision===target[4]));
     const heading=target?"# Usage: "+filters.where_used:"# Search results";
     const blocks:string[]=[];
     const query=filters.query?.toLowerCase()??"";
@@ -95,6 +96,19 @@ export class KnowledgeSearch {
             }
           }
           blocks.push("## Result: "+reference+"\nRevision: "+candidate.revision+"\nBytes: "+size+(description?"\n\n"+description:""));
+        }else if(this.#source.snapshot){
+          if(!snapshots.has(candidate.collection))snapshots.set(candidate.collection,await this.#source.snapshot(candidate.collection));
+          const snapshot=snapshots.get(candidate.collection);
+          if(snapshot&&snapshot.revision===candidate.revision){
+            const visited=new Map<string,ResolvedItem>();
+            let used=false;
+            // Only actual associations count, not membership of the target itself.
+            for(const root of [...snapshot.sections,...snapshot.contexts,...snapshot.rules]){
+              if(!await closure(root,visited))throw new KnowledgeFailure("NOT_FOUND","Referenced knowledge unavailable.");
+              if([...visited.values()].some(value=>[...value.contexts,...value.rules].some(matches))){used=true;break;}
+            }
+            if(used)blocks.push("## Used by: "+candidate.collection+"@"+candidate.revision+"\nInspect item usage for direct and inherited associations.");
+          }
         }
         continue;
       }
@@ -103,7 +117,7 @@ export class KnowledgeSearch {
       if(!await closure(pin,visited))continue;
       const item=visited.get(resolver.format(pin))!;
       if(target){
-        const match=(p:Pin)=>p.collection===target[1]&&p.kind===target[2]&&p.name===target[3]&&(!target[4]||p.revision===target[4]);
+        const match=matches;
         if(![...visited.values()].some(v=>v!==item&&match(v.reference)))continue;
         const exact=resolver.format(pin);
         // A complete authorized direct association list, with inherited uses
@@ -114,7 +128,10 @@ export class KnowledgeSearch {
           lines.push("","```markdown","# Collection: "+pin.collection,"","## "+(pin.kind==="section"?"Section":"Context")+": "+pin.name+"@"+pin.revision);
           if(pin.kind==="section")lines.push("Contexts: "+item.contexts.map(p=>resolver.format(p)).join(", "));
           lines.push("Rules: "+(item.rules.map(p=>resolver.format(p)).join(", ")||"none"),"Keep text: true","```");
-        }else lines.push("","Inherited use through context; inspect the direct context rule association before editing.");
+        }
+        const inherited=item.contexts.filter(context=>visited.get(resolver.format(context))?.rules.some(match));
+        if(inherited.length)lines.push("","Inherited use through context: "+inherited.map(p=>resolver.format(p)).join(", ")+". Inspect the direct context rule association before editing.");
+        else if(!direct)lines.push("","Inspect the exact referenced knowledge before editing.");
         blocks.push(lines.join("\n"));
       }else{
         const excerpt=[...item.payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join("")
