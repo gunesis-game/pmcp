@@ -45,7 +45,19 @@ try{
  try{
   const session=new Session({...options,authToken:readToken});
   try{
-   await check("restricted token foreign keys enable",()=>session.sequence("PRAGMA foreign_keys=ON"));
+   await check("restricted token standalone SELECT",async()=>{
+    assert.equal((await session.execute("SELECT 1 AS ok",[])).rows[0]?.ok,1);
+   });
+   // Observe the setting without attempting to modify connection state. The
+   // write credential still enables and verifies foreign keys in production.
+   // A denied PRAGMA assignment must not mask the authorization probe.
+   stage="restricted token foreign keys observation";
+   try{
+    const result=await session.execute("PRAGMA foreign_keys",[]);
+    console.log("Restricted foreign keys: "+(result.rows.length===1&&result.rows[0]?.foreign_keys===1?"enabled":result.rows.length===1&&result.rows[0]?.foreign_keys===0?"disabled":"unverified"));
+   }catch{
+    console.log("Restricted foreign keys: query rejected");
+   }
    await check("restricted token begin and active state",async()=>{
     await session.sequence("BEGIN");
     assert.equal(session.inTransaction,true);
