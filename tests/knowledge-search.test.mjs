@@ -158,3 +158,20 @@ test("actual candidate SQL uses existing reverse indexes and exact payload ident
   },undefined,"read");
  }finally{db.close();}
 });
+
+test("filtered search continuation preserves order across collections and kinds",async()=>{
+ const {db,search}=await fixture();
+ try{
+  const expected=["auth#section/login","auth#section/signup","private#context/secret"];
+  const actual=[];
+  let request={query:"OAuth",limit:1};
+  for(let i=0;i<8;i++){
+   const page=await search.search(identity,request);
+   actual.push(...Array.from(page.matchAll(/^## Result: (.+)$/gm),m=>m[1]));
+   const cursor=/^Next: (\S+)$/m.exec(page)?.[1];
+   if(!cursor){assert.deepEqual(actual,expected);return;}
+   request={cursor};
+  }
+  assert.fail("Search continuation did not terminate.");
+ }finally{db.close();}
+});
