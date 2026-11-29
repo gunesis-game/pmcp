@@ -20,7 +20,10 @@ const mutants=[
 ];
 function run(loader){
  const args=[...(loader?["--import",loader]:[]),"--test","--test-isolation=none","--test-reporter=spec",...files];
- const result=spawnSync(process.execPath,args,{cwd:root,encoding:"utf8",timeout:30000,maxBuffer:4194304});
+ // Do not inherit the parent test runner IPC reporting context.
+ const env={...process.env};
+ delete env.NODE_TEST_CONTEXT;
+ const result=spawnSync(process.execPath,args,{cwd:root,env,encoding:"utf8",timeout:30000,maxBuffer:4194304});
  assert.ifError(result.error);
  assert.equal(result.signal,null);
  return {status:result.status,output:result.stdout+"\n"+result.stderr};
@@ -41,6 +44,6 @@ test("acknowledgement behavioral tests detect isolated implementation mutations"
   const loader="import {registerHooks,stripTypeScriptTypes} from 'node:module';registerHooks({load(url,context,nextLoad){if(url!=="+JSON.stringify(url)+")return nextLoad(url,context);return {format:'module',source:stripTypeScriptTypes("+JSON.stringify(source)+"),shortCircuit:true};}});";
   const result=run("data:text/javascript;base64,"+Buffer.from(loader).toString("base64"));
   assert.equal(result.status,1,name+" survived or child process failed unexpectedly:\n"+result.output);
-  assert.ok(result.output.includes("✖")&&result.output.includes(expected)&&result.output.includes("AssertionError"),name+" did not produce expected assertion failure:\n"+result.output);
+  assert.ok(result.output.split("\n").some(line=>line.includes("✖")&&line.includes(expected))&&result.output.includes("AssertionError"),name+" did not produce expected assertion failure:\n"+result.output);
  }
 });
