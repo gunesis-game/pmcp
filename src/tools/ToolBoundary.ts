@@ -84,7 +84,12 @@ export class ToolBoundary {
       this.#telemetry?.record("handler_unavailable", name);
       return this.#error("# Error: UNAVAILABLE\n\nProblem: This operation is not implemented.\n");
     }
-    const response=await handler(args,signal);
+    let response:HandlerResult;
+    try{response=await handler(args,signal);}
+    catch(error){
+      if(!(error instanceof KnowledgeFailure))throw error;
+      response={markdown:"# Error: "+error.code+"\n\nProblem: "+error.problem+"\n",isError:true,failureCode:error.code};
+    }
     // Only trusted internal classifications, never parse or log returned Markdown.
     if(response.isError){
       switch(response.failureCode){

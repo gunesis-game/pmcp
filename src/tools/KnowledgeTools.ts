@@ -4,12 +4,10 @@ import { readFileSync } from "node:fs";
 import { KnowledgeStore } from "../storage/KnowledgeStore.ts";
 import { BoundedKnowledgeDatabase } from "../storage/BoundedKnowledgeDatabase.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
-import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import type { ToolBoundary } from "./ToolBoundary.ts";
 
 type Identity={principal:string;scopes:readonly string[]};
 type Handlers=ConstructorParameters<typeof ToolBoundary>[0];
-type Result={markdown:string;isError?:boolean;failureCode?:KnowledgeFailure["code"]};
 
 /** One application-owned factory, shared by all authenticated requests.
  * ToolBoundary owns scope, request validation, and quotas.
@@ -42,13 +40,7 @@ export class KnowledgeTools {
     return guide;
   }
 
-  async #result(work:()=>Promise<string>):Promise<Result>{
-    try{return {markdown:await work()};}
-    catch(error){
-      if(error instanceof DOMException&&(error.name==="AbortError"||error.name==="TimeoutError"))throw error;
-      if(error instanceof KnowledgeFailure)return {markdown:"# Error: "+error.code+"\n\nProblem: "+error.problem+"\n",isError:true,failureCode:error.code};
-      // ToolBoundary sanitizes unexpected failures and records bounded telemetry.
-      throw error;
-    }
+  async #result(work:()=>Promise<string>){
+    return {markdown:await work()};
   }
 }
