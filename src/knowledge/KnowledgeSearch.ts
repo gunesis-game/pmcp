@@ -13,7 +13,6 @@ type Source={
 };
 
 const name="[a-z0-9]+(?:-[a-z0-9]+)*";
-const usagePattern=new RegExp("^("+name+")#(context|rule|section)/("+name+")(?:@([A-Za-z0-9_-]+))?$");
 
 /** Scope-gated, bounded discovery. No semantic inference or paid search services. */
 export class KnowledgeSearch {
@@ -28,7 +27,7 @@ export class KnowledgeSearch {
     const limit=filters.limit??10;
     if(!Number.isSafeInteger(limit)||limit<1||limit>50|| (filters.query?.length??0)>2048||(filters.scope?.length??0)>50)throw new KnowledgeFailure("INVALID_REQUEST","Invalid search limits.");
     if(filters.query!==undefined&&filters.where_used!==undefined)throw new KnowledgeFailure("INVALID_REQUEST","Use query or where_used.");
-    const target=filters.where_used?usagePattern.exec(filters.where_used):null;
+    const target=filters.where_used?ReferenceFormat.parseQualified(filters.where_used):null;
     if(filters.where_used&&!target)throw new KnowledgeFailure("INVALID_REQUEST","Invalid usage reference.");
     const cache=new Map<string,ResolvedItem>();
     const snapshots=new Map<string,CollectionSnapshot|undefined>();
@@ -52,7 +51,7 @@ export class KnowledgeSearch {
       for(const child of [...item.contexts,...item.rules])if(!await closure(child,visited,optional))return false;
       return true;
     };
-    const matches=(p:Pin)=>Boolean(target&&p.collection===target[1]&&p.kind===target[2]&&p.name===target[3]&&(!target[4]||p.revision===target[4]));
+    const matches=(p:Pin)=>Boolean(target&&p.collection===target.collection&&p.kind===target.kind&&p.name===target.name&&(!target.revision||p.revision===target.revision));
     const heading=target?"# Usage: "+filters.where_used:"# Search results";
     const blocks:string[]=[];
     const query=filters.query?.toLowerCase()??"";

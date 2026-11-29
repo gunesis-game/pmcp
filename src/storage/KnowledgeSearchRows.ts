@@ -1,3 +1,4 @@
+import { ReferenceFormat } from "../knowledge/Reference.ts";
 import { KnowledgeTables } from "./KnowledgeTables.ts";
 import type { KnowledgeTransaction, SqlValue } from "./KnowledgeTransaction.ts";
 import type { SearchFilters, SearchPosition } from "../knowledge/SearchCursor.ts";
@@ -60,19 +61,19 @@ export class KnowledgeSearchRows {
   }
 
   async #usage(filters:SearchFilters,after:SearchPosition|undefined,limit:number):Promise<Candidate[]>{
-    const target=/^([a-z0-9-]+)#(context|rule|section)\/([a-z0-9-]+)(?:@([A-Za-z0-9_-]+))?$/.exec(filters.where_used??"");
+    const target=ReferenceFormat.parseQualified(filters.where_used??"");
     if(!target)throw new Error("Invalid usage target.");
-    if(target[2]==="section")return [];
+    if(target.kind==="section")return [];
     const selected=filters.kinds??kinds;
     const args:SqlValue[]=[];
     const predicate=(alias:string)=>{
-      args.push(target[1],target[3]);
-      if(target[4])args.push(target[4]);
-      return alias+".target_collection=? AND "+alias+".target_name=?"+(target[4]?" AND "+alias+".target_revision=?":"");
+      args.push(target.collection,target.name);
+      if(target.revision)args.push(target.revision);
+      return alias+".target_collection=? AND "+alias+".target_name=?"+(target.revision?" AND "+alias+".target_revision=?":"");
     };
     const direct=(table:string)=>"SELECT p.collection,p.name,p.revision FROM "+table+" p WHERE "+predicate("p");
-    const context=target[2]==="rule"?direct("context_rule_pins"):undefined;
-    const sections=target[2]==="context"?direct("section_context_pins"):
+    const context=target.kind==="rule"?direct("context_rule_pins"):undefined;
+    const sections=target.kind==="context"?direct("section_context_pins"):
       direct("section_rule_pins")+" UNION SELECT s.collection,s.name,s.revision FROM context_rule_pins p JOIN section_context_pins s ON s.target_collection=p.collection AND s.target_name=p.name AND s.target_revision=p.revision WHERE "+predicate("p");
     const ctes=[...(context?["used_contexts AS ("+context+")"]:[]),"used_sections AS ("+sections+")"];
     const branches:string[]=[];

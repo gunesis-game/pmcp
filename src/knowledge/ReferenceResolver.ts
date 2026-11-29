@@ -4,7 +4,6 @@ import { ReferenceFormat, type Kind, type Reference, type Pin, type ResolvedItem
 const name = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const revision = "[A-Za-z0-9_-]+";
 const local = new RegExp("^("+name+")(?:@("+revision+"))?$");
-const full = new RegExp("^("+name+")#(section|context|rule)/("+name+")(?:@("+revision+"))?$");
 
 type Lookup = {
   // Lookup runs against one trusted transaction snapshot.
@@ -23,10 +22,10 @@ export class ReferenceResolver {
   parse(value:string, collection:string, kind:Kind):Reference {
     if (typeof value!=="string" || value.length>1024 || !new RegExp("^"+name+"$").test(collection) ||
         !["section","context","rule"].includes(kind)) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid reference.");
-    const qualified=full.exec(value);
+    const qualified=ReferenceFormat.parseQualified(value);
     if (qualified) {
-      if (qualified[2]!==kind || (!qualified[4] && qualified[1]!==collection)) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid reference kind or missing external pin.");
-      return {collection:qualified[1]!,kind,name:qualified[3]!,...(qualified[4]?{revision:qualified[4]}:{})};
+      if (qualified.kind!==kind || (!qualified.revision && qualified.collection!==collection)) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid reference kind or missing external pin.");
+      return qualified;
     }
     const match=local.exec(value);
     if (!match || (kind==="rule" && match[1]==="none")) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid local reference.");

@@ -16,6 +16,11 @@ export interface ResolvedItem {
 
 /** Canonical public item identity, with an optional exact revision. */
 export class ReferenceFormat {
+  static parseQualified(value:string):Reference|undefined {
+    const match=/^([a-z0-9]+(?:-[a-z0-9]+)*)#(section|context|rule)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:@([A-Za-z0-9_-]+))?$/.exec(value);
+    if(!match)return undefined;
+    return {collection:match[1]!,kind:match[2] as Kind,name:match[3]!,...(match[4]?{revision:match[4]}:{})};
+  }
   static format(reference:Reference):string {
     return reference.collection+"#"+reference.kind+"/"+reference.name+(reference.revision?"@"+reference.revision:"");
   }
