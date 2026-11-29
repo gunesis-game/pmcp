@@ -53,3 +53,7 @@ StrictJson bounds raw input to 256 KiB, token count to 32,768 and nesting to 64.
 ## Shared repository authorization
 
 OAuth is the sole user authorization boundary. Read and write scopes independently apply to the whole repository. No collection, document or content-level grants, ownership or ACLs exist. Turso contains knowledge only. A write may resolve all stored knowledge internally to validate relationships, but must not return read payloads without read scope. Cursor principal binding, token validation, introspection, ingress quotas and credential security remain mandatory and outside Turso.
+
+## Bearer credential encoding and replay boundaries
+
+Before JOSE verification, require canonical unpadded base64url segments and strict JSON objects for the protected header and claims. Reject duplicate decoded keys, malformed Unicode and unsupported critical extensions. Unverified decoded claims never authorize access. Reject confirmation-bound (cnf) tokens rather than downgrade them to ordinary bearer use. Ordinary bearer credentials may be reused until expiry or revocation; jti is not a single-use nonce. Every admission requires online status verification. A stolen active bearer credential can still be replayed. Sender-constrained tokens require an explicitly supported provider profile and proof verification, not a local token-ID blacklist. Do not persist bearer tokens or introduce replay state in the knowledge database.

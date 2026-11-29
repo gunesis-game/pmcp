@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { generateKeyPair, exportJWK, SignJWT } from "jose";
+import { generateKeyPair, exportJWK, SignJWT, CompactSign } from "jose";
 import { OAuthTokenVerifier } from "../src/security/OAuthTokenVerifier.ts";
 import { OAuthGate } from "../src/security/OAuthGate.ts";
 
@@ -99,4 +99,29 @@ test("JWKS retrieval rejects oversized and ambiguous responses before signature 
  assert.equal(checks,0);
  assert.deepEqual((await verifier.verifyAccessToken(token)).scopes,["pmcp:read"]);
  assert.equal(checks,1);
+});
+
+test("ambiguous JWT JSON and sender-constrained tokens fail before provider access",async t=>{
+ const {privateKey,publicKey}=await generateKeyPair("ES256");
+ const jwk={...await exportJWK(publicKey),kid:"key",alg:"ES256",use:"sig"};
+ let fetches=0,checks=0;
+ t.mock.method(globalThis,"fetch",async()=>{fetches++;return Response.json({keys:[jwk]});});
+ const verifier=new OAuthTokenVerifier({issuer,resource,jwksUri:issuer+"/keys",introspection:{active:async()=>{checks++;return true;}}});
+ const now=Math.floor(Date.now()/1000);
+ const claims={iss:issuer,aud:resource,sub:"alice",client_id:"agent",jti:"id",scope:"pmcp:read",iat:now,exp:now+300};
+ const sign=source=>new CompactSign(new TextEncoder().encode(source)).setProtectedHeader({alg:"ES256",kid:"key",typ:"at+jwt"}).sign(privateKey);
+ const duplicate=await sign(JSON.stringify(claims).slice(0,-1)+',"scope":"pmcp:write"}');
+ const constrained=await sign(JSON.stringify({...claims,cnf:{jkt:"thumbprint"}}));
+ const valid=await sign(JSON.stringify(claims));
+ const parts=valid.split(".");
+ for(const token of [duplicate,constrained,parts[0]+"."+parts[1]+"."+parts[2]+"="]){
+  await assert.rejects(verifier.verifyAccessToken(token),/Invalid access token/);
+ }
+ // The valid bearer credential is reusable, but checked online each time.
+ assert.equal(fetches,0);
+ assert.equal(checks,0);
+ await verifier.verifyAccessToken(valid);
+ await verifier.verifyAccessToken(valid);
+ assert.equal(checks,2);
+ assert.equal(fetches,1);
 });

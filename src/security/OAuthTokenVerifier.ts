@@ -67,9 +67,28 @@ export class OAuthTokenVerifier {
     return Response.json(set);
   }
 
+  // Reject ambiguous JSON and noncanonical base64url before remote key retrieval.
+  // These decoded values are untrusted; JOSE alone establishes authenticity.
+  #validateEncoding(token:string):void{
+    const parts=token.split(".");
+    const json=new StrictJson();
+    for(const [index,part] of parts.entries()){
+      const bytes=Buffer.from(part,"base64url");
+      if(bytes.toString("base64url")!==part)throw new Error("Invalid token encoding.");
+      if(index<2){
+        const decoded=json.decode(new TextDecoder("utf-8",{fatal:true}).decode(bytes),8192);
+        if(!decoded||typeof decoded!=="object"||Array.isArray(decoded))throw new Error("Invalid token object.");
+        if(index===0&&Object.hasOwn(decoded,"crit"))throw new Error("Unsupported critical token extension.");
+        // Sender-constrained tokens must not be downgraded to bearer tokens.
+        if(index===1&&Object.hasOwn(decoded,"cnf"))throw new Error("Unsupported token confirmation.");
+      }
+    }
+  }
+
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const invalid = () => new OAuthError(OAuthErrorCode.InvalidToken, "Invalid access token");
     if (typeof token !== "string" || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw invalid();
+    try{this.#validateEncoding(token);}catch{throw invalid();}
     let payload;
     try {
       ({ payload } = await jwtVerify(token, this.#keys, {
