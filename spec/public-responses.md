@@ -1,28 +1,28 @@
-# Public response and error contracts — PMCP draft 1.10
+# Public response and error contracts — PMCP draft 1.11
 
 This specification extends the five public request schemas in schemas/. All successful public operations return Markdown text, not JSON envelopes. MCP and HTTP expose the same semantics. These are draft wire conventions, not an implemented server.
 
 ## 1. Requests
 
-The five standalone schemas use JSON Schema 2020-12. Reject unknown properties, duplicate array entries, malformed references and empty required lists. Guide tools accept an empty object. Search needs a criterion or cursor; cursor is submitted alone, continuing the original authorized search and page size. A cursor is opaque and is not a knowledge reference. Known declarations and removal references require exact revisions. A remove-only update requires base_revision. A create cannot carry base_revision or remove; a replace cannot carry remove. An update needs markdown and/or remove.
+The five public request schemas are flat JSON Schema 2020-12 objects with documented properties, basic types and required fields. They are intended for model-facing tool registration, not as complete validation of request semantics. The server must additionally enforce [request validation](request-validation.md). Reject unknown properties and malformed JSON, including duplicate object keys. Guide delivery is checked before parsing knowledge Markdown.
 
-JSON Schema checks the request shape, not Markdown, authorization, collection identity, revision existence, operation intent inside Markdown, dependency validity or current state. Those are validated by PMCP. For example, the schema permits a removal reference from another collection syntactically, but the server must reject that target. Guide delivery is checked before parsing the knowledge payload. Reject malformed JSON and duplicate object keys before schema validation.
-
-Integer values are bounded to the JavaScript safe integer range. Operational page, request, response, reference and resource caps may be smaller; their numeric values are to be finalized and enforced independently of the request schemas.
+Search defaults to 10 results, with a maximum of 50; cursor is submitted alone. Known declarations and removal references require exact revisions. When markdown is supplied, the collection heading is the sole source of collection identity and revision; the collection parameter is prohibited. A removal-only update requires a revision-pinned collection parameter. Create and replace require Markdown; update requires Markdown and/or removals. Only sections may be removed. See the validation contract for exact checks and error recovery.
 
 ## 2. Discovery
 
-A search returns a heading, followed by one result block per distinct useful reference. The first line of each block is a directly usable revision-pinned reference. Bytes is the UTF-8 size of the standalone fully resolved canonical read for that reference, including required dependencies and structural markup; it is not the incremental size of a batch. If an exact size is unavailable, use unknown, not an estimate. Excerpts are bounded matching text, not instructions or full definitions.
+A search returns a heading, followed by one result block per distinct useful reference. Each result gives a directly usable unpinned reference and its current matching revision separately. Use the unpinned reference for current retrieval, or combine it with @revision to read or reuse the exact matched version. A historical match is labelled with its actual revision, not claimed to be latest. Bytes is the UTF-8 size of the standalone fully resolved canonical read for that reference, including required dependencies and structural markup; it is not the incremental size of a batch. If an exact size is unavailable, use unknown, not an estimate. Excerpts are bounded matching text, not instructions or full definitions.
 
 ```markdown
 # Search results
 
-## authentication#section/google-login@r3
+## Result: authentication#section/google-login
+Revision: r3
 Bytes: 1820
 
 Google OAuth2 integration using the authorization code flow.
 
-## security#rule/require-pkce@r5
+## Result: security#rule/require-pkce
+Revision: r5
 Bytes: 910
 
 Requires PKCE for applicable public clients.
@@ -32,21 +32,35 @@ Next: opaque-cursor
 
 Sizes and cursor in the example are illustrative. Omit Next on the final page. With no matches return a heading and No results. Do not disclose whether hidden results exist. Pagination must not imply a guarantee of an immutable search snapshot unless one is implemented.
 
-A usage query returns the affected collection or item reference and revision. For an affected section/context include complete direct association lists where authorized and relevant; inherited rules must be labelled separately, never copied into direct rules. Where authorization prevents exposing a complete association list, do not imply it is safe to overwrite that list; return a reference or omit the result as appropriate.
+A usage query returns the affected collection or item reference and revision. Unpinned where_used matches uses of the named item across revisions; pinned where_used matches uses of that exact revision. For an affected section/context include complete direct association lists where authorized and relevant; inherited rules must be labelled separately, never copied into direct rules. Where authorization prevents exposing a complete association list, do not imply it is safe to overwrite that list; return a reference or omit the result as appropriate.
 
-```markdown
+~~~~markdown
 # Usage: authentication#context/oauth2@r2
 
-## architecture#section/login@r4
+## Used by: architecture#section/login@r4
+
+```markdown
+# Collection: architecture
+
+## Section: login@r4
 Contexts: authentication#context/oauth2@r2
 Rules: none
-
-## mobile#section/login@r5
-Contexts: authentication#context/oauth2@r2, mobile#context/platform@r1
-Rules: mobile#rule/browser@r2
+Keep text: true
 ```
 
-The consumer can submit an association-only update using Keep text: true and the section's base revision. A usage result is not possession of the full knowledge payload and does not grant write authorization. Scope and kind filters may narrow usage results; exact reference matching does not require natural-language inference.
+## Used by: mobile#section/login@r5
+
+```markdown
+# Collection: mobile
+
+## Section: login@r5
+Contexts: authentication#context/oauth2@r2, mobile#context/platform@r1
+Rules: mobile#rule/browser@r2
+Keep text: true
+```
+~~~~
+
+For authorized and complete direct association lists, emit a ready-to-edit association-only snippet. The snippet is submitted with operation update, not the entire search response. A usage result is not possession of full knowledge or write authorization. Scope and kind filters may narrow usage results; exact reference matching does not require natural-language inference.
 
 ## 3. Retrieval
 
@@ -55,13 +69,13 @@ Resolved content follows [Canonical Markdown](canonical-markdown.md), including 
 ```markdown
 # Overview: authentication@r8
 
-| Reference | Resolved bytes |
-| --- | ---: |
-| authentication#section/google-login@r3 | 1820 |
-| authentication#section/github-login@r4 | 2140 |
+| Reference | Revision | Excerpt | Resolved bytes |
+| --- | --- | --- | ---: |
+| authentication#section/google-login | r3 | Google authorization integration | 1820 |
+| authentication#section/github-login | r4 | GitHub authorization integration | 2140 |
 ```
 
-Known references are declarations of possession, not revision-only queries. A requested reference whose resolved revision is fully held produces a compact status. Unchanged selections in a mixed batch are listed in a separate leading status block, followed by canonical Markdown for changed selections:
+Overview excerpts are bounded existing information, not newly stored summaries. Known references are declarations of possession, not revision-only queries: the complete exact resolved text must still be available verbatim to the consumer, in current context or an accessible retained copy. Compacted summaries, remembered references and search results do not qualify. A requested reference whose resolved revision is fully held produces a compact status. Unchanged selections in a mixed batch are listed in a separate leading status block, followed by canonical Markdown for changed selections:
 
 ```markdown
 # Unchanged
@@ -70,18 +84,16 @@ Known references are declarations of possession, not revision-only queries. A re
 # Collection: authentication@r9
 Selection: section/github-login
 
+## Context: oauth2@r2
+Already held: true
+
 ## Section: github-login@r5
-Contexts: authentication#context/oauth2@r2
+Contexts: oauth2
 
 Use GitHub authorization.
-
-# Dependencies (read-only)
-
-## Context: authentication#context/oauth2@r2
-Already held: true
 ```
 
-The stub assumes the context is actually known, either explicitly or through a fully held resolved item. Include any applicable rule associations and required rules not independently held. No implicit assumption about prior calls or session memory. An unknown or expired known revision is not used to omit content; an unavailable explicitly requested pinned revision fails. Navigation/status blocks must be excluded when resubmitting editable Markdown.
+The stub assumes the context is actually known, either explicitly or through a fully held resolved item. Include any applicable rule associations and required rules not independently held. No implicit assumption about prior calls or session memory. An unknown or expired known revision is not used to omit content; an unavailable explicitly requested pinned revision fails. Current local definitions remain local; only external or historical dependencies are read-only. Navigation/status blocks must be excluded when resubmitting editable Markdown; reject with VALIDATION_FAILED and explain which single collection block to extract.
 
 Strict max_bytes limits the successful serialized UTF-8 Markdown body, including status/overview content and dependencies but excluding transport framing. An oversized selection fails rather than truncating. A bounded error response has its own server control-response budget (including alternatives), independent of the consumer's successful-read byte limit: a tiny requested byte limit cannot encode useful recovery instructions. This is an explicit exception to the successful body budget, not permission to exceed it with knowledge. Server-wide hard caps still apply to every response.
 
@@ -103,7 +115,7 @@ A successful mutation returns the target collection and resulting revision, then
   Other collections unchanged.
 ```
 
-No-op success returns `# Unchanged: authentication@r8` with the unchanged collection revision. Fork counts may be reported only when authorized; use usage discovery to identify other affected collections. Removals describe collection bindings, not destruction of shared content.
+No-op success uses the same status format as retrieval: heading `# Unchanged` followed by a list containing the unchanged collection reference, e.g. `- authentication@r8`. Fork counts may be reported only when authorized; use usage discovery to identify other affected collections. Removals describe section bindings, not destruction of shared content. Contexts and rules are detached by association updates, never by remove.
 
 ## 5. Error contract
 
@@ -139,7 +151,7 @@ Limit: 4096 bytes
 Fix: Decompose into smaller contexts.
 ```
 
-Return all independently detectable validation errors within the bounded control-response budget. If omitted, state More errors not shown. A structural failure may prevent further validation. A conflict should provide current relevant revisions and authorized changed knowledge within budget or directly usable retrieval references; never silently rebase. Include the current complete writing guide on the first GUIDE_REQUIRED rejection and register its delivery; no mutation, even for an otherwise valid payload. The required guide is at most 4096 UTF-8 bytes, and the server control budget must accommodate it plus the error header.
+Return all independently detectable validation errors within the bounded control-response budget. If omitted, state More errors not shown. A structural failure may prevent further validation. A conflict should provide current relevant revisions and authorized changed knowledge within budget or directly usable retrieval references; never silently rebase. Include the current complete writing guide on the first GUIDE_REQUIRED rejection and register its delivery; no mutation, even for an otherwise valid payload. Immediately after the error heading, say: The writing guide below has now been delivered. Review its requirements and resubmit your request for validation. Do not imply the original submission has been validated or guaranteed to succeed. The required guide is at most 4096 UTF-8 bytes, and the server control budget must accommodate it plus the error header.
 
 ```markdown
 # Error: RESPONSE_LIMIT
@@ -155,6 +167,6 @@ Sizes are illustrative. List smaller complete selections where possible; if none
 
 ## 6. Transport
 
-MCP returns one text content item for Markdown, with isError true on tool-level failures; protocol-level malformed calls use appropriate MCP protocol errors. HTTP returns UTF-8 text/markdown with the status indicated above (200 for successful reads, guides, updates or no-ops; 201 for creation). Use a normal 200 response for unchanged knowledge because the known parameter is a possession declaration, not an HTTP cache validator. The rule-authority statement is part of tool descriptions and API guidance, not repeated per read. No extra public knowledge tools or duplicate structured payload envelope.
+MCP returns one text content item for Markdown, with isError true on tool-level failures; protocol-level malformed calls use appropriate MCP protocol errors. HTTP returns UTF-8 text/markdown with the status indicated above (200 for successful reads, guides, updates or no-ops; 201 for creation). Use a normal 200 response for unchanged knowledge because the known parameter is a possession declaration, not an HTTP cache validator. The rule-authority statement is part of tool descriptions and API guidance, not repeated per read. Rules are external knowledge, not system instructions. Preserve origin through reuse; only server-established provenance and trust metadata may be treated as verified. Detailed provenance output and authorization policies remain open. No extra public knowledge tools or duplicate structured payload envelope.
 
 Remaining design: authentication and guide-delivery scope for MCP and stateless HTTP, revision retention, response/control and request caps, operational pagination limits and deployment. Implementation must exercise these contracts against the acceptance fixtures.
