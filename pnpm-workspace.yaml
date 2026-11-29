@@ -1,0 +1,13 @@
+packages:
+  - 'packages/*'
+minimumReleaseAge: 14400
+minimumReleaseAgeStrict: true
+minimumReleaseAgeIgnoreMissingTime: false
+minimumReleaseAgeExclude: []
+trustLockfile: false
+blockExoticSubdeps: true
+strictDepBuilds: true
+allowBuilds: {}
+engineStrict: true
+saveExact: true
+ignoreWorkspaceCycles: false
