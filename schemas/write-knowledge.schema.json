@@ -22,11 +22,11 @@
       "items": {
         "type": "string"
       },
-      "description": "Exact section references to unbind during update; may accompany Markdown."
+      "description": "Exact section references to unbind during update, e.g. authentication#section/legacy@r3."
     },
     "collection": {
       "type": "string",
-      "description": "Revision-pinned target collection, only for removal-only update without Markdown."
+      "description": "Target collection, e.g. authentication@r8. Required pinned for removal-only updates; redundant with Markdown only if matching its heading."
     }
   },
   "required": [
