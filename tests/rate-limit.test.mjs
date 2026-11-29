@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
+import { RateLimiter } from "../src/security/RateLimiter.ts";
+import { IngressGate } from "../src/security/IngressGate.ts";
+import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
+
+const policy = { ingressPerMinute: 2, ingressGlobalPerMinute: 3, principalPerMinute: 3,
+  operations: { write_knowledge: 1, get_knowledge: 3 } };
+
+test("rate limits isolate principals, enforce operation and total quotas, and expire", async () => {
+  let now = 0;
+  const limiter = new RateLimiter(new MemoryRateLimitStore(100, () => now), policy);
+  assert.equal((await limiter.operation("alice", "write_knowledge")).allowed, true);
+  assert.equal((await limiter.operation("alice", "write_knowledge")).allowed, false);
+  assert.equal((await limiter.operation("bob", "write_knowledge")).allowed, true);
+  for (let i = 0; i < 2; i++) assert.equal((await limiter.operation("alice", "get_knowledge")).allowed, true);
+  assert.equal((await limiter.operation("alice", "unknown")).allowed, false);
+  now = 59500;
+  assert.equal((await limiter.operation("alice", "get_knowledge")).retryAfterSeconds, 1);
+  now = 60000;
+  assert.equal((await limiter.operation("alice", "write_knowledge")).allowed, true);
+});
+
+test("ingress limits run across peers and return Markdown 429 with Retry-After", async () => {
+  const gate = new IngressGate(new RateLimiter(new MemoryRateLimitStore(), policy));
+  assert.equal(await gate.check("peer-a"), undefined);
+  assert.equal(await gate.check("peer-a"), undefined);
+  const rejection = await gate.check("peer-a");
+  assert.equal(rejection.status, 429);
+  assert.ok(Number(rejection.headers.get("Retry-After")) > 0);
+  assert.match(await rejection.text(), /^# Error: RATE_LIMITED/);
+  assert.equal(await gate.check("peer-b"), undefined);
+  assert.equal((await gate.check("peer-c")).status, 429);
+});
+
+test("bounded counter storage never evicts active quotas", async () => {
+  let now = 0;
+  const store = new MemoryRateLimitStore(1, () => now);
+  const bucket = key => [{ key, limit: 1, windowMs: 60000 }];
+  assert.equal((await store.consume(bucket("a"))).allowed, true);
+  assert.equal((await store.consume(bucket("b"))).allowed, false);
+  assert.equal((await store.consume(bucket("a"))).allowed, false);
+  now = 60000;
+  assert.equal((await store.consume(bucket("b"))).allowed, true);
+});
+
+test("parallel calls cannot overspend process-local quota", async () => {
+  const limiter = new RateLimiter(new MemoryRateLimitStore(), policy);
+  const results = await Promise.all(Array.from({ length: 20 }, () => limiter.operation("alice", "write_knowledge")));
+  assert.equal(results.filter(result => result.allowed).length, 1);
+});
+
+test("tool quota is charged before validation and handler dispatch across request instances", async () => {
+  const limiter = new RateLimiter(new MemoryRateLimitStore(), policy);
+  let calls = 0;
+  const boundary = () => new ToolBoundary(new Map([["write_knowledge", () => {
+    calls++;
+    return { markdown: "written" };
+  }]]), { limiter, principal: "alice" });
+  const invalid = await boundary().callTool("write_knowledge", { operation: "create" });
+  assert.match(invalid.content[0].text, /^# Error: INVALID_REQUEST/);
+  const rejected = await boundary().callTool("write_knowledge", { operation: "create", markdown: "# Collection: a" });
+  assert.match(rejected.content[0].text, /^# Error: RATE_LIMITED/);
+  assert.equal(rejected.isError, true);
+  assert.equal(calls, 0);
+});
+
+test("store failure denies ingress and tool execution", async () => {
+  const limiter = new RateLimiter({ async consume() { throw new Error("private backend detail"); } }, policy);
+  const gate = new IngressGate(limiter);
+  assert.equal((await gate.check("peer")).status, 503);
+  const boundary = new ToolBoundary(new Map([["get_knowledge", () => { throw new Error("must not run"); }]]),
+    { limiter, principal: "alice" });
+  const result = await boundary.callTool("get_knowledge", { references: ["a"] });
+  assert.match(result.content[0].text, /^# Error: UNAVAILABLE/);
+  assert.doesNotMatch(result.content[0].text, /private backend/);
+});

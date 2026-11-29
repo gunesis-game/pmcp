@@ -1,3 +1,5 @@
+import type { RateLimiter } from "../security/RateLimiter.ts";
+import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import { ToolCatalog } from "./ToolCatalog.ts";
 import { RequestValidator } from "./RequestValidator.ts";
 import { RequestFeedback } from "./RequestFeedback.ts";
@@ -12,7 +14,11 @@ export class ToolBoundary {
   readonly #feedback = new RequestFeedback();
   readonly #handlers: ReadonlyMap<string, Handler>;
 
-  constructor(handlers: ReadonlyMap<string, Handler>) {
+  readonly #quota;
+  readonly #rateFeedback = new RateLimitFeedback();
+
+  constructor(handlers: ReadonlyMap<string, Handler>, quota?: { limiter: RateLimiter; principal: string }) {
+    this.#quota = quota;
     this.#handlers = new Map(handlers);
   }
 
@@ -21,6 +27,14 @@ export class ToolBoundary {
   }
 
   async callTool(name: string, args: unknown = {}) {
+    if (this.#quota) {
+      try {
+        const decision = await this.#quota.limiter.operation(this.#quota.principal, name);
+        if (!decision.allowed) return { content: [{ type: "text", text: this.#rateFeedback.markdown(decision.retryAfterSeconds) }], isError: true };
+      } catch {
+        return { content: [{ type: "text", text: "# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n" }], isError: true };
+      }
+    }
     const result = this.#validator.validate(name, args);
     if (!result.valid) {
       return { content: [{ type: "text", text: this.#feedback.format(name, result.errors, result.unknownTool) }], isError: true };
