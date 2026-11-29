@@ -73,8 +73,6 @@ export class MutationPlanner {
     const submitted=new Map<string,{reference:Pin;unchangedStale?:boolean}>();
     const additions:ResolvedItem[]=[];
     const planned=new Map<string,ResolvedItem>();
-    const same=(a:ResolvedItem,b:ResolvedItem)=>a.payload===b.payload && a.schemaJson===b.schemaJson &&
-      a.contexts.map(format).join(",")===b.contexts.map(format).join(",") && a.rules.map(format).join(",")===b.rules.map(format).join(",");
     // Rule -> context -> section is the domain DAG. Forward references
     // within associations therefore need no recursive mutation planning.
     for(const kind of ["rule","context","section"] as const) {
@@ -87,7 +85,7 @@ export class MutationPlanner {
         const base=ref.revision?await resolver.resolve(ref):undefined;
         if(ref.revision && !head) throw new KnowledgeFailure("CONFLICT","Item is not current.");
         const candidate=await this.#definition(item,ref,base,resolver,submitted,document?.metadata.contexts,request.operation);
-        if(base && same(base,candidate)) {
+        if(base && this.#sameDefinition(base,candidate)) {
           const stale=head?.revision!==base.reference.revision;
           if(stale && replace) throw recovery("Replacement requires current item revision.",head?format(head):undefined);
           submitted.set(key(ref),{reference:base.reference,unchangedStale:stale});
@@ -113,7 +111,7 @@ export class MutationPlanner {
       const ref=resolver.parse(item.reference,name!,item.kind);
       const base=await resolver.resolve(ref);
       const candidate=await this.#definition(item,ref,base,resolver,new Map(),undefined,"update");
-      if(!same(base,candidate)) throw new KnowledgeFailure("VALIDATION_FAILED","Read-only dependency cannot be modified.");
+      if(!this.#sameDefinition(base,candidate)) throw new KnowledgeFailure("VALIDATION_FAILED","Read-only dependency cannot be modified.");
     }
     const removed:Pin[]=[];
     const removedKeys=new Set<string>();
@@ -205,6 +203,12 @@ export class MutationPlanner {
     return {forks,previousRevision:current?.revision,snapshot:{name:name!,revision:unchanged?current!.revision:randomUUID(),sections,contexts,rules},additions,removed,unchanged};
   }
 
+  #sameDefinition(a:ResolvedItem,b:ResolvedItem):boolean {
+    const format=ReferenceFormat.format;
+    return a.payload===b.payload && a.schemaJson===b.schemaJson &&
+      a.contexts.map(format).join(",")===b.contexts.map(format).join(",") && a.rules.map(format).join(",")===b.rules.map(format).join(",");
+  }
+
   async #definition(item:Item,ref:Reference,base:ResolvedItem|undefined,resolver:ReferenceResolver,
     submitted:ReadonlyMap<string,{reference:Pin;unchangedStale?:boolean}>,defaults:string|undefined,operation:string):Promise<ResolvedItem> {
     const m=item.metadata;
@@ -242,9 +246,7 @@ export class MutationPlanner {
     }
     if(new TextEncoder().encode(payload).length>(item.kind==="context"?4096:2048))throw new KnowledgeFailure("RESOURCE_LIMIT","Payload limit exceeded.");
     const result={reference,payload,contexts,rules,...(schemaJson!==undefined?{schemaJson}:{})};
-    if(m["already held"] && base && (payload!==base.payload||schemaJson!==base.schemaJson||
-      contexts.map(p=>ReferenceFormat.format(p)).join(",")!==base.contexts.map(p=>ReferenceFormat.format(p)).join(",")||
-      rules.map(p=>ReferenceFormat.format(p)).join(",")!==base.rules.map(p=>ReferenceFormat.format(p)).join(",")))throw new KnowledgeFailure("VALIDATION_FAILED","Already held cannot change a definition.");
+    if(m["already held"] && base && !this.#sameDefinition(base,result))throw new KnowledgeFailure("VALIDATION_FAILED","Already held cannot change a definition.");
     return result;
   }
 }
