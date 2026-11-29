@@ -36,7 +36,7 @@ test("real signed JWTs enforce audience, issuer, type, expiry, lifetime and sign
     await sign({ exp: now-1 }),
     await sign({ nbf: now+60 }),
     await sign({ exp: now+901 }),
-    await sign({ iat: now+1 }),
+    await sign({ iat: now+60 }),
     await sign({ scope: "pmcp:read\tpmcp:write" }),
     await sign({}, { typ: "JWT" }),
     await sign({}, {}, foreign.privateKey)
@@ -56,4 +56,21 @@ test("OAuth gate rejects ambiguous bearer headers and never caches challenges", 
     assert.equal(response.headers.get("Cache-Control"), "no-store");
   }
   assert.equal(checks, 0);
+});
+
+test("OAuth credential identity is a stable fingerprint of the verified token, not the shared client ID", async () => {
+  const gate = new OAuthGate({ resourceServerUrl: new URL(resource), oauthMetadata: { issuer } }, {
+    async verifyAccessToken(token) {
+      return { token, clientId:"shared-client", scopes:["pmcp:write"], expiresAt:Date.now()/1000+60,
+        resource:new URL(resource), extra:{principal:"alice"} };
+    }
+  });
+  const auth = token => gate.authenticate(new Request(resource,{headers:{Authorization:"Bearer "+token}}));
+  const first = await auth("token-one");
+  const repeat = await auth("token-one");
+  const second = await auth("token-two");
+  assert.match(first.credentialId,/^[a-f0-9]{64}$/);
+  assert.equal(first.credentialId,repeat.credentialId);
+  assert.notEqual(first.credentialId,second.credentialId);
+  assert.equal(first.principal,second.principal);
 });

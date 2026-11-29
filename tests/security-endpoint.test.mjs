@@ -51,9 +51,9 @@ test("verified principal quota survives different ingress peers", async () => {
   } });
   const first = await endpoint.fetch(request({}, body), "peer1");
   assert.equal(first.status, 200);
-  assert.match(await first.text(), /written/);
+  assert.match(await first.text(), /UNAVAILABLE/);
   const second = await endpoint.fetch(request({}, body), "peer2");
   assert.equal(second.status, 200);
   assert.match(await second.text(), /RATE_LIMITED/);
-  assert.equal(writes, 1);
+  assert.equal(writes, 0);
 });

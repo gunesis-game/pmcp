@@ -95,6 +95,8 @@ export class McpEndpoint {
 
   async #serve(request: Request, verified: Identity): Promise<Response> {
     const handler = createMcpHandler(async context => {
+      // This SDK handler is stateless; do not infer a verified session from a request header.
+      // ToolBoundary refuses write tools until a verified consultation scope is supplied.
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
         { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes });
       const server = new Server(

@@ -15,6 +15,7 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     metadata: () => undefined, hosts: ["pmcp.example"], origins: [],
     authenticate: async () => ({ principal: "alice", scopes: ["pmcp:read", "pmcp:write"] }),
     handlersFor: () => new Map([
+    ["get_knowledge", () => ({ markdown })],
     ["write_knowledge", args => {
       writes++;
       assert.equal(args.markdown, markdown);
@@ -50,8 +51,11 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     assert.match(invalid.content[0].text, /^# Error: INVALID_REQUEST/);
     assert.equal(writes, 0);
     const valid = await request("tools/call", { name: "write_knowledge", arguments: { operation: "create", markdown } });
-    assert.deepEqual(valid.content, [{ type: "text", text: markdown }]);
-    assert.equal(valid.structuredContent, undefined);
-    assert.equal(writes, 1);
+    assert.equal(valid.isError, true);
+    assert.match(valid.content[0].text, /^# Error: UNAVAILABLE/);
+    const read = await request("tools/call", { name: "get_knowledge", arguments: { references: ["authentication"] } });
+    assert.deepEqual(read.content, [{ type: "text", text: markdown }]);
+    assert.equal(read.structuredContent, undefined);
+    assert.equal(writes, 0);
   }
 });

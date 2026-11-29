@@ -55,8 +55,8 @@ test("standard OAuth discovery and bearer challenges; protected reads and writes
   const read = await call("reader");
   assert.match(await read.text(), /private knowledge/);
   assert.equal(read.headers.get("Cache-Control"), "no-store");
-  assert.match(await (await call("writer", "write_knowledge")).text(), /written/);
-  assert.equal(reads, 1); assert.equal(writes, 1);
+  assert.match(await (await call("writer", "write_knowledge")).text(), /UNAVAILABLE/);
+  assert.equal(reads, 1); assert.equal(writes, 0);
 });
 
 test("collection policy requires scope and explicit permission, never implies write or dependency access", async () => {
