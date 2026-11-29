@@ -1,3 +1,4 @@
+import { ValidationProblems } from "../knowledge/ValidationProblems.ts";
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import { randomUUID } from "node:crypto";
 import { ItemReader } from "../markdown/ItemReader.ts";
@@ -45,12 +46,8 @@ export class MutationPlanner {
     if(items.length>256 || remove.length>256) throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation item limit exceeded.");
     // Independently detectable definition errors, before resolving any dependencies.
     // Locations are ordinal and never echo untrusted Markdown or stored information.
-    const problems:string[]=[];
-    let omitted=false;
-    const report=(location:string,message:string)=>{
-      if(problems.length>=16){omitted=true;return;}
-      problems.push(location+": "+message);
-    };
+    const problems=new ValidationProblems();
+    const report=(location:string,message:string)=>problems.add(location+": "+message);
     for(const [index,item] of items.entries()){
       const location="Definition "+(index+1)+" ("+item.kind+")";
       const metadata=item.metadata;
@@ -59,7 +56,7 @@ export class MutationPlanner {
       if(item.kind==="section"&&!item.dependency&&!item.reference.includes("@")&&!metadata.reuse&&metadata.contexts===undefined&&document?.metadata.contexts===undefined)
         report(location,"Section requires at least one context. Provide Contexts or a collection context default.");
     }
-    if(problems.length)throw new KnowledgeFailure("VALIDATION_FAILED",problems.join("\nProblem: ")+(omitted?"\nMore errors not shown.":""));
+    problems.throwIfAny();
     // Shared knowledge; write scope is checked by the store.
     let lookups=0;
     const resolver=new ReferenceResolver({
@@ -104,7 +101,7 @@ export class MutationPlanner {
           report("Definition "+(items.indexOf(item)+1)+" ("+kind+")",error.problem);
         }
       }
-      if(problems.length)throw new KnowledgeFailure("VALIDATION_FAILED",problems.join("\nProblem: ")+(omitted?"\nMore errors not shown.":""));
+      problems.throwIfAny();
     }
     // Read-only definitions are checked against exact stored revisions,
     // never published as editable definitions.
@@ -128,7 +125,7 @@ export class MutationPlanner {
         report("Removal "+(index+1),error.problem);
       }
     }
-    if(problems.length)throw new KnowledgeFailure("VALIDATION_FAILED",problems.join("\nProblem: ")+(omitted?"\nMore errors not shown.":""));
+    problems.throwIfAny();
     const declaredSections=items.filter(i=>i.kind==="section"&&!i.dependency).map(i=>key(resolver.parse(i.reference,name!,"section")));
     if(replace && current!.sections.some(p=>!declaredSections.includes(key(p))&&!removedKeys.has(key(p)))) throw new KnowledgeFailure("VALIDATION_FAILED","Replacement requires explicit removal of omitted sections.");
     const choose=(pin:Pin)=>submitted.get(key(pin))?.unchangedStale?pin:submitted.get(key(pin))?.reference??pin;

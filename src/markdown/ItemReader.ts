@@ -1,4 +1,4 @@
-import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
+import { ValidationProblems } from "../knowledge/ValidationProblems.ts";
 import { MetadataLabels } from "./MetadataLabels.ts";
 import { CollectionReader } from "./CollectionReader.ts";
 import { ItemPayload } from "./ItemPayload.ts";
@@ -31,8 +31,7 @@ export class ItemReader {
     const seen = new Set<string>();
     let dependency = false;
     let metadata: Record<string,string> = {};
-    const problems:string[]=[];
-    let omitted=false;
+    const problems=new ValidationProblems();
     for (let i=0;i<headings.length;i++) {
       const heading = headings[i]!;
       const next = headings[i+1];
@@ -92,14 +91,13 @@ export class ItemReader {
       items.push(item);
       } catch(error) {
         if(!aggregate||heading.kind==="collection"||heading.kind==="dependencies")throw error;
-        if(problems.length>=16){omitted=true;continue;}
         // Only fixed, allowlisted diagnostics; schema/parser exceptions may contain input.
         const safe=new Set(["Invalid association list.","Duplicate definition.","Invalid item reference.","Invalid editable reference.","Reserved rule name.","Dependencies require qualified pinned references.","Dependencies cannot Keep text.","Body forms are mutually exclusive.","Body stub requires an exact revision and true.","Body reference requires an exact qualified pin.","Reuse cannot override associations.","Rule stub cannot carry projection metadata.","Unknown or misplaced metadata label.","Duplicate metadata label.","Empty metadata value.","Separate metadata and payload with a blank line.","Rule requires Schema.","Rule requires fenced JSON.","Invalid readable rule projection.","Information payload exceeds 2048 bytes.","Information payload exceeds 4096 bytes."]);
         const message=error instanceof Error&&safe.has(error.message)?error.message:"Invalid definition payload or rule schema. Review the writing guide.";
-        problems.push("Definition "+i+" ("+heading.kind+"): "+message);
+        problems.add("Definition "+i+" ("+heading.kind+"): "+message);
       }
     }
-    if(problems.length)throw new KnowledgeFailure("VALIDATION_FAILED",problems.join("\nProblem: ")+(omitted?"\nMore errors not shown.":""));
+    problems.throwIfAny();
     if ("selection" in metadata && metadata.selection!=="all") {
       const selections=metadata.selection!.split(",").map(x=>x.trim());
       if (selections.some(x=>!new RegExp("^(?:(section|context|rule)/)?"+name+"$").test(x)) || new Set(selections).size!==selections.length) throw new Error("Invalid Selection.");
