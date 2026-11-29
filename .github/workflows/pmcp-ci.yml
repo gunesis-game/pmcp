@@ -1,0 +1,47 @@
+name: PMCP CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 2 * * *'
+permissions:
+  contents: read
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+      - name: Install pinned pnpm toolchain
+        run: npm install --global --ignore-scripts pnpm@12.24.0
+      - name: Verify toolchain
+        run: |
+          test "$(node --version)" = "v26.13.1"
+          test "$(pnpm --version)" = "12.24.0"
+      - name: Bootstrap candidate lockfile only if absent
+        run: |
+          if ! test -f pnpm-lock.yaml; then
+            pnpm install --lockfile-only --no-frozen-lockfile
+          fi
+      - name: Frozen install with release-age verification
+        run: pnpm install --frozen-lockfile
+      - name: Audit all workspace dependencies
+        run: pnpm audit --audit-level high
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Test
+        run: pnpm test
+      - name: Upload candidate lockfile if bootstrapping
+        if: always() && hashFiles('pnpm-lock.yaml') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnpm-lockfile
+          path: pnpm-lock.yaml
+      - name: Require reviewed committed lockfile
+        run: |
+          git ls-files --error-unmatch pnpm-lock.yaml
+          git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json packages/core/package.json
