@@ -2,7 +2,7 @@ name: cleanup git workflow history
 on:
   workflow_call:
   workflow_run:
-    workflows: ['PMCP CI', 'PMCP dependency update']
+    workflows: ['PMCP CI', 'PMCP dependency update', 'PMCP live Turso acceptance']
     types: [completed]
   workflow_dispatch:
 permissions:
