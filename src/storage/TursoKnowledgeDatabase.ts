@@ -57,7 +57,9 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
       if(remote) {
         try{await remote.rollback();rolledBack=true;}catch{this.#unhealthy=true;}
       }
-      if(committing)this.#unhealthy=true;
+      // A rejected acquisition may have created a server-side transaction without
+      // returning its handle. Do not admit another transaction on an uncertain client.
+      if(!remote||committing)this.#unhealthy=true;
       if(!committing&&rolledBack&&(error instanceof KnowledgeFailure||error instanceof DOMException&&(error.name==="AbortError"||error.name==="TimeoutError")))throw error;
       throw new Error(committing?"Database publication outcome uncertain; verify current knowledge before retrying.":"Database transaction unavailable.");
     }finally{

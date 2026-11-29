@@ -64,3 +64,13 @@ test("caught SQL failure cannot commit and failed rollback retires adapter",asyn
  await assert.rejects(database.transaction(async()=>true),/unavailable/);
  assert.equal(opened,1);
 });
+
+test("uncertain remote acquisition retires adapter without exposing provider details",async()=>{
+  let opened=0;
+  const database=new TursoKnowledgeDatabase({async transaction(){
+    opened++;throw new Error("private provider acquisition error");
+  }});
+  await assert.rejects(database.transaction(async()=>true),{message:"Database transaction unavailable."});
+  await assert.rejects(database.transaction(async()=>true),{message:"Database transaction unavailable."});
+  assert.equal(opened,1);
+});
