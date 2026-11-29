@@ -44,8 +44,12 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
           return result;
         }catch(error){failed=true;throw error;}finally{pending=undefined;}
       };
-      const foreignKeys=await execute("PRAGMA foreign_keys");
-      if(foreignKeys.rows.length!==1 || foreignKeys.rows[0]?.foreign_keys!==1)throw new Error("Foreign key enforcement required.");
+      // Read sessions use a database-scoped restricted credential; no mutation
+      // is permitted, and foreign-key enforcement is mandatory on write sessions.
+      if(mode==="write"){
+        const foreignKeys=await execute("PRAGMA foreign_keys");
+        if(foreignKeys.rows.length!==1 || foreignKeys.rows[0]?.foreign_keys!==1)throw new Error("Foreign key enforcement required.");
+      }
       const tx:KnowledgeTransaction={
         query:async(sql,args)=> (await execute(sql,args)).rows,
         execute:async(sql,args)=> {

@@ -130,7 +130,7 @@ Required environment configuration:
 - PMCP_RESOURCE_URL (HTTPS, /mcp)
 - PMCP_OAUTH_ISSUER, PMCP_OAUTH_JWKS_URL
 - PMCP_OAUTH_INTROSPECTION_URL, PMCP_OAUTH_INTROSPECTION_CLIENT_ID, PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET
-- TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
+- TURSO_DATABASE_URL, TURSO_AUTH_TOKEN (database-scoped read-write JWT), TURSO_READ_ONLY_AUTH_TOKEN (distinct database-scoped read-only JWT)
 - PMCP_PORT (explicit loopback port, 1–65535), PMCP_FREE_TIER_VERIFIED=true (only after actual account-wide capacity and billing controls have been verified)
 
 - Required explicit process-lifetime application allowances: PMCP_DB_MAX_TRANSACTIONS, PMCP_DB_MAX_STATEMENTS, PMCP_DB_MAX_RETURNED_ROWS, PMCP_DB_MAX_AFFECTED_ROWS, PMCP_DB_MAX_ACCOUNTED_BYTES (positive decimal integers; allocate from verified remaining capacity with headroom). No production default allocation.
@@ -142,7 +142,7 @@ Use one dedicated remote Turso database named pmcp. No local security databases 
 
 ## Deployment acceptance (not yet performed)
 
-Before authorizing any live deployment, verify the actual Free plan, organization-wide remaining allowances, disabled paid overages and exhaustion behavior; confirm the single dedicated `pmcp` database uses the new Turso Database engine. Do not provision or modify the account without explicit approval. Verify actual SDK transaction behavior, foreign keys, query-only reads, transactional DDL, catalog compatibility, rollback and uncertain commit handling, using approved test data only. Verify the real OAuth issuer, audience, JWKS rotation, revocation and outage behavior, then validate the HTTPS reverse proxy and external MCP client. Confirm shutdown and cleanup under network failure. Do not use real credentials in CI or repository files. The local acceptance test uses signed JWTs, mocked external OAuth HTTP responses and in-memory SQLite; it is not a live deployment test.
+Before authorizing any live deployment, verify the actual Free plan, organization-wide remaining allowances, disabled paid overages and exhaustion behavior; confirm the single dedicated `pmcp` database uses the new Turso Database engine. Do not provision or modify the account without explicit approval. Verify actual SDK transaction behavior, foreign keys on writes, credential-enforced reads, transactional DDL, catalog compatibility, rollback and uncertain commit handling, using approved test data only. Verify the real OAuth issuer, audience, JWKS rotation, revocation and outage behavior, then validate the HTTPS reverse proxy and external MCP client. Confirm shutdown and cleanup under network failure. Never store real credentials in repository files; only the explicitly approved manual live acceptance workflow receives the database-scoped GitHub Actions secrets. The local acceptance test uses signed JWTs, mocked external OAuth HTTP responses and in-memory SQLite; it is not a live deployment test.
 
 ## Remaining work
 

@@ -12,12 +12,25 @@ type NativeSession={
 /** Native Turso Cloud sessions, one session per interactive transaction. */
 export class TursoSessionClient {
   readonly #options:Options;
+  readonly #readToken:string;
   readonly #session:(options:Options)=>NativeSession;
-  constructor(config:{url:string;authToken:string},timeout=5000,session:(options:Options)=>NativeSession=options=>new Session(options)){
+  constructor(config:{url:string;authToken:string;readOnlyAuthToken:string},timeout=5000,session:(options:Options)=>NativeSession=options=>new Session(options)){
     const url=new URL(config.url);
-    if(!["https:","libsql:","turso:"].includes(url.protocol)||url.username||url.password||url.search||url.hash||!url.hostname||!config.authToken)throw new Error("Remote Turso configuration required.");
+    if(!["https:","libsql:","turso:"].includes(url.protocol)||url.username||url.password||url.search||url.hash||!url.hostname||!config.authToken||!config.readOnlyAuthToken||config.authToken===config.readOnlyAuthToken)throw new Error("Remote Turso configuration required.");
     if(!Number.isSafeInteger(timeout)||timeout<1||timeout>30000)throw new Error("Invalid Turso query timeout.");
     this.#options={url:config.url,authToken:config.authToken,defaultQueryTimeout:timeout};
+    this.#readToken=config.readOnlyAuthToken;
+    // Check the provider-issued credential roles before routing. These local
+    // claims are not signature verification; Turso must authenticate each JWT.
+    const claims=(token:string)=>{
+      try{
+        const parts=token.split(".");
+        if(parts.length!==3||parts.some(part=>!part||!/^[-_A-Za-z0-9]+$/.test(part)))throw new Error();
+        return JSON.parse(Buffer.from(parts[1]!,"base64url").toString("utf8"));
+      }catch{throw new Error("Invalid Turso credential format.");}
+    };
+    const write=claims(config.authToken),read=claims(config.readOnlyAuthToken);
+    if(write?.a!=="rw"||read?.a!=="ro"||typeof write.id!=="string"||!write.id||write.id!==read.id)throw new Error("Distinct database-scoped Turso credentials required.");
     this.#session=session;
   }
 
@@ -38,14 +51,9 @@ export class TursoSessionClient {
 
   async transaction(mode:TransactionMode){
     if(mode!=="read"&&mode!=="write")throw new Error("Invalid transaction mode.");
-    const session=this.#session({...this.#options});
+    const session=this.#session({...this.#options,authToken:mode==="read"?this.#readToken:this.#options.authToken});
     try{
-      await session.sequence("PRAGMA foreign_keys=ON");
-      if(mode==="read"){
-        await session.sequence("PRAGMA query_only=1");
-        const result=await session.execute("PRAGMA query_only",[]);
-        if(result.rows.length!==1||result.rows[0]?.query_only!==1)throw new Error("Read-only enforcement required.");
-      }
+      if(mode==="write")await session.sequence("PRAGMA foreign_keys=ON");
       await session.sequence(mode==="write"?"BEGIN IMMEDIATE":"BEGIN");
       if(!session.inTransaction)throw new Error("Remote transaction unavailable.");
       const active=()=>{if(!session.inTransaction)throw new Error("Remote transaction lost.");};

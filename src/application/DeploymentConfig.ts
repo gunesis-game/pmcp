@@ -19,8 +19,10 @@ export class DeploymentConfig {
     if(!["libsql:","turso:","https:"].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error("Remote Turso database URL required.");
     const origins=env.PMCP_ALLOWED_ORIGINS===undefined||env.PMCP_ALLOWED_ORIGINS===""?[]:env.PMCP_ALLOWED_ORIGINS.split(",");
     if(origins.length>32)throw new Error("Too many allowed origins.");
+    const authToken=required("TURSO_AUTH_TOKEN"),readOnlyAuthToken=required("TURSO_READ_ONLY_AUTH_TOKEN");
+    if(authToken===readOnlyAuthToken)throw new Error("Distinct Turso credentials required.");
     return {resource,issuer,jwksUri,origins,
       introspection:{endpoint,clientId:required("PMCP_OAUTH_INTROSPECTION_CLIENT_ID"),clientSecret:required("PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET")},
-      turso:{url:databaseUrl,authToken:required("TURSO_AUTH_TOKEN")}};
+      turso:{url:databaseUrl,authToken,readOnlyAuthToken}};
   }
 }

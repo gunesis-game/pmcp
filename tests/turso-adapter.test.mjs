@@ -132,12 +132,12 @@ test("read mode reaches remote client and rejects mutation attempts even if caug
   const {calls,database}=remote();
   const bounded=new BoundedKnowledgeDatabase(database);
   await bounded.transaction(tx=>tx.query("SELECT 1"),undefined,"read");
-  assert.deepEqual(calls,["read",{sql:"PRAGMA foreign_keys",args:[]},{sql:"SELECT 1",args:[]},"commit","close"]);
+  assert.deepEqual(calls,["read",{sql:"SELECT 1",args:[]},"commit","close"]);
   calls.length=0;
   await assert.rejects(database.transaction(async tx=>{
     try{await tx.execute("INSERT INTO data VALUES (1)");}catch{}
   },undefined,"read"),/unavailable/);
-  assert.deepEqual(calls,["read",{sql:"PRAGMA foreign_keys",args:[]},"rollback","close"]);
+  assert.deepEqual(calls,["read","rollback","close"]);
 });
 
 test("SQLite read transaction blocks SQL mutations and restores write mode",async()=>{

@@ -3,15 +3,19 @@ import {test} from "node:test";
 import {TursoSessionClient} from "../src/storage/TursoSessionClient.ts";
 import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
 
-function fake({readOnly=1,lose=false}={}){
+const token=(a,id="database")=>["e30",Buffer.from(JSON.stringify({a,id})).toString("base64url"),"c2ln"].join(".");
+const config={url:"https://pmcp.example",authToken:token("rw"),readOnlyAuthToken:token("ro")};
+
+function fake({lose=false}={}){
  const calls=[];
- const client=new TursoSessionClient({url:"https://pmcp.example",authToken:"test"},5000,options=>{
+ const client=new TursoSessionClient(config,5000,options=>{
   assert.equal(options.defaultQueryTimeout,5000);
+  calls.push(options.authToken===config.readOnlyAuthToken?"restricted credential":"write credential");
   let active=false;
   return {
    get inTransaction(){return active;},
    async sequence(sql){calls.push(sql);if(sql.startsWith("BEGIN"))active=true;else if(sql==="COMMIT"||sql==="ROLLBACK")active=false;},
-   async execute(sql,args){calls.push([sql,args]);if(lose&&sql==="SELECT 1")active=false;return {rows:sql==="PRAGMA foreign_keys"?[{foreign_keys:1}]:sql==="PRAGMA query_only"?[{query_only:readOnly}]:[],rowsAffected:0};},
+   async execute(sql,args){calls.push([sql,args]);if(lose&&sql==="SELECT 1")active=false;return {rows:sql==="PRAGMA foreign_keys"?[{foreign_keys:1}]:[],rowsAffected:0};},
    async close(){calls.push("close");}
   };
  });
@@ -21,13 +25,13 @@ function fake({readOnly=1,lose=false}={}){
 test("native session adapter binds parameters and verifies read-only enforcement",async()=>{
  const {calls,database}=fake();
  await database.transaction(tx=>tx.query("SELECT ?",["value"]),undefined,"read");
- assert.deepEqual(calls,["PRAGMA foreign_keys=ON","PRAGMA query_only=1",["PRAGMA query_only",[]],"BEGIN",["PRAGMA foreign_keys",[]],["SELECT ?",["value"]],"COMMIT","close"]);
+ assert.deepEqual(calls,["restricted credential","BEGIN",["SELECT ?",["value"]],"COMMIT","close"]);
 });
 
-test("native session refuses unverified read-only mode and retires on lost transaction",async()=>{
- const read=fake({readOnly:0});
- await assert.rejects(read.database.transaction(async()=>true,undefined,"read"),/unavailable/);
- assert.ok(!read.calls.includes("BEGIN"));
+test("native session refuses invalid restricted credentials and retires on lost transaction",async()=>{
+ for(const readOnlyAuthToken of [undefined,token("rw"),token("ro","other"),"invalid"]){
+  assert.throws(()=>new TursoSessionClient({...config,readOnlyAuthToken}),/credential|configuration/i);
+ }
  const lost=fake({lose:true});
  await assert.rejects(lost.database.transaction(tx=>tx.query("SELECT 1")),/unavailable/);
  assert.ok(!lost.calls.includes("COMMIT"));
@@ -37,7 +41,7 @@ test("native session refuses unverified read-only mode and retires on lost trans
 test("stalled SDK cleanup retires database adapter without changing a confirmed commit",async()=>{
  let opened=0,commits=0,release;
  const blocked=new Promise(resolve=>{release=resolve;});
- const client=new TursoSessionClient({url:"https://pmcp.example",authToken:"test"},20,()=>{
+ const client=new TursoSessionClient(config,20,()=>{
   opened++;
   let active=false;
   return {
@@ -59,7 +63,7 @@ test("stalled SDK cleanup retires database adapter without changing a confirmed 
 test("failed acquisition with stalled cleanup cannot admit another remote transaction",async()=>{
  let opened=0,release;
  const blocked=new Promise(resolve=>{release=resolve;});
- const client=new TursoSessionClient({url:"https://pmcp.example",authToken:"test"},20,()=>{
+ const client=new TursoSessionClient(config,20,()=>{
   opened++;
   return {inTransaction:false,async sequence(){throw new Error("private acquisition error");},async execute(){throw new Error("unexpected");},async close(){await blocked;}};
  });
@@ -69,4 +73,10 @@ test("failed acquisition with stalled cleanup cannot admit another remote transa
   await assert.rejects(database.transaction(async()=>true),/unavailable/);
   assert.equal(opened,1);
  }finally{release();}
+});
+
+test("native session routes write credential only to write transactions with foreign keys",async()=>{
+ const {calls,database}=fake();
+ await database.transaction(tx=>tx.execute("INSERT INTO data VALUES (?)",["value"]));
+ assert.deepEqual(calls,["write credential","PRAGMA foreign_keys=ON","BEGIN IMMEDIATE",["PRAGMA foreign_keys",[]],["INSERT INTO data VALUES (?)",["value"]],"COMMIT","close"]);
 });
