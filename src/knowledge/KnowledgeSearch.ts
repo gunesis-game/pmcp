@@ -134,7 +134,11 @@ export class KnowledgeSearch {
         else if(!direct)lines.push("","Inspect the exact referenced knowledge before editing.");
         blocks.push(lines.join("\n"));
       }else{
-        const excerpt=[...item.payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join("")
+        const payload=[...item.payload];
+        // Locate the match in the original text before normalizing whitespace.
+        const offset=query?item.payload.toLowerCase().indexOf(query):-1;
+        const start=offset<0?0:Math.max(0,[...item.payload.slice(0,offset)].length-32);
+        const excerpt=payload.slice(start,start+160).join("").replace(/[\r\n\t]+/g," ")
           .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
         let size:string|number="unknown";
         if(this.#source.snapshot){

@@ -175,3 +175,15 @@ test("filtered search continuation preserves order across collections and kinds"
   assert.fail("Search continuation did not terminate.");
  }finally{db.close();}
 });
+
+test("search excerpt includes a payload match beyond the initial excerpt window",async()=>{
+ const {db,search}=await fixture();
+ try{
+  await search.write(identity,{operation:"create",markdown:"# Collection: excerpts\n\n## Context: detail\n\n"+"Background ".repeat(30)+"DistinctiveNeedle follows.\n"});
+  const result=await search.search(identity,{query:"distinctiveneedle",scope:["excerpts"],kinds:["context"]});
+  assert.match(result,/## Result: excerpts#context\/detail/);
+  const excerpt=result.trimEnd().split("\n\n").at(-1);
+  assert.match(excerpt,/DistinctiveNeedle/);
+  assert.ok([...excerpt].length<=160);
+ }finally{db.close();}
+});
