@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "write_knowledge",
-  "description": "Consult write_guide first or incur a full retry. Submit explicit changes to one collection.",
+  "description": "Consult write_guide first or incur a full retry; fetch it again if its instructions are unavailable. Submit explicit changes to one collection; omitted associations in updates are preserved.",
   "type": "object",
   "properties": {
     "operation": {
