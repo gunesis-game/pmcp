@@ -34,6 +34,17 @@ try{
  for(const key of ["a","p","permissions","authorization","scope","id","db","database","exp"]){
   console.log("JWT claim "+key+": "+(Object.hasOwn(full.payload,key)?"full present":"full absent")+", "+(Object.hasOwn(restricted.payload,key)?"restricted present":"restricted absent"));
  }
+ // Known legacy libSQL authorization values are ro and rw. This is
+ // diagnostic only, not a signature check or an assumption of cloud support.
+ const classify=value=>value==="ro"?"read-only":value==="rw"?"read-write":"other";
+ console.log("Full-access authorization claim: "+classify(full.payload.a));
+ console.log("Restricted authorization claim: "+classify(restricted.payload.a));
+ console.log("Database identity claims match: "+(JSON.stringify(full.payload.id)===JSON.stringify(restricted.payload.id)?"yes":"no"));
+ stage="credential authorization claim";
+ assert.equal(classify(full.payload.a),"read-write");
+ assert.equal(classify(restricted.payload.a),"read-only");
+ assert.ok(Object.hasOwn(full.payload,"id")&&Object.hasOwn(restricted.payload,"id"));
+ assert.equal(JSON.stringify(full.payload.id),JSON.stringify(restricted.payload.id));
  // Test provider authorization independently of transaction mode.
  const options={url,authToken,defaultQueryTimeout:5000};
  const table="pmcp_acceptance_"+randomUUID().replaceAll("-","");
@@ -140,6 +151,19 @@ try{
    try{
     await session.execute(ddl,[]);
     console.log("FAIL: restricted token accepted the valid write");
+    try{
+    const visible=await session.execute("SELECT name FROM sqlite_schema WHERE name=?",[table]);
+    console.log("Restricted DDL visible inside transaction: "+(visible.rows.length===1?"yes":"no"));
+    // Only touch the uniquely named probe table created in this transaction.
+    // Never commit and never use a real knowledge table for this diagnostic.
+    if(visible.rows.length===1&&session.inTransaction){
+     try{
+      const result=await session.execute("INSERT INTO "+table+" (id) VALUES (?)",[1]);
+      const rows=await session.execute("SELECT id FROM "+table+" WHERE id=?",[1]);
+      console.log("Restricted DML result: "+(result.rowsAffected===1&&rows.rows.length===1&&rows.rows[0]?.id===1?"write visible":"unexpected result"));
+     }catch{console.log("Restricted DML result: rejected or unverified");}
+    }
+    }catch{console.log("Restricted DDL visibility: unverified");}
    }catch(error){
     const code=typeof error?.code==="string"?error.code:"";
     const message=typeof error?.message==="string"?error.message:"";
