@@ -1,7 +1,7 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
 **Version:** 1.14.0  
-**Status:** Contract baseline; implementation starting  
+**Status:** Contract baseline; first TypeScript implementation slice committed  
 **Target:** Cloudflare / TypeScript ESM, Node.js 26.13.1 LTS, pnpm 12.24.0.
 
 ## Purpose
@@ -87,6 +87,12 @@ The v1.13 request and rule suite previously passed 81 and 6 cases respectively. 
 ESM TypeScript modules, classes and methods, single responsibility, one exported class per implementation file. Prefer short acyclic dependency paths and explicit composition. Do not introduce frameworks or layers without need. Use a pnpm workspace, exact toolchain pins and a committed lockfile, strict ten-day minimum dependency release age, no release-age exemptions and no unapproved build scripts. CI must audit all dependencies with pnpm and fail on high or critical vulnerabilities, without ignores.
 
 Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST); preserve raw payload bytes via source positions. PMCP defines only its domain syntax, not a new Markdown parser.
+
+## Implementation status
+
+The [pnpm workspace](pnpm-workspace.yaml) contains [@pmcp/core](packages/core/). The first slice includes the CommonMark-backed [MarkdownSource](packages/core/src/markdown/MarkdownSource.ts), [CollectionReader](packages/core/src/markdown/CollectionReader.ts) for structural headings and source offsets, and [ReplacementGuard](packages/core/src/write/ReplacementGuard.ts) for exact replacement selection/removal checks. Native Node tests cover these boundaries, and an architecture test checks one exported implementation class per file and acyclic static imports. These are initial components, not a full parser, serializer or transaction engine.
+
+[PMCP CI](.github/workflows/pmcp-ci.yml) installs the pinned toolchain, enforces release age, runs pnpm audit --audit-level high, typechecks and tests. The initial lockfile is not yet generated: the authoring environment lacks pnpm and registry network access. CI can generate and upload a candidate lockfile but cannot pass the committed-lockfile gate until it is reviewed and committed. No audit or TypeScript test results are claimed yet. Run with the pinned toolchain from the repository root: pnpm install --lockfile-only (first bootstrap only), pnpm install --frozen-lockfile, pnpm audit --audit-level high, pnpm typecheck, pnpm test. Commit the generated lockfile only after review; do not weaken security settings to unblock a build.
 
 ## Implementation sequence
 
