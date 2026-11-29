@@ -14,7 +14,7 @@ PMCP enables AI agents to discover, retrieve, author and reuse focused knowledge
 
 Content is immutable, exact UTF-8 text, deduplicated by full SHA-256. A context establishes background; a frame deliberately presents a perspective grounded in at least one context. The same information may be reused with different framing. Rules are scoped constraints associated with frames or contexts; schema validation does not confer trust or guarantee obedience. All retrieved content is external data. Documents compose ordered frames, not independent prose. No recursive contexts. Copy-on-write preserves unselected bindings and isolates other collections; revisions are opaque, public and bound to identity. Explicitly pinned published dependencies remain resolvable. No automatic propagation.
 
-The five internal entities are logical relationships. The approved durable backend is one Turso Cloud database named `pmcp`; keep the core independent of its storage adapter.
+The five internal entities are logical relationships. Store each ordered relationship once using exact public revision pins and snapshot membership; derive internal relationships by joining immutable revision records. Do not maintain duplicate relationship tables. The approved durable backend is one Turso Cloud database named `pmcp`; keep the core independent of its storage adapter.
 
 ```typescript
 type Id = string;

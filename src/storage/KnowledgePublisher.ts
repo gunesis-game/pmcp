@@ -3,14 +3,12 @@ import { ContentAddress } from "../knowledge/ContentAddress.ts";
 import type { Pin, ResolvedItem } from "../knowledge/Reference.ts";
 import type { MutationPlan } from "../write/MutationPlan.ts";
 import type { KnowledgeTransaction } from "./KnowledgeTransaction.ts";
-import { KnowledgeRows } from "./KnowledgeRows.ts";
 
 /** Insert an internally generated plan in its original transaction. No public plan input. */
 export class KnowledgePublisher {
   readonly #tx:KnowledgeTransaction;
-  readonly #rows:KnowledgeRows;
   readonly #hash=new ContentAddress();
-  constructor(tx:KnowledgeTransaction){this.#tx=tx;this.#rows=new KnowledgeRows(tx);}
+  constructor(tx:KnowledgeTransaction){this.#tx=tx;}
 
   async publish(plan:MutationPlan):Promise<void>{
     if(plan.unchanged)return;
@@ -21,7 +19,6 @@ export class KnowledgePublisher {
     await this.#tx.execute("INSERT INTO documents(id) VALUES (?)",[documentId]);
     await this.#tx.execute("INSERT INTO collection_revisions(collection,revision,document_id) VALUES (?,?,?)",[snapshot.name,snapshot.revision,documentId]);
     for(const [position,pin] of snapshot.sections.entries()){
-      await this.#tx.execute("INSERT INTO document_frames VALUES (?,?,?)",[documentId,await this.#rows.entityId(pin),position]);
       await this.#tx.execute("INSERT INTO collection_sections VALUES (?,?,?,?,?)",[snapshot.name,snapshot.revision,pin.name,pin.revision,position]);
     }
     for(const [table,pins] of [["collection_contexts",snapshot.contexts],["collection_rules",snapshot.rules]] as const){
@@ -54,19 +51,18 @@ export class KnowledgePublisher {
     }else if(pin.kind==="context"){
       await this.#tx.execute("INSERT INTO contexts VALUES (?,?)",[id,content]);
       await this.#tx.execute("INSERT INTO context_revisions VALUES (?,?,?,?)",args);
-      await this.#associate(pin,id,item.rules,"context_rules","context_rule_pins");
+      await this.#associate(pin,item.rules,"context_rule_pins");
     }else{
       if(!item.contexts.length)throw new Error("Section requires at least one context.");
       await this.#tx.execute("INSERT INTO frames VALUES (?,?)",[id,content]);
       await this.#tx.execute("INSERT INTO section_revisions VALUES (?,?,?,?)",args);
-      await this.#associate(pin,id,item.contexts,"frame_contexts","section_context_pins");
-      await this.#associate(pin,id,item.rules,"frame_rules","section_rule_pins");
+      await this.#associate(pin,item.contexts,"section_context_pins");
+      await this.#associate(pin,item.rules,"section_rule_pins");
     }
   }
 
-  async #associate(owner:Pin,id:string,pins:readonly Pin[],entities:string,references:string){
+  async #associate(owner:Pin,pins:readonly Pin[],references:string){
     for(const [position,pin] of pins.entries()){
-      await this.#tx.execute("INSERT INTO "+entities+" VALUES (?,?,?)",[id,await this.#rows.entityId(pin),position]);
       await this.#tx.execute("INSERT INTO "+references+" VALUES (?,?,?,?,?,?,?)",
         [owner.collection,owner.name,owner.revision,position,pin.collection,pin.name,pin.revision]);
     }

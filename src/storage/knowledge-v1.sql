@@ -21,33 +21,7 @@ CREATE TABLE documents (
   id TEXT PRIMARY KEY NOT NULL
 ) STRICT;
 
-CREATE TABLE context_rules (
-  context_id TEXT NOT NULL REFERENCES contexts(id),
-  rule_id TEXT NOT NULL REFERENCES rules(id),
-  position INTEGER NOT NULL CHECK(position>=0),
-  PRIMARY KEY(context_id,position),
-  UNIQUE(context_id,rule_id)
-) STRICT;
-CREATE TABLE frame_contexts (
-  frame_id TEXT NOT NULL REFERENCES frames(id),
-  context_id TEXT NOT NULL REFERENCES contexts(id),
-  position INTEGER NOT NULL CHECK(position>=0),
-  PRIMARY KEY(frame_id,position),
-  UNIQUE(frame_id,context_id)
-) STRICT;
-CREATE TABLE frame_rules (
-  frame_id TEXT NOT NULL REFERENCES frames(id),
-  rule_id TEXT NOT NULL REFERENCES rules(id),
-  position INTEGER NOT NULL CHECK(position>=0),
-  PRIMARY KEY(frame_id,position),
-  UNIQUE(frame_id,rule_id)
-) STRICT;
-CREATE TABLE document_frames (
-  document_id TEXT NOT NULL REFERENCES documents(id),
-  frame_id TEXT NOT NULL REFERENCES frames(id),
-  position INTEGER NOT NULL CHECK(position>=0),
-  PRIMARY KEY(document_id,position)
-) STRICT;
+-- Ordered relationships are represented once, by exact snapshot membership and dependency pins below.
 
 -- Public identity is deliberately separate from shared internal entity IDs.
 -- Immutable revisions retain the original collection/name association.

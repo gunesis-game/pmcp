@@ -26,14 +26,6 @@ export class KnowledgeRows {
     return {name:collection,revision,sections:await membership("section"),contexts:await membership("context"),rules:await membership("rule")};
   }
 
-  async entityId(pin:Pin):Promise<string>{
-    const table=tables[pin.kind];
-    const row=(await this.#tx.query("SELECT "+table.id+" AS id FROM "+table.revision+" WHERE collection=? AND name=? AND revision=?",
-      [pin.collection,pin.name,pin.revision]))[0];
-    if(!row || typeof row.id!=="string")throw new Error("Referenced entity unavailable.");
-    return row.id;
-  }
-
   async lookup(ref:Reference):Promise<ResolvedItem|undefined>{
     const table=tables[ref.kind];
     let revision=ref.revision;
