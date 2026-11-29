@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { ToolCatalog } from "../src/tools/ToolCatalog.ts";
 import { RequestValidator } from "../src/tools/RequestValidator.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
-import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
+import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
 import { RuleValidator } from "../src/schema/RuleValidator.ts";
 import { SchemaValidator } from "../src/schema/SchemaValidator.ts";
@@ -68,9 +68,11 @@ test("the external validator evaluates a trusted custom 2020-12 schema and local
   assert.equal(validator.validate({ levels: ["low", "high", "extra"] }).valid, false);
 });
 
-test("MCP-shaped tool boundary rejects invalid requests before calling a handler", async () => {
+test("MCP-shaped tool boundary rejects invalid requests before calling a handler", async t => {
+  const store = new SqliteRateLimitStore(":memory:");
+  t.after(() => store.close());
   let calls = 0;
-  const boundary = new ToolBoundary(new Map([["get_knowledge", () => { calls++; return { markdown: "# Collection: authentication" }; }]]), { limiter: new RateLimiter(new MemoryRateLimitStore()), principal: "test", scopes: ["pmcp:read", "pmcp:write"] });
+  const boundary = new ToolBoundary(new Map([["get_knowledge", () => { calls++; return { markdown: "# Collection: authentication" }; }]]), { limiter: new RateLimiter(store), principal: "test", scopes: ["pmcp:read", "pmcp:write"] });
   assert.equal(boundary.listTools().tools.length, 5);
   const failure = await boundary.callTool("get_knowledge", { references: "authentication" });
   assert.equal(failure.isError, true);
