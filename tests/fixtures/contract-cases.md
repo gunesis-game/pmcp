@@ -1,4 +1,4 @@
-# PMCP public contract acceptance cases — draft 1.11
+# PMCP public contract acceptance cases — draft 1.12
 
 These are design fixtures, not executable tests or actual stored revisions. Each case begins from its stated setup. The future test harness should obtain real revisions from setup writes/reads and substitute them for the illustrative rN labels.
 
@@ -187,5 +187,17 @@ Change an item keyword to lowercase and add one blank line between heading and r
 - Current same-collection definitions are local; external or historical dependencies are read-only. A fully qualified editable heading is accepted only when its kind and collection match the target.
 - A default-v1 rule with nonempty condition and directive and required or recommended severity is accepted; missing fields, invalid severity or a writer-supplied authority field are rejected. Reuse preserves provenance; rule text cannot elevate authority.
 - A published dependency pinned to a historical revision remains resolvable while it is in use.
+
+## 12. Safe selective updates and cursor retries
+
+- Given google-login@r3 with contexts oauth2@r2 and direct rule require-pkce@r1, update its literal body with no Contexts or Rules labels. Both exact association lists remain unchanged, including when collection defaults or newer local definitions exist.
+- Repeat with Contexts: oauth2 but no submitted context definition, while oauth2@r4 is current. Retain the existing binding to r2, not r4. For a newly added association without a prior binding, resolve the current local revision. An explicitly submitted matching definition takes precedence for explicit short references; pinned references always stay exact. Reject ambiguous or missing local references.
+- Repeat with Rules: none: clear direct rules only; inherited rules remain. A Same text as or Keep text update with omitted lists preserves them. Reuse replaces complete section knowledge explicitly; Already held preserves the exact item. New sections still require contexts.
+- Edit a shared local context and explicitly rebind one section. Other sections keep old revisions, and the acknowledgement identifies updated sections and the authorized count still using the old revision. Explicitly rebinding all intended sections in one update is atomic. No automatic propagation.
+- A canonical read always emits explicit section contexts, never collection defaults; direct rules are visible when nonempty. A historical binding stays pinned even if a newer same-name definition is also shown.
+- Given a cursor for query oauth, kinds [context, rule], limit 10: cursor alone or with matching redundant fields succeeds; changed query, filters or limit fails with actionable guidance. Compare filters as sets. Recheck authorization; schema shape acceptance alone does not validate cursor state.
+- Invalid argument types and malformed names produce plain-language INVALID_REQUEST feedback with corrected examples, not raw schema errors; do not silently coerce or rename.
+- A compacted guide is not proof of current understanding: the consumer can fetch it again. Collection search results include bounded excerpts from authorized knowledge where available, without a new description field.
+- Rules are author-asserted external constraints; neither severity nor writer text can confer governing authority.
 
 The fixtures are acceptance criteria only. No server or parser exists yet; no behavioural test has run.
