@@ -6,6 +6,9 @@ import { IngressGate } from "../security/IngressGate.ts";
 import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
+import { McpSessionRegistry } from "./McpSessionRegistry.ts";
+import type { GuideConsultation } from "../security/GuideConsultation.ts";
+import type { GuideDeliveryStore } from "../security/GuideDeliveryStore.ts";
 
 type Identity = { principal: string; credentialId?: string; scopes: readonly string[]; authInfo?: McpHandlerRequestOptions["authInfo"] };
 type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
@@ -19,6 +22,7 @@ export class McpEndpoint {
   readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
   readonly #metadata: (request: Request) => Response | undefined;
+  readonly #sessions?: McpSessionRegistry;
   readonly #hosts: string[];
   readonly #origins: string[];
 
@@ -30,6 +34,7 @@ export class McpEndpoint {
     metadata: (request: Request) => Response | undefined;
     hosts: string[];
     origins: string[];
+    sessions?: { policy: GuideConsultation; store: GuideDeliveryStore; capacity?: number; ttlMs?: number; clock?: () => number };
   }) {
     if (!config.limiter || !config.concurrency || typeof config.authenticate !== "function" ||
         typeof config.metadata !== "function" || typeof config.handlersFor !== "function" || !config.hosts?.length ||
@@ -42,6 +47,7 @@ export class McpEndpoint {
     this.#handlersFor = config.handlersFor;
     this.#hosts = [...config.hosts];
     this.#origins = [...config.origins];
+    if (config.sessions) this.#sessions = new McpSessionRegistry({ ...config.sessions, limiter: config.limiter, handlers: config.handlersFor });
   }
 
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
@@ -94,6 +100,7 @@ export class McpEndpoint {
   }
 
   async #serve(request: Request, verified: Identity): Promise<Response> {
+    if (this.#sessions) return this.#sessions.fetch(request, verified);
     const handler = createMcpHandler(async context => {
       // This SDK handler is stateless; do not infer a verified session from a request header.
       // ToolBoundary refuses write tools until a verified consultation scope is supplied.
