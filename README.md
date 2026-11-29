@@ -1,6 +1,6 @@
 # PMCP — Content-Addressable Knowledge MCP Server
 
-**Version:** 1.1.0  
+**Version:** 1.2.0  
 **Status:** Draft — architecture and public capabilities  
 **Target infrastructure:** Cloudflare / TypeScript (persistence and deployment design pending)
 
@@ -20,11 +20,17 @@ Markdown is the public interchange format. The internal relational model, checks
 - Documents compose knowledge; they do not own content.
 - Context supplies the background that gives information meaning.
 - Framing deliberately selects or presents information from a particular perspective.
-- Every frame must have a context.
+- Every frame must have at least one context.
 - Rules describe explicit, independently reusable constraints.
 - Context, frame and rule payloads must be small and focused.
 - The writer performs meaningful decomposition; PMCP validates it structurally and enforces size limits.
 - PMCP resolves relationships and removes redundant payloads before presenting a document.
+- Read selectively: retrieve a document, its outline or the relevant sections without fetching unrelated knowledge.
+- Write selectively: submit only changed knowledge when updating an existing document.
+- Reuse explicitly through meaningful public references instead of reproducing unchanged content.
+- Preserve contextual meaning, rule scope and document composition when deduplicating.
+- Isolate edits: changing one document must not silently change another.
+- Public read responses must be self-explanatory and self-contained by default.
 - The public interface does not expose storage mechanics.
 - Prefer deterministic validation and simple infrastructure; do not introduce unnecessary dependencies or abstractions.
 
@@ -72,7 +78,7 @@ interface Context {
 interface Frame {
   Id: Id;
   content_Id: ContentId;
-  context_Id: Id;
+  contexts: Id[];
   rules: Id[];
 }
 
@@ -85,7 +91,7 @@ interface Document {
 ```mermaid
 erDiagram
     DOCUMENT }o--|{ FRAME : composes
-    FRAME }o--|| CONTEXT : requires
+    FRAME }o--|{ CONTEXT : requires
     FRAME }o--|| CONTENT : presents
     CONTEXT }o--|| CONTENT : explains
     FRAME }o--o{ RULE : associates
@@ -94,7 +100,7 @@ erDiagram
     RULE }o--|| CONTENT : "rule schema"
 ```
 
-Document frame order is significant. Whether an empty document is valid remains open; the diagram depicts a populated document. Rules are optional, represented by empty arrays when absent. A frame must reference exactly one existing context. Multiple frames and documents can reuse the same entities.
+Document frame order is significant. Whether an empty document is valid remains open; the diagram depicts a populated document. Rules are optional, represented by empty arrays when absent. A frame must reference one or more existing contexts, without duplicate context references. Multiple frames and documents can reuse the same entities. Direct context references are sufficient; context-to-context recursion is not part of the initial model.
 
 ### 4.1 Content
 
@@ -110,7 +116,7 @@ A rule associates a content payload with the JSON Schema that defines its valid 
 
 For example, a rule schema may define a rule identifier, severity, activation condition, directive and enforcement instruction. A concrete rule may prohibit deprecated OAuth2 implicit authorization flows and require Authorization Code Flow with PKCE instead.
 
-PMCP validates a rule payload against its referenced schema. It does not hardcode a universal rule vocabulary or claim to enforce arbitrary AI behaviour merely by returning a rule. The schema defines structure; the consumer interprets the constraint. Semantic rule conflict handling remains a design question.
+PMCP validates a rule payload against its referenced schema. It does not hardcode a universal rule vocabulary or claim to enforce arbitrary AI behaviour merely by returning a rule. The schema defines structure; the consumer interprets the constraint. Context and frame rules are additive and must retain their scope. PMCP should report conflicts that can be detected deterministically from supported rule structures, without silently overriding rules or claiming to detect all semantic contradictions. The precise conflict representation and handling remain open.
 
 Rules should address one constraint each. Multiple small rules can be associated with a context or frame without combining unrelated directives into a single payload.
 
@@ -122,11 +128,11 @@ Contexts are independently reusable and may be referenced by multiple frames. A 
 
 ### 4.4 Frame
 
-A frame references one payload, exactly one context and zero or more rules. It represents a deliberate perspective on the contextual subject.
+A frame references one payload, one or more contexts and zero or more rules. It represents a deliberate perspective grounded in those contexts. Multiple focused contexts should be reused rather than merged into an oversized context. Every reference must resolve, and duplicate context references are invalid.
 
 Frames may share payloads but differ in context or rules. Deduplication of content must not collapse distinct framing relationships.
 
-A frame must never exist without a valid context. Context-associated and frame-associated rules must remain distinguishable. The proposed default is additive rules, without silent overrides.
+A frame must never exist without at least one valid context. Context-associated and frame-associated rules must remain distinguishable. Rules are additive, without silent overrides. The combined resolved size of a frame, its contexts and applicable rules must also be bounded; the numerical aggregate limit remains open.
 
 ### 4.5 Document
 
@@ -135,6 +141,18 @@ A document is an ordered collection of frame references. It does not own the fra
 A frame may be reused in several documents. The document's composition and order must be preserved during retrieval and writing.
 
 Document identifiers are public locators; internal entity IDs and checksums are not part of the public contract.
+
+### 4.6 Public knowledge references
+
+Documents, their sections and reusable knowledge must have meaningful public references so that consumers can select or reuse information without copying it byte for byte. Public references describe knowledge, not its storage identity. They are resolved internally and do not imply public CRUD operations on individual entities.
+
+The proposed starting point is document-qualified named references, with a way to pin the referenced revision. For example, `authentication#google-oauth2` could identify a section. The syntax, naming, discoverability and revision binding of reusable contexts and rules remain to be defined in the public contracts. Exact checksums still provide physical deduplication; public references provide intentional reuse without requiring semantic hashing.
+
+### 4.7 Revision and change isolation
+
+Published documents expose an opaque revision identifier representing the resolved document state, including dependencies. Updates to an existing document must support revision checking to prevent stale writes from silently overwriting newer changes. The revision format and concurrency protocol are deferred.
+
+Shared knowledge is updated using copy-on-write semantics: an edit to one document must preserve the content and relationships of other documents that reuse the original knowledge. Unchanged entities and payloads should remain referenced rather than rewritten. Reusing an existing definition must not silently mutate it. Automatic global propagation of edits is out of scope for the initial design.
 
 ## 5. Size limits and decomposition
 
@@ -151,11 +169,11 @@ Proposed initial limits (subject to confirmation before implementation):
 
 The generic content store is not responsible for role-specific limits. PMCP checks the referenced payload against the limit of every role in which it is used. A rule schema is a reusable structural definition, not a rule payload; ordinary transport and resource safety limits still apply.
 
-Oversized context, frame or rule content must be rejected with actionable feedback. PMCP must not silently truncate, summarize or automatically split it. The writer must reorganize the information into more focused contexts, frames or rules.
+Oversized context, frame or rule content must be rejected with actionable feedback identifying the public section or named knowledge item, actual UTF-8 size and applicable limit. The writing guide may provide approximate English word equivalents as guidance only; UTF-8 byte length is authoritative and varies by language and script. PMCP must not silently truncate, summarize or automatically split it. The writer must reorganize the information into more focused contexts, frames or rules.
 
 Size compliance does not by itself guarantee semantic atomicity. The writing guide should teach authors to keep each entity focused on one meaningful concern.
 
-Individual limits do not bound the total size of a resolved document. Aggregate document and response limits remain to be designed.
+Individual limits do not bound the total size of a resolved document or selected section. Aggregate resolved-frame, document and response limits must be defined before implementation. Oversized reads must not silently omit required context or rules; the consumer should be directed to a smaller valid selection or receive a clear error. Actual serialized byte sizes may be reported to support retrieval decisions. PMCP does not estimate or manage model-specific consumption.
 
 ## 6. Public boundary
 
@@ -164,12 +182,14 @@ The MCP and public API expose the same five knowledge operations. There are no p
 | Operation | Purpose | Session prerequisite |
 | --- | --- | --- |
 | `search_guide` | Explain how to express search intent | None |
-| `search_document` | Discover relevant documents | Consult the search guide |
-| `get_document` | Retrieve a resolved canonical Markdown document | None |
+| `search_document` | Discover relevant documents and sections | To be decided with the search contract |
+| `get_document` | Retrieve an outline, complete document or selected sections | None |
 | `write_guide` | Explain how to author valid documents | None |
-| `write_document` | Submit canonical Markdown for validation and persistence | Consult the writing guide |
+| `write_document` | Create or selectively update a document using canonical Markdown | Consult the writing guide |
 
-The consumer understands documents, meaningful authoring concepts, the guide instructions and public document identifiers. It does not need to understand the internal entity model, checksums, reference tables, indexing, ranking or storage.
+The five operation names are stable. Their method signatures, request parameters, response formats and guide specifications remain open. New retrieval and authoring capabilities belong within these operations, not additional tools.
+
+The consumer understands documents, meaningful authoring concepts, the guide instructions and public knowledge references. It does not need to understand the internal entity model, checksums, reference tables, indexing, ranking or storage.
 
 The tables and types in this README describe the architecture for implementers; they are not the guides delivered to consumers.
 
@@ -199,23 +219,25 @@ Discovers relevant documents from the consumer's expressed search intent.
 
 PMCP may use knowledge, context, framing, rules and their relationships internally to determine relevance. The consumer does not select internal tables, traverse relationships or supply internal references.
 
-Results should identify relevant documents and provide sufficient concise information to choose which ones to retrieve. They must not automatically expand full document content. Duplicate document results must be removed.
+Results should identify relevant documents, concise descriptions, matching section references and meaningful reusable knowledge references where applicable, allowing consumers to discover knowledge for retrieval or reuse. Report actual resolved byte sizes where available and useful, clearly identifying the retrieval scope; do not substitute estimates of model-specific consumption. Results must not automatically expand full document or section content. Duplicate document results must be removed while retaining distinct useful matches.
 
 The query interface, supported intent expressions, matching and ranking mechanisms, result representation and limits are deliberately unspecified at this stage.
 
 ### 6.3 get_document
 
-Retrieves a document using its public identifier and returns canonical Markdown.
+Retrieves a document using its public identifier or a selected section using a public reference. It must support an outline-only view, full-document retrieval and targeted section retrieval without requiring additional public methods. An outline is a navigation view, not a substitute for resolved knowledge. Exact selection parameters and result limits are deferred.
 
-Internally, PMCP resolves the document's frames, their required contexts, associated rules and referenced content. Repeated resolved references and identical payloads are deduplicated before serialization.
+Internally, PMCP resolves the selected frames, their required contexts, associated rules and referenced content. Repeated resolved references and identical payloads are deduplicated before canonical Markdown serialization. Partial retrieval must include the context and applicable rules necessary to interpret the selected knowledge. Concise back-reference labels at each frame must preserve associations when shared definitions appear elsewhere in the response.
+
+Every resolved read is self-contained by default. Do not assume a consumer still holds knowledge returned by a previous call or session. Cross-request omission based on explicitly known, versioned references is deferred.
 
 Deduplication must preserve distinct perspectives, context and rule associations, document composition and order. Different frames referencing identical content must not be merged solely because of that content identity.
 
-The response exposes meaningful knowledge, not a dump of the relational model. Consumers do not perform additional internal entity lookup calls.
+The response exposes meaningful knowledge, not a dump of the relational model. Consumers do not perform additional internal entity lookup calls. It must be intelligible without either guide, provide public references and the document revision, and clearly label contexts, frames and the rules that apply to them. Lightweight revision checking and conditional retrieval are candidates for the final signature.
 
 ### 6.4 write_guide
 
-Returns a concise, versioned guide describing the canonical Markdown authoring format, required context for framing, content size limits, focused knowledge decomposition, rule authoring and validation feedback.
+Returns a concise, versioned guide describing the canonical Markdown authoring format, required contexts for framing, content size limits, focused knowledge decomposition, rule authoring, reference reuse, partial edits, revision checking and validation feedback.
 
 The guide must contain enough information for a consumer to create valid documents without understanding PMCP's internal storage or relationships as database mechanics.
 
@@ -223,21 +245,21 @@ Its exact syntax and examples will be finalized with the canonical Markdown gram
 
 ### 6.5 write_document
 
-Accepts canonical Markdown authored by a consumer that has consulted the writing guide in the current session.
+Accepts canonical Markdown authored by a consumer that has consulted the writing guide in the current session. It must support creating documents, replacing documents and targeted changes to existing sections (including adding, replacing and removing sections) without resubmitting unrelated content. Exact mutation syntax and method signatures are deferred.
 
 PMCP is responsible for parsing the submitted document, validating its structure, required associations, size limits and applicable rule schemas, resolving or creating content identities, deduplicating payloads and persisting a valid document.
 
 The writer is responsible for the meaning and decomposition of the submitted knowledge. PMCP must not silently rewrite the author's information.
 
-A rejected write must not leave a partially published document. The concrete write interface, update semantics, shared-entity conflict behaviour, concurrency and persistence mechanics remain to be designed.
+A rejected write must not leave a partially published document. Validation must cover the resulting document and its dependencies, not only the submitted fragment. Unchanged content and references must be preserved. Writes must follow revision checking and copy-on-write isolation, and validation errors must be concise and actionable using public knowledge names, not internal identifiers or stack traces. The concrete write interface, update semantics, concurrency protocol and persistence mechanics remain to be designed.
 
 ## 7. Guide consultation
 
-Before the first search in a session, the consumer must request search_guide. Before the first write in a session, it must request write_guide. These are independent prerequisites: reading one guide does not satisfy the other.
+Before the first write in a session, the consumer must request write_guide. The search_guide operation remains available; whether consultation is mandatory before searching will be decided with the search language. If the tool description is sufficient for simple searches, the search guide may be optional. If the search language requires a separate contract, consultation may be required. Consulting one guide does not satisfy any prerequisite associated with the other.
 
 Reading a document does not require either guide.
 
-A guide is consulted once per session; the proposed default is to require consultation again if its version changes. The server should enforce the prerequisite rather than rely solely on a tool description. A successful guide request demonstrates consultation, not comprehension.
+Where consultation is required, a guide is consulted once per session; the proposed default is to require consultation again if its version changes. The server should enforce mandatory prerequisites rather than rely solely on a tool description. A successful guide request demonstrates consultation, not comprehension. Guide version compatibility and proof of consultation are distinct concerns; a version field alone does not establish that a guide has been requested.
 
 Session identity, guide versioning and enforcement across MCP and the public API are open implementation decisions. No additional public knowledge operation is required for them.
 
@@ -253,8 +275,12 @@ The format must be:
 - Deterministic and unambiguous.
 - Capable of representing context, framing, rules and composition without exposing the internal storage model.
 - Deduplicated without losing meaning or associations.
-- Suitable for lossless read-modify-write workflows.
+- Suitable for lossless read-modify-write and selective update workflows, without requiring the consumer to regenerate unchanged payloads.
+- Self-explanatory on reads through clear headings, labels and public back-references.
+- Able to reference reusable knowledge explicitly, including its revision where needed.
 - Strictly parseable and validatable.
+
+Rules must be presented as readable constraints, clearly distinguishing context-level and frame-level applicability. Preserve conditions, directives, severity, alternatives and relevant enforcement semantics rather than reducing rules to ambiguous one-line summaries. Rule schemas are normally hidden on reads; the authoring contract must support lossless reuse of unchanged rules and a validated representation for new or edited rules.
 
 The exact grammar and layout are deliberately deferred. In particular, payload boundaries, escaping, how reusable knowledge is expressed, rule representation and how rule schemas are identified in the public format must be resolved before implementing the parser or serializer.
 
@@ -272,13 +298,15 @@ Storage layout, schema files, ingestion from GitHub Markdown, indexing, publicat
 
 This draft establishes the architectural foundation and public capability boundary. It does not finalize the mechanics behind the tools.
 
-1. Design the search language and search result contract together with search_guide.
-2. Design the canonical Markdown grammar, write interface and validation feedback together with write_guide.
-3. Specify get_document resolution, deduplication and serialization against the same grammar.
-4. Finalize guide consultation and session behaviour for MCP and the public API.
-5. Finalize size limits, rule handling, shared-entity updates and persistence.
+1. Design the search language, public reference discovery, result contract and search_guide consultation policy together.
+2. Design the canonical Markdown grammar, partial and full write interfaces, reuse syntax and validation feedback together with write_guide.
+3. Specify get_document outline, full and selective retrieval, deduplication, self-contained serialization and response limits against the same grammar.
+4. Finalize guide consultation, compatibility and session behaviour for MCP and the public API.
+5. Finalize revision checking, reference pinning, copy-on-write, size limits, rule representation and conflict handling, and persistence.
 6. Define formal schemas, tests, storage layout and deployment.
+
+Deferred beyond the initial design: cross-request deduplication, automatically returning matching knowledge payloads during search, recursive contexts and automatic propagation of shared edits.
 
 Do not add public operations or internal abstractions merely to anticipate hypothetical requirements.
 
-**Five public operations. Five internal entities. One canonical knowledge interchange format. Simplicity first.**
+**Five public operations. Five internal entities. One canonical knowledge interchange format. Small knowledge, small reads, small writes. Simplicity first.**
