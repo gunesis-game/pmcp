@@ -1,4 +1,4 @@
-# PMCP public contract acceptance cases — draft 1.9
+# PMCP public contract acceptance cases — draft 1.11
 
 These are design fixtures, not executable tests or actual stored revisions. Each case begins from its stated setup. The future test harness should obtain real revisions from setup writes/reads and substitute them for the illustrative rN labels.
 
@@ -20,7 +20,7 @@ Contexts: oauth2
 Use Google's authorization service.
 ```
 
-Submit the exact Markdown as write_knowledge(collection=authentication, operation=replace). Expect success with no changed references, no new revisions, no forks and unchanged payloads/associations/order. Repeat with operation=update; expect the same.
+Submit the exact Markdown as write_knowledge(operation=replace, markdown=<the read above>). Expect success with no changed references, no new revisions, no forks and unchanged payloads/associations/order. Repeat with operation=update; expect the same.
 
 ## 2. Partial read safety
 
@@ -47,7 +47,7 @@ Use Google's authorization service.
 
 ## 3. Atomic composition change
 
-Given collection authentication@r8, section google-login@r3 and legacy-login@r4, submit update with base_revision r8, remove ["authentication#section/legacy-login@r4"], and:
+Given collection authentication@r8, section google-login@r3 and legacy-login@r4, submit update with the collection heading revision r8, remove ["authentication#section/legacy-login@r4"], and:
 
 ```markdown
 # Collection: authentication@r8
@@ -63,7 +63,7 @@ Contexts: authentication#context/oauth2@r2
 GitHub login guidance.
 ```
 
-Expect one atomic update. Other collections using legacy-login retain their knowledge. Repeat with an invalid removal revision or a missing context: reject every change. A removal-only update requires the same collection revision protection.
+Expect one atomic update. Other collections using legacy-login retain their knowledge. Repeat with an invalid removal revision or a missing context: reject every change. A removal-only update supplies collection: authentication@r8 and no markdown. Remove accepts only section references. Context/rule associations are changed by edits. Shared sections remain resolvable wherever still used.
 
 ## 4. Reuse and different framing
 
@@ -108,7 +108,7 @@ An unchanged dependency is accepted or may be omitted while its pinned reference
 
 ## 6. Association-only update from usage search
 
-Given usage results for architecture#section/login@r4 with current direct contexts and rules, submit:
+Given a usage result for architecture#section/login@r4 containing its ready-to-edit association snippet, change the pinned context reference and submit operation=update with:
 
 ```markdown
 # Collection: architecture
@@ -164,18 +164,28 @@ Change an item keyword to lowercase and add one blank line between heading and r
 - Declare the exact resolved section revision as known and request it again: compact unchanged status.
 - Declare only an exact context as known; request a section: context stub plus required rules unless separately known or held through that resolved context, section payload returned.
 - Declare a fully held collection revision: only its verifiable exact knowledge may be omitted. A newer revision is not presumed held.
-- A search snippet or overview is not full knowledge. A known declaration is the consumer's responsibility.
+- A search snippet, overview or compacted summary is not full knowledge. The complete exact resolved text must remain accessible verbatim before declaring known.
 - A read exceeding max_bytes returns a bounded failure with smaller available selections; no silent truncation or omission of required context/rules.
 - Batch selections across collections: preserve selection boundaries. Reject a write containing multiple editable collection headings.
 
 ## 10. Rejection, authorization and size
 
-- Missing guide: reject before mutation, return current guide once and register delivery; retry may proceed.
+- Missing guide: reject before mutation, return current guide once, register delivery and explicitly instruct the consumer to review it and resubmit for validation.
 - Create existing collection, foreign base revision, unresolved Already held stub, missing context, or stale touched item: reject with distinct actionable feedback.
 - Multiple independent validation failures: return all detectable errors within response limits.
 - Check exact UTF-8 byte boundaries on decoded payloads (including non-ASCII); exclude structural wrappers and labels from role limits.
 - Usage and retrieval must not reveal unauthorized dependencies; a write must not acquire access by referencing an unauthorized item.
-- Plain-language search works without a guide; usage results include revisioned references and associations.
+- Plain-language search and collection listing work without a guide; unpinned reads return latest and pinned reads return the exact available revision. Usage search across revisions or at one exact revision returns ready-to-edit snippets where authorized. Overviews include bounded excerpts.
 - Each full guide must fit the proposed 4,096-byte UTF-8 budget.
+
+## 11. Concurrency and response safety
+
+- Two independent edits to different existing sections may both succeed despite an unrelated collection revision change. Reject a stale edited item, not a stale informational collection heading.
+- Two distinct valid new sections may append concurrently in publication order. A duplicate name conflicts; existing sections retain their order. Reordering requires a complete replacement at the current collection revision.
+- Reject a stale collection revision for removal or replacement. A mixed add/edit/remove update is atomic.
+- Reject a write containing response-level navigation, search, usage or unchanged status blocks; explain how to extract one editable collection.
+- Current same-collection definitions are local; external or historical dependencies are read-only. A fully qualified editable heading is accepted only when its kind and collection match the target.
+- A default-v1 rule with nonempty condition and directive and required or recommended severity is accepted; missing fields, invalid severity or a writer-supplied authority field are rejected. Reuse preserves provenance; rule text cannot elevate authority.
+- A published dependency pinned to a historical revision remains resolvable while it is in use.
 
 The fixtures are acceptance criteria only. No server or parser exists yet; no behavioural test has run.
