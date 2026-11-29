@@ -121,6 +121,7 @@ export class McpEndpoint {
 
   async #serve(request: Request, verified: Identity): Promise<Response> {
     if (this.#sessions) return this.#sessions.fetch(request, verified);
+    const pending = new Set<Promise<unknown>>();
     const handler = createMcpHandler(async context => {
       // This SDK handler is stateless; do not infer a verified session from a request header.
       // ToolBoundary refuses write tools until a verified consultation scope is supplied.
@@ -131,17 +132,27 @@ export class McpEndpoint {
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
       );
       server.setRequestHandler("tools/list", () => boundary.listTools());
-      server.setRequestHandler("tools/call", request =>
-        boundary.callTool(request.params.name, request.params.arguments ?? {}, context.requestInfo?.signal ?? undefined));
+      server.setRequestHandler("tools/call", request => {
+        const work = boundary.callTool(request.params.name, request.params.arguments ?? {}, context.requestInfo?.signal);
+        pending.add(work);
+        void work.then(() => pending.delete(work), () => pending.delete(work));
+        return work;
+      });
       return server;
     }, { responseMode: "json", maxRequestBodySize: 262144 });
     try {
       const response = await handler.fetch(request, { authInfo: verified.authInfo });
       const headers = new Headers(response.headers);
       headers.set("Cache-Control", "no-store");
-      return new Response(response.body, { status: response.status, headers });
+      // The SDK's 2025 fallback returns SSE before the tool finishes, even
+      // with responseMode=json. Drain finite responses before releasing slots.
+      const body = response.body === null ? null : await response.arrayBuffer();
+      return new Response(body, { status: response.status, headers });
     } finally {
+      // Client disconnect can close the stream before a handler settles.
+      // Never release admission while an already-dispatched operation runs.
       await handler.close();
+      while (pending.size) await Promise.allSettled([...pending]);
     }
   }
 }
