@@ -17,8 +17,8 @@ export class KnowledgeRows {
     return (await this.#tx.query("SELECT 1 AS allowed FROM collection_permissions WHERE collection=? AND principal=? AND action=?",[collection,principal,action])).length===1;
   }
 
-  async snapshot(collection:string):Promise<CollectionSnapshot|undefined>{
-    const head=(await this.#tx.query("SELECT revision FROM collection_heads WHERE collection=?",[collection]))[0];
+  async snapshot(collection:string, exactRevision?:string):Promise<CollectionSnapshot|undefined>{
+    const head=(await this.#tx.query(exactRevision===undefined?"SELECT revision FROM collection_heads WHERE collection=?":"SELECT revision FROM collection_revisions WHERE collection=? AND revision=?",exactRevision===undefined?[collection]:[collection,exactRevision]))[0];
     if(!head)return undefined;
     const revision=String(head.revision);
     const membership=async(kind:Kind)=>{
