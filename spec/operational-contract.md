@@ -57,3 +57,7 @@ NodeHttpListener binds 127.0.0.1 only for use behind a trusted TLS terminator, s
 
 
 Knowledge retrieval and search explicitly request read-mode transactions; publication retains write mode. The remote adapter still admits only one active transaction, requires foreign keys and relies on the selected official SDK to enforce read-only SQL and snapshot isolation. The SQLite test adapter uses query_only for read transactions and restores write access on exit. Live provider verification remains required.
+
+
+### Explicit initial schema migration
+KnowledgeMigration applies only the bundled version-1 SQL in one write transaction, records PRAGMA user_version, and checks the expected non-internal schema object names. It accepts a repeat initialization of version 1 without DDL or data changes, rejects unknown versions and nonempty unversioned databases, and rolls back failures. The object-name check is not a full schema integrity audit. Native SQLite tests verify repeatability and rollback; actual Turso support for transactional DDL, user_version and sqlite_schema must be verified before startup integration or remote execution. No automatic adoption of existing schemas, destructive migrations, or live database access is authorized by this implementation.
