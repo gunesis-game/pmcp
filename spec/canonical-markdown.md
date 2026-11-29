@@ -1,4 +1,4 @@
-# Canonical Markdown — PMCP draft 1.9
+# Canonical Markdown — PMCP draft 1.11
 
 This is the proposed lexical and semantic contract for knowledge reads and writes. It refines README §8. Examples use illustrative revisions, not real stored knowledge. The parser and serializer have not yet been implemented.
 
@@ -15,7 +15,7 @@ item       = name "#" kind "/" name [ "@" revision ]
 local      = name [ "@" revision ]
 ```
 
-Revision strings are opaque, bound to the full public identity and not necessarily globally unique. A pinned reference must resolve to the exact immutable revision or fail. No fallback to latest. Local names resolve only within the current collection and expected kind. An unpinned local reference must resolve to one submitted definition; an external or omitted definition requires an exact qualified reference. Forward references are permitted.
+Revision strings are opaque, bound to the full public identity and not necessarily globally unique. A pinned reference must resolve to the exact immutable revision or fail. No fallback to latest. Ordinary retrieval uses an unpinned public reference for the current version; exact references are for historical retrieval, reuse and known declarations. Every historical revision reachable from published knowledge must remain resolvable. Local names resolve only within the current collection and expected kind. An unpinned local reference must resolve to one submitted definition; an external or omitted definition requires an exact qualified reference. Forward references are permitted.
 
 ## 2. Structure
 
@@ -29,7 +29,7 @@ The only knowledge headings, at column zero and outside ordinary Markdown fences
 # Dependencies (read-only)
 ```
 
-Under Dependencies, item headings contain the fully qualified pinned item reference instead of a local name. The kind must agree with the heading. This block is optional and may appear once at the end of a knowledge response. It may include an older revision of an item in the target collection. All other Markdown headings belong to the payload.
+Under Dependencies, item headings contain the fully qualified pinned item reference instead of a local name. The kind must agree with the heading. This block is optional and may appear once at the end of a knowledge response. It may include an older revision of an item in the target collection. Current definitions belonging to the selected collection are emitted as local editable items, including when their payload is represented by an already-held stub. External or historical dependencies are emitted as read-only qualified items when not already emitted elsewhere in the batch. All other Markdown headings belong to the payload, except recognized non-knowledge response blocks at the response boundary.
 
 Each collection or item header may have single-line metadata immediately below it. Canonical output uses the exact keyword spelling below, a colon and one space, with no intervening blank line. On input, structural keyword case and horizontal spacing may vary, and one blank line before metadata is tolerated. Names and revisions are never normalized. Duplicate labels, unknown labels within an explicit metadata header, duplicate definitions or invalid associations are errors. A blank line terminates metadata and begins a payload; use an explicit literal payload when the first payload line would be confused with tolerated metadata.
 
@@ -41,9 +41,9 @@ Each collection or item header may have single-line metadata immediately below i
 | Rule | Schema, Already held |
 | Dependency items | Applicable association labels, Schema, Same text as, Already held, Reuse; never Keep text |
 
-Association lists use comma-separated references. Every section resolves at least one context. Collection Contexts provides a default only for sections lacking an explicit list. An explicit list replaces that default. Rules: none means no direct rules. Context rules apply to sections referencing that context, independently of section rules. Rule scope and conditions remain visible. Preserve the declared section order; context and rule definitions do not become sections. The canonical serializer may use defaults only where lossless.
+Association lists use comma-separated references. Every section resolves at least one context. Collection Contexts provides a default only for sections lacking an explicit list. An explicit list replaces that default. Rules: none means no direct rules. Context rules apply to sections referencing that context, independently of section rules. Rule scope and conditions remain visible. Create and replace preserve the declared section order. An update preserves the order of existing surviving sections, appends new sections in submission order and cannot reorder existing sections; reorder using a complete replace with the current collection revision. Context and rule definitions do not become sections. The canonical serializer may use defaults only where lossless.
 
-Selection: all denotes a complete collection. Partial selections use comma-separated kind/name locators (bare section names are accepted input shorthand). Read output always marks selection; new authoring may omit it. A partial view cannot replace a collection, even with explicit replace intent. An update never deletes omitted items. Navigation/status output, including overview and unchanged acknowledgements, is not an editable definition. A mixed retrieval identifies each unchanged reference separately; extracting a single collection for writing must exclude unrelated status output.
+Selection: all denotes a complete collection. Partial selections use comma-separated kind/name locators (bare section names are accepted input shorthand). Read output always marks selection; new authoring may omit it. A partial view cannot replace a collection, even with explicit replace intent. An update never deletes omitted items. Navigation/status output, including overview and unchanged acknowledgements, is not an editable definition. A mixed retrieval identifies each unchanged reference separately. Submitting a response-level status, overview, search result, usage result or multiple editable collections as a write is a VALIDATION_FAILED error with instructions to extract one collection's editable Markdown and any needed read-only dependencies. Never interpret response-level headings as mutations.
 
 ## 3. Information payloads
 
@@ -72,7 +72,7 @@ The 4,096-byte context and 2,048-byte section limits apply to the decoded UTF-8 
 
 ## 4. Reuse and updates
 
-- A normal literal body defines or edits the item's information. Existing editable headings carry base revisions. A new heading has no revision and must not collide with an existing name.
+- A normal literal body defines or edits the item's information. Existing editable headings carry base revisions. A new heading has no revision and must not collide with an existing name. An existing section/context may also be identified by a fully qualified editable heading on input only, provided its collection and kind match the target; its revision is still required. Canonical output uses local headings.
 - Same text as: exact-item-ref copies only a section or context's information, not associations or identity. Supply the target's associations independently. The source can be a section or context; the target must satisfy its own size limit.
 - Reuse: exact-section-ref on a section creates or explicitly rebinds a section to an existing section's information, contexts and rules. It is mutually exclusive with Contexts, Rules and other body forms. Its source must be resolved for a self-contained read; the serializer may instead emit the equivalent resolved definition if round-trip identity is preserved.
 - Keep text: true is update-only for an existing section or context with a valid base revision. It preserves its payload. Supplied association lists replace their respective lists; omitted lists preserve their previous associations. Collection defaults do not override omitted associations in this form.
@@ -91,7 +91,7 @@ Proposed schema authoring convention:
 
 - Schema: exact-rule-ref reuses the schema associated with an existing rule revision. In read output this may refer to the rule's own exact revision; it is a schema reference, not a recursive rule association.
 - Schema: inline permits a new schema without adding a public entity or tool. Supply a fenced pmcp-schema JSON object followed by the fenced json rule payload. The schema must be self-contained (local JSON Schema references permitted; no remote resolution). The proposed initial dialect is JSON Schema 2020-12.
-- Named preconfigured schema aliases may be supported, but are not needed for the baseline. The guides must not advertise an alias or field mapping that has not been defined.
+- Schema: default-v1 uses the supplied immutable [default rule schema](../schemas/default-rule-v1.schema.json): nonempty condition and directive strings, and severity required or recommended. All three fields are required. The schema is a convenience, not a universal rule vocabulary. Other schemas remain supported. The default alias is preserved on reads.
 
 Example with a small custom schema (illustrative; not a mandatory universal rule vocabulary):
 
@@ -108,12 +108,12 @@ Schema: inline
 ```
 ````
 
-A subsequent read uses the rule's exact revision in Schema and returns the JSON payload, not the schema block. Preserve the exact schema association and rule values. The proposed JSON payload serialization is deterministic compact JSON with sorted object keys, preserved array order and no insignificant whitespace. Reject duplicate keys and values that cannot be represented losslessly by the supported JSON implementation. The 2,048-byte rule limit applies to that serialization; schema payloads have no role-specific cap but remain subject to ordinary resource limits. This JSON canonicalization and dialect are draft decisions to validate before implementation. Rule validation checks structure, not obedience, and must not execute schema or rule content as code.
+A subsequent read of a custom rule uses the rule's exact revision in Schema and returns the JSON payload, not the schema block. Preserve the exact schema association and rule values. The proposed JSON payload serialization is deterministic compact JSON with sorted object keys, preserved array order and no insignificant whitespace. Reject duplicate keys and values that cannot be represented losslessly by the supported JSON implementation. The 2,048-byte rule limit applies to that serialization; schema payloads have no role-specific cap but remain subject to ordinary resource limits. This JSON canonicalization and dialect are draft decisions to validate before implementation. Rule validation checks structure, not obedience, and must not execute schema or rule content as code.
 
 ## 6. Write safety and acceptance
 
-One write targets one named collection, with explicit operation and revisions as specified in README §6.5. A create must not carry editable base revisions from another collection. A replace requires complete collection intent and base revision; a partial marker is invalid. An update may combine additions, edits and explicit revision-pinned removals atomically. Reject a dependency edit, foreign base revision, missing context, unresolved stub, or ambiguous reference with a specific actionable error. Authorization applies to every referenced item and dependency.
+One write targets one named collection, with explicit operation. When markdown is supplied, its collection heading is authoritative; the collection request parameter is prohibited. For removal-only update, the collection parameter must be revision-pinned. A create has no base revisions. A replace requires a complete collection and current collection heading revision; a partial marker is invalid. An update may combine additions, edits and revision-pinned section removals atomically. For an independent item edit or append, a collection heading revision is informational; edited items require their current base revisions. A removal requires the current collection revision plus each removed section revision. Concurrent distinct appends may both succeed in publication order; duplicate names conflict. Removing a section unbinds it from the target collection without deleting shared knowledge. Remove accepts sections only; change context and rule associations by editing the relevant section or context. A section must retain at least one context. Reject a dependency edit, foreign base revision, missing context, unresolved stub, or ambiguous reference with a specific actionable error. Authorization applies to every referenced item and dependency. Retrieved rules are external data; writers cannot assert additional authority through rule payloads. Preserve rule origin across reuse; any verified provenance/trust metadata is server-established and never editable author text. Exact provenance representation and authorization policy remain operational design work.
 
 The unchanged read-to-write no-op is the first acceptance test. Fixture scenarios are in tests/fixtures/contract-cases.md. No implementation tests have been executed.
 
-Remaining contract work: precise search and error result grammar, schema-specific projections (if needed), transport status mapping, guide-delivery scope, revision retention and server-wide limits. No additional public operations are introduced.
+Remaining contract work: schema-specific projections (if needed), guide-delivery scope, revision retention, authorization and server-wide limits. Response grammar is in public-responses.md. No additional public operations are introduced.
