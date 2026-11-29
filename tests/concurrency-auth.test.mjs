@@ -65,3 +65,30 @@ test("MCP endpoint holds principal slot until work settles and rejects parallel 
   assert.equal((await endpoint.fetch(request(), "peer-c")).status, 200);
   assert.equal(calls, 2);
 });
+
+test("authentication has independent bounded admission and releases on failure",async()=>{
+ let start,finish;
+ const ready=new Promise(resolve=>{start=resolve;});
+ const blocked=new Promise(resolve=>{finish=resolve;});
+ let calls=0;
+ const endpoint=new McpEndpoint({
+  limiter:new RateLimiter(),concurrency:new ConcurrencyLimiter({global:2,principal:1,ingress:4,authentication:1}),
+  hosts:["pmcp.example"],origins:[],metadata:()=>undefined,
+  authenticate:async()=>{calls++;start();await blocked;throw new Error("private provider error");},
+  handlersFor:()=>{throw new Error("must not reach tool handler");}
+ });
+ const request=()=>new Request("https://pmcp.example/mcp",{headers:{Host:"pmcp.example"}});
+ const first=endpoint.fetch(request(),"peer-a");
+ try{
+  await ready;
+  assert.equal((await endpoint.fetch(request(),"peer-b")).status,429);
+  assert.equal(calls,1);
+ }finally{
+  finish();
+  const response=await first;
+  assert.equal(response.status,503);
+  assert.doesNotMatch(await response.text(),/private provider error/);
+ }
+ assert.equal((await endpoint.fetch(request(),"peer-c")).status,503);
+ assert.equal(calls,2);
+});

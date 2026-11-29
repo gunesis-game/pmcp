@@ -88,14 +88,24 @@ export class McpEndpoint {
     const rejected = originValidationResponse(request, this.#origins);
     if (rejected) { this.#telemetry?.record("origin_denied"); return rejected; }
     let identity: Identity | Response | undefined;
+    let releaseAuthentication;
     try {
+      releaseAuthentication=await this.#concurrency.authentication();
+      if(!releaseAuthentication){
+        this.#telemetry?.record("concurrency_limited");
+        return RateLimitFeedback.response(1);
+      }
+      if(request.signal.aborted)return new Response("Request cancelled.",{status:503,headers:{"Cache-Control":"no-store"}});
       identity = await this.#authenticate(request);
     } catch {
       this.#telemetry?.record("authentication_unavailable");
       return new Response("# Error: UNAVAILABLE\n\nProblem: Authentication unavailable.\n", {
         status: 503, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" }
       });
+    } finally {
+      await releaseAuthentication?.();
     }
+    if(request.signal.aborted)return new Response("Request cancelled.",{status:503,headers:{"Cache-Control":"no-store"}});
     if (identity instanceof Response) {
       this.#telemetry?.record(identity.status >= 500 ? "authentication_unavailable" : "authentication_denied");
       return identity;
