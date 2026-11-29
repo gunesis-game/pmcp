@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {ReferenceFormat} from "../src/knowledge/Reference.ts";
 import {ReferenceResolver} from "../src/knowledge/ReferenceResolver.ts";
 
 const pin=(collection,name,revision,kind="context")=>({collection,kind,name,revision});
@@ -60,4 +61,19 @@ test("association conflict alternatives preserve every other submitted entry",as
   assert.ok(!error.problem.includes("unpublished"));
   return true;
  });
+});
+
+test("canonical qualified references round trip across all item kinds",()=>{
+  for(const kind of ["section","context","rule"]){
+    for(const revision of [undefined,"r_1-2"]){
+      const reference={collection:"auth-guide",kind,name:"oauth-2",...(revision?{revision}:{})};
+      assert.deepEqual(ReferenceFormat.parseQualified(ReferenceFormat.format(reference)),reference);
+    }
+  }
+});
+
+test("canonical qualified parser rejects malformed identities",()=>{
+  for(const value of ["Auth#context/oauth","auth#unknown/oauth","auth#context/oauth@","auth#context/oauth@r.1","auth#context/-oauth","auth--guide#context/oauth","oauth","auth#context/oauth/extra"]){
+    assert.equal(ReferenceFormat.parseQualified(value),undefined,value);
+  }
 });
