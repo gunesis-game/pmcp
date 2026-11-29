@@ -68,14 +68,14 @@ export class ReferenceResolver {
     for(const [index,raw] of values.entries()) {
       const reference=this.parse(raw,config.collection,config.kind);
       let pin:Pin;
-      const key=this.format({...reference,revision:undefined});
-      const previous=config.previous?.filter(p=>this.format({...p,revision:undefined})===key)??[];
+      const key=ReferenceFormat.format({...reference,revision:undefined});
+      const previous=config.previous?.filter(p=>ReferenceFormat.format({...p,revision:undefined})===key)??[];
       const submitted=reference.revision===undefined && reference.collection===config.collection?config.submitted?.get(key):undefined;
       if(submitted) {
-        if(this.format({...submitted.reference,revision:undefined})!==key || !submitted.reference.revision) throw new Error("Invalid submitted definition.");
+        if(ReferenceFormat.format({...submitted.reference,revision:undefined})!==key || !submitted.reference.revision) throw new Error("Invalid submitted definition.");
         pin=submitted.reference;
-        if(submitted.unchangedStale && !previous.some(p=>this.format(p)===this.format(pin))) {
-          throw new KnowledgeFailure("CONFLICT","Explicit historical reference required: "+this.format(pin));
+        if(submitted.unchangedStale && !previous.some(p=>ReferenceFormat.format(p)===ReferenceFormat.format(pin))) {
+          throw new KnowledgeFailure("CONFLICT","Explicit historical reference required: "+ReferenceFormat.format(pin));
         }
         // Submitted pins are transaction-planned definitions, not yet stored.
         // The planner validates publication and dependencies.
@@ -84,19 +84,19 @@ export class ReferenceResolver {
         if(reference.revision===undefined && previous.some(p=>p.revision!==pin.revision)) {
           const label=config.kind==="context"?"Contexts: ":"Rules: ";
           const choice=(replacement:string)=>label+values.map((value,i)=>i===index?replacement:value).join(", ");
-          const prior=previous.map(p=>this.format(p));
-          const adopt=choice(this.format(pin));
+          const prior=previous.map(p=>ReferenceFormat.format(p));
+          const adopt=choice(ReferenceFormat.format(pin));
           // Preserve every other submitted entry, including forward definitions.
           // Other unpinned entries may still require independent resolution.
           const alternatives=prior.length===1
             ?"Retain: "+choice(prior[0]!)+"\nAdopt: "+adopt
             :"Multiple former revisions; choose an exact former pin or the current pin.";
-          const detail="Choose exact reference: "+prior.join(", ")+" or "+this.format(pin)+".";
+          const detail="Choose exact reference: "+prior.join(", ")+" or "+ReferenceFormat.format(pin)+".";
           const feedback=detail+"\n"+alternatives+"\nOther submitted entries are unchanged; review any remaining unpinned references.";
           throw new KnowledgeFailure("CONFLICT",new TextEncoder().encode(feedback).length<=4096?feedback:"Association revision conflict. Retrieve the current item and its complete association list before retrying.");
         }
       }
-      const exact=this.format(pin);
+      const exact=ReferenceFormat.format(pin);
       if(seen.has(exact)) throw new KnowledgeFailure("VALIDATION_FAILED","Duplicate association.");
       seen.add(exact);result.push({...pin});
     }
