@@ -22,11 +22,11 @@
       "items": {
         "type": "string"
       },
-      "description": "Exact section references to unbind during update, e.g. authentication#section/legacy@r3."
+      "description": "Exact section pins to unbind in update or replace, e.g. authentication#section/legacy@r3."
     },
     "collection": {
       "type": "string",
-      "description": "Target collection, e.g. authentication@r8. Required pinned for removal-only updates; redundant with Markdown only if matching its heading."
+      "description": "Target name, e.g. authentication. Pin for removal-only updates. With Markdown omit or match its heading."
     }
   },
   "required": [
