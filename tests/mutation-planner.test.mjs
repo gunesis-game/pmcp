@@ -83,3 +83,24 @@ test("context fork suggests a pinned association-only rebind preserving other bi
  const hidden=await planner.plan({operation:"update",markdown:markdown("## Context: oauth@r1\n\nchanged")});
  assert.deepEqual(hidden.forks,[]);
 });
+
+test("independent new section validation failures are aggregated before dependency lookups",async()=>{
+ let lookups=0;
+ const planner=new MutationPlanner({snapshot:async()=>undefined,lookup:async()=>{lookups++;return undefined;}});
+ const input="# Collection: auth\n\n## Section: a\n\nA\n\n## Section: b\n\nB\n";
+ await assert.rejects(planner.plan({operation:"create",markdown:input}),error=>{
+  assert.equal(error.code,"VALIDATION_FAILED");
+  assert.match(error.problem,/Definition 1 \(section\): Section requires at least one context/);
+  assert.match(error.problem,/Definition 2 \(section\): Section requires at least one context/);
+  return true;
+ });
+ assert.equal(lookups,0);
+ const many="# Collection: auth\n\n"+Array.from({length:20},(_,i)=>"## Section: s-"+i+"\n\nText.\n").join("\n");
+ await assert.rejects(planner.plan({operation:"create",markdown:many}),error=>{
+  assert.equal(error.code,"VALIDATION_FAILED");
+  assert.match(error.problem,/More errors not shown/);
+  assert.equal(error.problem.match(/Definition /g).length,16);
+  return true;
+ });
+ assert.equal(lookups,0);
+});

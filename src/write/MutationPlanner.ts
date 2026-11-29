@@ -42,6 +42,23 @@ export class MutationPlanner {
     if(replace && document?.metadata.selection!=="all") throw new KnowledgeFailure("VALIDATION_FAILED","Replacement requires Selection: all.");
     const items=document?.items??[];
     if(items.length>256 || remove.length>256) throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation item limit exceeded.");
+    // Independently detectable definition errors, before resolving any dependencies.
+    // Locations are ordinal and never echo untrusted Markdown or stored information.
+    const problems:string[]=[];
+    let omitted=false;
+    const report=(location:string,message:string)=>{
+      if(problems.length>=16){omitted=true;return;}
+      problems.push(location+": "+message);
+    };
+    for(const [index,item] of items.entries()){
+      const location="Definition "+(index+1)+" ("+item.kind+")";
+      const metadata=item.metadata;
+      if(!item.dependency&&create&&item.reference.includes("@"))report(location,"Create cannot supply base revisions.");
+      if(metadata["keep text"]&&request.operation!=="update")report(location,"Keep text is update-only.");
+      if(item.kind==="section"&&!item.dependency&&!item.reference.includes("@")&&!metadata.reuse&&metadata.contexts===undefined&&document?.metadata.contexts===undefined)
+        report(location,"Section requires at least one context. Provide Contexts or a collection context default.");
+    }
+    if(problems.length)throw new KnowledgeFailure("VALIDATION_FAILED",problems.join("\nProblem: ")+(omitted?"\nMore errors not shown.":""));
     // Shared knowledge; write scope is checked by the store.
     let lookups=0;
     const resolver=new ReferenceResolver({
@@ -198,8 +215,12 @@ export class MutationPlanner {
       else if(m.schema==="inline") {if(!schemaJson)throw new KnowledgeFailure("VALIDATION_FAILED","Inline schema required.");}
       else if(m.schema) schemaJson=(await resolver.resolve(resolver.parse(m.schema,ref.collection,"rule"))).schemaJson;
       if(!schemaJson)throw new KnowledgeFailure("VALIDATION_FAILED","Rule schema unavailable.");
-      if(schemaJson===this.#defaultSchema) payload=this.#rules.decodeDefaultJson(payload).json;
-      else payload=this.#rules.decodeCustom(schemaJson,payload).json;
+      try{
+        if(schemaJson===this.#defaultSchema) payload=this.#rules.decodeDefaultJson(payload).json;
+        else payload=this.#rules.decodeCustom(schemaJson,payload).json;
+      }catch{
+        throw new KnowledgeFailure("VALIDATION_FAILED","Rule payload does not satisfy its schema. Correct the rule JSON or its schema reference.");
+      }
     } else if(!m.reuse) {
       const collection=ref.collection;
       if(item.kind==="section")contexts=await resolver.associations({collection,kind:"context",explicit:m.contexts,previous:base?.contexts,defaults,submitted});
