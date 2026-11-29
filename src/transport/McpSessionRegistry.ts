@@ -5,6 +5,7 @@ import { ToolBoundary } from "../tools/ToolBoundary.ts";
 import { ToolCatalog } from "../tools/ToolCatalog.ts";
 import type { GuideConsultation } from "../security/GuideConsultation.ts";
 import type { GuideDeliveryStore, GuideScope } from "../security/GuideDeliveryStore.ts";
+import type { ExecutionDeadline } from "../security/ExecutionDeadline.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
 import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
 
@@ -21,6 +22,7 @@ type Session = {
 export class McpSessionRegistry {
   readonly #sessions = new Map<string, Session>();
   readonly #limiter: RateLimiter;
+  readonly #deadline?: ExecutionDeadline;
   readonly #telemetry?: SqliteTelemetryStore;
   readonly #handlers: Factory;
   readonly #policy: GuideConsultation;
@@ -30,13 +32,14 @@ export class McpSessionRegistry {
   readonly #clock: () => number;
 
   constructor(config: { limiter: RateLimiter; handlers: Factory; policy: GuideConsultation; store: GuideDeliveryStore;
-    capacity?: number; ttlMs?: number; clock?: () => number; telemetry?: SqliteTelemetryStore }) {
+    capacity?: number; ttlMs?: number; clock?: () => number; telemetry?: SqliteTelemetryStore; deadline?: ExecutionDeadline }) {
     this.#capacity = config.capacity ?? 256;
     this.#ttl = config.ttlMs ?? 900000;
     if (!config.limiter || !config.policy || !config.store || typeof config.handlers !== "function" ||
         !Number.isSafeInteger(this.#capacity) || this.#capacity < 1 || this.#capacity > 10000 ||
         !Number.isSafeInteger(this.#ttl) || this.#ttl < 1 || this.#ttl > 86400000) throw new Error("Invalid MCP session configuration.");
     this.#limiter = config.limiter;
+    this.#deadline = config.deadline;
     this.#telemetry = config.telemetry;
     this.#handlers = config.handlers;
     this.#policy = config.policy;
@@ -81,8 +84,8 @@ export class McpSessionRegistry {
           const boundary = new ToolBoundary(await this.#handlers(active.identity, {
             era: "legacy", authInfo: active.identity.authInfo, requestInfo: active.request
           }), { limiter: this.#limiter, principal: active.identity.principal, scopes: active.identity.scopes },
-          { policy: this.#policy, scope }, this.#telemetry);
-          return boundary.callTool(call.params.name, call.params.arguments ?? {});
+          { policy: this.#policy, scope }, this.#telemetry, this.#deadline);
+          return boundary.callTool(call.params.name, call.params.arguments ?? {}, active.request.signal);
         });
         await server.connect(transport);
         const response = await this.#serve(session, request, identity);

@@ -5,6 +5,7 @@ import { ToolBoundary } from "../tools/ToolBoundary.ts";
 import { IngressGate } from "../security/IngressGate.ts";
 import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
+import { ExecutionDeadline } from "../security/ExecutionDeadline.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
 import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
 import { McpSessionRegistry } from "./McpSessionRegistry.ts";
@@ -17,6 +18,7 @@ type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
 /** The host supplies verified network identity and an authentication implementation, not client headers. */
 export class McpEndpoint {
   readonly #limiter: RateLimiter;
+  readonly #deadline: ExecutionDeadline;
   readonly #telemetry?: SqliteTelemetryStore;
   readonly #ingress: IngressGate;
   readonly #concurrency: ConcurrencyLimiter;
@@ -31,6 +33,7 @@ export class McpEndpoint {
   constructor(config: {
     limiter: RateLimiter;
     telemetry?: SqliteTelemetryStore;
+    executionDeadlineMs?: number;
     concurrency: ConcurrencyLimiter;
     authenticate: (request: Request) => Promise<Identity | Response | undefined>;
     handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
@@ -43,6 +46,7 @@ export class McpEndpoint {
         typeof config.metadata !== "function" || typeof config.handlersFor !== "function" || !config.hosts?.length ||
         !Array.isArray(config.origins)) throw new Error("Explicit security configuration is required.");
     this.#limiter = config.limiter;
+    this.#deadline = new ExecutionDeadline(config.executionDeadlineMs);
     this.#telemetry = config.telemetry;
     this.#concurrency = config.concurrency;
     this.#ingress = new IngressGate(config.limiter);
@@ -51,7 +55,7 @@ export class McpEndpoint {
     this.#handlersFor = config.handlersFor;
     this.#hosts = [...config.hosts];
     this.#origins = [...config.origins];
-    if (config.sessions) this.#sessions = new McpSessionRegistry({ ...config.sessions, limiter: config.limiter, handlers: config.handlersFor, telemetry: config.telemetry });
+    if (config.sessions) this.#sessions = new McpSessionRegistry({ ...config.sessions, limiter: config.limiter, handlers: config.handlersFor, telemetry: config.telemetry, deadline: this.#deadline });
   }
 
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
@@ -121,14 +125,14 @@ export class McpEndpoint {
       // This SDK handler is stateless; do not infer a verified session from a request header.
       // ToolBoundary refuses write tools until a verified consultation scope is supplied.
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
-        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, undefined, this.#telemetry);
+        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, undefined, this.#telemetry, this.#deadline);
       const server = new Server(
         { name: "pmcp", version: "0.1.0" },
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
       );
       server.setRequestHandler("tools/list", () => boundary.listTools());
       server.setRequestHandler("tools/call", request =>
-        boundary.callTool(request.params.name, request.params.arguments ?? {}));
+        boundary.callTool(request.params.name, request.params.arguments ?? {}, context.requestInfo?.signal ?? undefined));
       return server;
     }, { responseMode: "json", maxRequestBodySize: 262144 });
     try {
