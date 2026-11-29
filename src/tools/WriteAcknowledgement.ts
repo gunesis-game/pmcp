@@ -1,4 +1,5 @@
 import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
+import { formatReference as pin } from "../knowledge/Reference.ts";
 import type { WriteReceipt } from "../write/MutationPlan.ts";
 
 
@@ -6,7 +7,6 @@ import type { WriteReceipt } from "../write/MutationPlan.ts";
 export class WriteAcknowledgement {
   render(written:WriteReceipt):string{
     if(written.unchanged)return "# Unchanged\n- "+written.collection+"@"+written.revision+"\n";
-    const pin=(p:{collection:string;kind:string;name:string;revision:string})=>p.collection+"#"+p.kind+"/"+p.name+"@"+p.revision;
     const blocks=["# Written: "+written.collection+"@"+written.revision];
     if(written.changed.length)blocks.push("## Changed\n"+written.changed.map(p=>"- "+pin(p)+" — "+p.bytes+" bytes").join("\n"));
     if(written.removed.length)blocks.push("## Removed\n"+written.removed.map(p=>"- "+pin(p)).join("\n"));

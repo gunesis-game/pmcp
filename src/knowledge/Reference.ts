@@ -13,3 +13,8 @@ export interface ResolvedItem {
   readonly rules: readonly Pin[];
   readonly schemaJson?: string;
 }
+
+/** Canonical public item identity, with an optional exact revision. */
+export function formatReference(reference:Reference):string {
+  return reference.collection+"#"+reference.kind+"/"+reference.name+(reference.revision?"@"+reference.revision:"");
+}
