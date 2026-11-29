@@ -1,7 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "write_guide",
+  "description": "Required before writing; explains the authoring recipes.",
   "type": "object",
-  "additionalProperties": false,
-  "properties": {}
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
 }
