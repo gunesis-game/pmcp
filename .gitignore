@@ -36,3 +36,6 @@ build/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local PMCP security/session database and SQLite sidecars
+/data/
