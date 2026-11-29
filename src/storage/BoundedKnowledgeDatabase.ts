@@ -1,0 +1,42 @@
+import type { KnowledgeDatabase, KnowledgeTransaction, SqlValue } from "./KnowledgeTransaction.ts";
+
+/** Conservative operation-local resource admission; not provider billing accounting. */
+export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
+  readonly #database:KnowledgeDatabase;
+  readonly #limits:{statements:number;returnedRows:number;affectedRows:number;bytes:number};
+  constructor(database:KnowledgeDatabase,limits={statements:1024,returnedRows:8192,affectedRows:4096,bytes:4194304}){
+    for(const value of Object.values(limits))if(!Number.isSafeInteger(value)||value<1)throw new Error("Invalid database budget.");
+    this.#database=database;this.#limits={...limits};
+  }
+
+  async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>):Promise<T>{
+    return this.#database.transaction(async tx=>{
+      let statements=0,returned=0,affected=0,bytes=0,failed=false,open=true;
+      const size=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
+      const check=()=>{
+        if(!open||failed||statements>this.#limits.statements||returned>this.#limits.returnedRows||
+           affected>this.#limits.affectedRows||bytes>this.#limits.bytes){
+          failed=true;throw new Error("Database operation budget exceeded.");
+        }
+      };
+      const admit=(sql:string,args:readonly SqlValue[])=>{
+        statements++;bytes+=size(sql)+size(args);check();
+      };
+      const bounded:KnowledgeTransaction={
+        query:async(sql,args=[])=>{
+          admit(sql,args);
+          const rows=await tx.query(sql,args);
+          returned+=rows.length;bytes+=size(rows);check();return rows;
+        },
+        execute:async(sql,args=[])=>{
+          admit(sql,args);
+          if(affected>=this.#limits.affectedRows){failed=true;throw new Error("Database write budget exceeded.");}
+          const changes=await tx.execute(sql,args);
+          if(!Number.isSafeInteger(changes)||changes<0){failed=true;throw new Error("Invalid database write result.");}
+          affected+=changes;check();return changes;
+        }
+      };
+      try{const result=await work(bounded);check();return result;}finally{open=false;}
+    });
+  }
+}

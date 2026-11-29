@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
+import {BoundedKnowledgeDatabase} from "../src/storage/BoundedKnowledgeDatabase.ts";
+import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
+import {DatabaseSync} from "node:sqlite";
+
+function remote({foreignKeys=1,failCommit=false}={}){
+  const calls=[];
+  const transaction={
+    execute:async statement=>{calls.push(statement);return {rows:statement.sql==="PRAGMA foreign_keys"?[{foreign_keys:foreignKeys}]:[],rowsAffected:1};},
+    commit:async()=>{calls.push("commit");if(failCommit)throw new Error("private provider error");},
+    rollback:async()=>{calls.push("rollback");},
+    close:()=>{calls.push("close");}
+  };
+  return {calls,database:new TursoKnowledgeDatabase({transaction:async mode=>{calls.push(mode);return transaction;}})};
+}
+
+test("remote adapter uses one interactive write transaction and parameterized statements",async()=>{
+  const {calls,database}=remote();
+  let escaped;
+  const result=await database.transaction(async tx=>{
+    escaped=tx;
+    return tx.execute("INSERT INTO content VALUES (?,?)",["id","text"]);
+  });
+  assert.equal(result,1);
+  assert.deepEqual(calls,["write",{sql:"PRAGMA foreign_keys",args:[]},{sql:"INSERT INTO content VALUES (?,?)",args:["id","text"]},"commit","close"]);
+  await assert.rejects(escaped.query("SELECT 1"),/unavailable/);
+});
+
+test("remote adapter rolls back failures, requires foreign keys and sanitizes uncertain commits",async()=>{
+  for(const options of [{foreignKeys:0},{failCommit:true},{}]){
+    const {calls,database}=remote(options);
+    await assert.rejects(database.transaction(async()=>{if(!options.failCommit)throw new Error("private details");}),
+      options.failCommit?/outcome uncertain/:/unavailable/);
+    assert.ok(calls.includes("rollback"));assert.equal(calls.at(-1),"close");
+  }
+});
+
+test("operation budgets roll back when limits are exceeded, including caught budget errors",async()=>{
+  const db=new DatabaseSync(":memory:");
+  try{
+    db.exec("CREATE TABLE data(value TEXT)");
+    const database=new BoundedKnowledgeDatabase(new SqliteKnowledgeDatabase(db),{statements:3,returnedRows:2,affectedRows:1,bytes:1024});
+    await assert.rejects(database.transaction(async tx=>{
+      await tx.execute("INSERT INTO data VALUES (?)",["a"]);
+      try{await tx.execute("INSERT INTO data VALUES (?)",["b"]);}catch{}
+    }),/budget exceeded/);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM data").get().n,0);
+    await database.transaction(tx=>tx.execute("INSERT INTO data VALUES (?)",["a"]));
+    assert.equal(db.prepare("SELECT count(*) AS n FROM data").get().n,1);
+  }finally{db.close();}
+});
