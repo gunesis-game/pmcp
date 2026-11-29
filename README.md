@@ -1,34 +1,238 @@
-# Instructions for AI Agents
+# Specification: Content-Addressable Markdown Documentation MCP Server
 
-This file is for AI coding agents (Kiro, Copilot, Claude, Codex, Cursor, and similar tools) working in this repository. Follow these rules in every session.
+**Version:** 1.0.0  
+**Status:** Draft  
+**Target Infrastructure:** Cloudflare Workers (Static Assets) / Cloudflare Containers (Node.js / TypeScript)  
 
-## Use the official GitHub MCP server
+---
 
-**Always use the official GitHub MCP server ([github/github-mcp-server](https://github.com/github/github-mcp-server)) for all git and GitHub operations.**
+## 1. Overview & Problem Statement
 
-- Use GitHub MCP tools for commits, pushes, file updates, issues, pull requests, and repository queries.
-- Do not use the `git` or `gh` command line tools, even when this file or other documents mention a command line instruction. Treat any command named here as a description of the operation, and perform it with the equivalent GitHub MCP tool.
-- If the GitHub MCP server is unavailable or lacks a tool for the operation, stop and ask the user. Do not fall back to the command line.
+AI agents routinely over-fetch markdown documentation when given direct filesystem access or full-document retrieval tools, exhausting context windows with irrelevant sections.
 
-## Branch policy
+This specification defines a **Content-Addressable Documentation MCP (Model Context Protocol) Server** that:
+1. Ingests Markdown files from a source GitHub repository at build time.
+2. Splits documents structurally by heading into immutable, content-addressed section blobs (`SHA-256`).
+3. Generates a lightweight metadata routing index (`manifest.json`) decoupled from raw prose.
+4. Validates all generated filesystem artifacts against strict **JSON Schemas (Draft 2020-12)** before deployment.
+5. Enforces a **two-step retrieval pattern** via MCP tools so agents discover lightweight pointers first and fetch individual sections strictly on demand.
 
-**Always work on the `main` branch. Never create any other branch.**
+---
 
-- Make all commits directly on `main`.
-- Never call the GitHub MCP `create_branch` tool, and never pass a branch other than `main` to any tool that accepts a branch parameter.
-- Do not create feature, fix, topic, or temporary branches, even if a tool, template, or workflow suggests it. This includes the equivalents of `git branch <name>`, `git checkout -b`, `git switch -c`, and `git worktree add`.
-- Do not open pull requests from new branches.
-- Before making changes, confirm that you are targeting `main`. If anything points at another branch, stop and ask the user.
-- If a task seems to require a separate branch, stop and ask the user instead of creating one.
+## 2. System Architecture
 
-## Other rules
+```text
+┌────────────────────┐      ┌──────────────────────────┐      ┌──────────────────────────┐
+│  GitHub Docs Repo  │ ───► │   Build & Validation CLI │ ───► │  Validated CAS Store     │
+│  (*.md files)      │      │  • Heading Parser        │      │  • manifest.json         │
+└────────────────────┘      │  • SHA-256 Hasher        │      │  • blobs/<xx>/<hash>.json│
+                            │  • Ajv Schema Validator  │      └────────────┬─────────────┘
+                            └──────────────────────────┘                   │
+                                                                           ▼
+┌────────────────────┐      ┌──────────────────────────┐      ┌──────────────────────────┐
+│     AI Agent       │ ◄──► │  Cloudflare MCP Server   │ ◄─── │  Read-Only File / Asset  │
+│  (MCP Client)      │      │  • search_docs()         │      │  Lookup (Zero DB)        │
+└────────────────────┘      │  • get_doc_outline()     │      └──────────────────────────┘
+                            │  • get_section()         │
+                            └──────────────────────────┘
+```
 
-- Do not force push or rewrite history on `main`.
-- Do not perform destructive operations, such as the equivalents of `git reset --hard` or `git clean -fd`, unless the user asks for it.
-- Keep commits small and give them clear messages.
+### Design Principles
+* **Zero Database Dependency:** Storage consists solely of static JSON files on disk (served via Cloudflare Workers Static Assets or a Cloudflare Container filesystem).
+* **Content-Addressable Identity:** Sections are identified by the first 16 hex characters of their normalized `SHA-256` hash rather than mutable line numbers or sequential chunk IDs.
+* **Automatic Deduplication:** Identical sections across different documents share a single blob file on disk.
+* **Fail-Fast Schema Enforcement:** Build pipelines abort if any generated blob or manifest entry fails JSON Schema validation or referential integrity checks.
 
-## Project documents
+---
 
-- `requirements.md`: project requirements
-- `architecture.md`: architecture and design
-- `review.md`: review notes
+## 3. Filesystem Layout
+
+```text
+cas-store/
+├── schemas/
+│   ├── manifest.schema.json       # JSON Schema (2020-12) for manifest.json
+│   └── section-blob.schema.json   # JSON Schema (2020-12) for blob files
+├── manifest.json                  # Master metadata index & document outlines
+└── blobs/
+    ├── 3c/
+    │   └── 3c19b04e7712fa09.json  # Immutable section payload
+    └── a9/
+        └── a94f82c10e4b8812.json  # Immutable section payload
+```
+
+* Blobs are sharded into two-character subdirectories (`blobs/<hash[0..1]>/<hash>.json`) to maintain optimal directory lookup performance at scale.
+
+---
+
+## 4. Parsing & Hashing Rules
+
+### 4.1 Section Splitting
+* Documents are parsed line-by-line while tracking fenced code blocks (` ``` ` or `~~~`) so `#` comments inside code snippets are never treated as headings.
+* Each ATX heading (`#` through `######`) starts a new section.
+* Content appearing before the first heading in a file is assigned `heading_level: 0` and uses the filename stem as its title.
+* **`heading_level`**: Integer `0`–`6` corresponding to heading depth (`#` = `1`, `##` = `2`, etc.).
+* **`heading_path`**: Hierarchical breadcrumb joined by `" > "` (e.g., `"Authentication > OAuth2 Setup > Token Refresh"`).
+
+### 4.2 Content Normalization & Hashing
+Before computing the section hash:
+1. Normalize line endings (`\r\n` $\rightarrow$ `\n`).
+2. Trim leading and trailing whitespace from both the heading title and section body.
+3. Compute `SHA-256` over `${normalized_title}\n${normalized_body}` encoded as UTF-8.
+4. Truncate the lowercase hexadecimal digest to **16 characters** (`^[a-f0-9]{16}$`).
+
+### 4.3 Token Estimation
+* `token_estimate` is calculated as `Math.max(1, Math.ceil(content.length / 4))` and stored in both the blob and manifest so agents can budget context usage prior to fetching content.
+
+---
+
+## 5. JSON Schemas
+
+### 5.1 `manifest.schema.json`
+
+Validates `cas-store/manifest.json`. Prohibits full section bodies from entering the search index (`additionalProperties: false`).
+
+```json
+{
+  "$schema": "https://json-schema.org",
+  "$id": "https://cas-docs.local",
+  "title": "CAS Documentation Manifest",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "source_repo", "documents", "sections"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source_repo": {
+      "type": "object",
+      "required": ["owner", "repo", "branch", "commit_sha"],
+      "additionalProperties": false,
+      "properties": {
+        "owner": { "type": "string", "minLength": 1 },
+        "repo": { "type": "string", "minLength": 1 },
+        "branch": { "type": "string", "minLength": 1 },
+        "commit_sha": { "type": "string", "pattern": "^[a-f0-9]{7,40}$" }
+      }
+    },
+    "documents": {
+      "type": "object",
+      "propertyNames": { "pattern": "\\.md$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["title", "tags", "outline"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "uniqueItems": true
+          },
+          "outline": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["position", "heading_level", "heading_path", "section_hash", "token_estimate"],
+              "additionalProperties": false,
+              "properties": {
+                "position": { "type": "integer", "minimum": 0 },
+                "heading_level": { "type": "integer", "minimum": 0, "maximum": 6 },
+                "heading_path": { "type": "string", "minLength": 1 },
+                "section_hash": { "$ref": "#/$defs/sectionHash" },
+                "token_estimate": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["section_hash", "doc_path", "heading_path", "tags", "preview", "token_estimate"],
+        "additionalProperties": false,
+        "properties": {
+          "section_hash": { "$ref": "#/$defs/sectionHash" },
+          "doc_path": { "type": "string", "pattern": "\\.md$" },
+          "heading_path": { "type": "string", "minLength": 1 },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "token_estimate": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sectionHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{16}$"
+    }
+  }
+}
+```
+
+### 5.2 `section-blob.schema.json`
+
+Validates every immutable file at `cas-store/blobs/<prefix>/<section_hash>.json`.
+
+```json
+{
+  "$schema": "https://json-schema.org",
+  "$id": "https://cas-docs.local",
+  "title": "CAS Section Blob",
+  "type": "object",
+  "required": ["section_hash", "heading", "content", "token_estimate"],
+  "additionalProperties": false,
+  "properties": {
+    "section_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{16}$"
+    },
+    "heading": {
+      "type": "string",
+      "minLength": 1
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1
+    },
+    "token_estimate": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}
+```
+
+---
+
+## 6. Build & Validation Pipeline
+
+During build (CI/CD pipeline or Container sync):
+1. **Fetch Tree:** Retrieve repository tree via GitHub REST API (`GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`) and filter for `*.md` blobs.
+2. **Parse & Hash:** Extract optional YAML frontmatter (`title`, `tags`), split markdown into sections, and compute `section_hash` values.
+3. **Validate Blobs:** Validate each blob object against `section-blob.schema.json` using `Ajv`. Write valid blobs to `blobs/<hash[0..1]>/<hash>.json`.
+4. **Validate Manifest:** Assemble `manifest.json` and validate against `manifest.schema.json`.
+5. **Referential Integrity Check:** Verify that every `section_hash` referenced in `manifest.json` resolves to an existing file on disk and that its internal `section_hash` property matches its filename.
+6. **Garbage Collection:** Delete any `.json` files in `blobs/` whose hash is no longer present in the active `manifest.json`.
+
+---
+
+## 7. MCP Tool Interface
+
+The MCP server exposes three read-only tools over Streamable HTTP (`/mcp`):
+
+### 7.1 `search_docs`
