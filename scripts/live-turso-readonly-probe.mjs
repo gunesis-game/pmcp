@@ -9,6 +9,31 @@ try{
  if(!url||!authToken||!readToken||readToken===authToken)throw new Error("Missing or non-distinct credentials.");
  const parsed=new URL(url);
  if(parsed.hostname!=="pmcp-marchuanv.aws-eu-west-1.turso.io"||!["turso:","libsql:","https:"].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash||!["","/"].includes(parsed.pathname))throw new Error("Unexpected acceptance database.");
+ // Decode locally for diagnostics only; these are not trusted claims.
+ stage="credential format";
+ const decode=token=>{
+  if(token.length>16384||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))return null;
+  try{
+   const parts=token.split(".");
+   if(parts.some(part=>Buffer.from(part,"base64url").toString("base64url")!==part))return null;
+   const [header,payload]=parts.slice(0,2).map(part=>JSON.parse(Buffer.from(part,"base64url").toString("utf8")));
+   if(!header||!payload||typeof header!=="object"||typeof payload!=="object"||Array.isArray(header)||Array.isArray(payload))return null;
+   return {header,payload};
+  }catch{return null;}
+ };
+ const full=decode(authToken),restricted=decode(readToken);
+ console.log("Full-access JWT compact format: "+(full?"valid":"invalid"));
+ console.log("Restricted JWT compact format: "+(restricted?"valid":"invalid"));
+ assert.ok(full&&restricted);
+ console.log("JWT algorithm matches: "+(full.header.alg===restricted.header.alg?"yes":"no"));
+ console.log("JWT issuer matches: "+(JSON.stringify(full.payload.iss)===JSON.stringify(restricted.payload.iss)?"yes":"no"));
+ console.log("JWT audience matches: "+(JSON.stringify(full.payload.aud)===JSON.stringify(restricted.payload.aud)?"yes":"no"));
+ console.log("JWT subject matches: "+(JSON.stringify(full.payload.sub)===JSON.stringify(restricted.payload.sub)?"yes":"no"));
+ console.log("Restricted JWT expiration: "+(restricted.payload.exp===undefined?"absent":typeof restricted.payload.exp!=="number"?"invalid":restricted.payload.exp<=Date.now()/1000?"expired":"future"));
+ // Report only presence of fixed claim names, never claim values.
+ for(const key of ["a","p","permissions","authorization","scope","id","db","database","exp"]){
+  console.log("JWT claim "+key+": "+(Object.hasOwn(full.payload,key)?"full present":"full absent")+", "+(Object.hasOwn(restricted.payload,key)?"restricted present":"restricted absent"));
+ }
  // Test provider authorization independently of transaction mode.
  const options={url,authToken,defaultQueryTimeout:5000};
  const table="pmcp_acceptance_"+randomUUID().replaceAll("-","");
@@ -47,12 +72,36 @@ try{
   try{
    await check("restricted token standalone SELECT",async()=>{
     // Observe only allowlisted status codes for the SDK's own HTTPS request.
-    // Do not inspect headers, bodies, URLs, or log exception text.
+    // Classify bounded response text without emitting it.
     const originalFetch=globalThis.fetch;
     globalThis.fetch=async(...args)=>{
      const response=await originalFetch(...args);
      const status=response.status;
      console.log("Restricted SDK HTTP status: "+([200,400,401,403,404,408,429,500,502,503,504].includes(status)?status:"other"));
+     if(status===400){
+      // Read at most 4096 bytes of a cloned error response, classify using
+      // fixed labels only. Never log raw text, headers, URLs or token claims.
+      try{
+       const reader=response.clone().body?.getReader();
+       if(reader){
+        let size=0,body="";
+        const decoder=new TextDecoder();
+        try{
+         while(size<4096){
+          const {done,value}=await reader.read();
+          if(done)break;
+          const slice=value.subarray(0,4096-size);
+          size+=slice.length;body+=decoder.decode(slice,{stream:true});
+         }
+         body+=decoder.decode();
+         const categories=[["unsupported token",/unsupported.{0,80}(token|jwt|permission|auth)|(?:token|jwt|permission|auth).{0,80}not supported/i],["token format",/malformed|invalid.{0,40}(token|jwt)|decode.{0,40}(token|jwt)|invalid signature/i],["permission",/permission|read.only|authorization|forbidden|not authorized/i],["database scope",/database.{0,60}(mismatch|not found|invalid)|scope|audience/i],["protocol",/pipeline|baton|protocol|invalid request/i],["expiration",/expired|expiration/i]];
+         let matched=false;
+         for(const [label,pattern] of categories)if(pattern.test(body)){matched=true;console.log("Restricted HTTP body category: "+label);}
+         if(!matched)console.log("Restricted HTTP body category: unclassified");
+        }finally{void reader.cancel().catch(()=>{});}
+       }
+      }catch{console.log("Restricted HTTP body category: unavailable");}
+     }
      return response;
     };
     try{
