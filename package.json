@@ -1,5 +1,5 @@
 {
-  "name": "pmcp-workspace",
+  "name": "pmcp",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,8 +9,14 @@
     "pnpm": "12.24.0"
   },
   "scripts": {
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit",
     "audit": "pnpm audit --audit-level high"
+  },
+  "dependencies": {
+    "mdast-util-from-markdown": "2.1.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }

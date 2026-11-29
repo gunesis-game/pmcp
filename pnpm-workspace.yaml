@@ -1,5 +1,4 @@
-packages:
-  - 'packages/*'
+packages: []
 minimumReleaseAge: 14400
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false

@@ -183,9 +183,7 @@ settings:
 
 importers:
 
-  .: {}
-
-  packages/core:
+  .:
     dependencies:
       mdast-util-from-markdown:
         specifier: 2.1.0
