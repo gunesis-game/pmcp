@@ -84,3 +84,29 @@ test("public write feedback distinguishes invalid definitions from service failu
   assert.doesNotMatch(result.content[0].text,/private storage failure/);
  }finally{db.close();}
 });
+
+test("conflict recovery provides current exact revision only to read-authorized writers",async()=>{
+ const db=new DatabaseSync(":memory:");
+ try{
+  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
+  const tools=new KnowledgeTools(new SqliteKnowledgeDatabase(db));
+  const both={principal:"both",scopes:["pmcp:read","pmcp:write"]};
+  const writer={principal:"writer",scopes:["pmcp:write"]};
+  const limiter=new RateLimiter();
+  const authorized=new ToolBoundary(tools.handlersFor(both),{...both,limiter});
+  const restricted=new ToolBoundary(tools.handlersFor(writer),{...writer,limiter});
+  const args={operation:"create",markdown:"# Collection: auth\nContexts: oauth\n\n## Section: login\n\nOAuth login.\n\n## Context: oauth\n\nBackground.\n"};
+  const written=await authorized.callTool("write_knowledge",args);
+  assert.equal(written.isError,undefined);
+  const revision=/^# Written: auth@([^\n]+)/.exec(written.content[0].text)[1];
+  const conflict=await authorized.callTool("write_knowledge",args);
+  assert.equal(conflict.isError,true);
+  assert.ok(conflict.content[0].text.includes("Retrieve auth@"+revision+" before retrying."));
+  const denied=await restricted.callTool("write_knowledge",args);
+  assert.equal(denied.isError,true);
+  assert.match(denied.content[0].text,/# Error: CONFLICT/);
+  assert.ok(!denied.content[0].text.includes(revision));
+  assert.match(denied.content[0].text,/authorized reader/);
+  assert.equal(db.prepare("SELECT revision FROM collection_heads WHERE collection='auth'").get().revision,revision);
+ }finally{db.close();}
+});

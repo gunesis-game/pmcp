@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import { KnowledgeReader } from "../knowledge/KnowledgeReader.ts";
 import { KnowledgeSearch } from "../knowledge/KnowledgeSearch.ts";
 import { SearchCursor } from "../knowledge/SearchCursor.ts";
@@ -25,7 +26,13 @@ export class KnowledgeStore {
         snapshot:collection=>rows.snapshot(collection),
         lookup:reference=>rows.lookup(reference)
       });
-      const plan=await planner.plan(request);
+      const plan=await planner.plan(request).catch(error=>{
+        // Write scope alone never authorizes disclosure of stored revision pins.
+        if(error instanceof KnowledgeFailure&&error.code==="CONFLICT"&&!identity.scopes.includes("pmcp:read")){
+          throw new KnowledgeFailure("CONFLICT","Collection or item revision conflict. Obtain current knowledge through an authorized reader before retrying.");
+        }
+        throw error;
+      });
       signal?.throwIfAborted();
       await new KnowledgePublisher(tx).publish(plan);
       signal?.throwIfAborted();

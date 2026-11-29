@@ -32,12 +32,13 @@ export class MutationPlanner {
     if(request.collection!==undefined && request.collection!==name && request.collection!==target) throw new KnowledgeFailure("INVALID_REQUEST","Collection mismatch.");
     if(!["create","update","replace"].includes(request.operation)) throw new KnowledgeFailure("INVALID_REQUEST","Invalid operation.");
     const current=await this.#source.snapshot(name!);
+    const recovery=(message:string,reference?:string)=>new KnowledgeFailure("CONFLICT",message+(reference?" Retrieve "+reference+" before retrying.":""));
     const create=request.operation==="create",replace=request.operation==="replace";
-    if(create ? Boolean(current)||Boolean(revision)||!document : !current) throw new KnowledgeFailure("CONFLICT","Collection state changed.");
+    if(create ? Boolean(current)||Boolean(revision)||!document : !current) throw recovery("Collection state changed.",current?current.name+"@"+current.revision:undefined);
     const remove=request.remove??[];
     if(!document && (request.operation!=="update" || !remove.length)) throw new KnowledgeFailure("INVALID_REQUEST","Markdown required.");
     if(create && remove.length) throw new KnowledgeFailure("INVALID_REQUEST","Create cannot remove sections.");
-    if((replace||remove.length) && revision!==current?.revision) throw new KnowledgeFailure("CONFLICT","Current collection revision required.");
+    if((replace||remove.length) && revision!==current?.revision) throw recovery("Current collection revision required.",current?current.name+"@"+current.revision:undefined);
     if(replace && document?.metadata.selection!=="all") throw new KnowledgeFailure("VALIDATION_FAILED","Replacement requires Selection: all.");
     const items=document?.items??[];
     if(items.length>256 || remove.length>256) throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation item limit exceeded.");
@@ -64,17 +65,17 @@ export class MutationPlanner {
         const ref=resolver.parse(item.reference,name!,kind);
         const head=existing.get(key(ref));
         if(create && ref.revision) throw new KnowledgeFailure("VALIDATION_FAILED","Create cannot supply base revisions.");
-        if(!ref.revision && head) throw new KnowledgeFailure("CONFLICT","Existing item requires base revision.");
+        if(!ref.revision && head) throw recovery("Existing item requires base revision.",format(head));
         const base=ref.revision?await resolver.resolve(ref):undefined;
         if(ref.revision && !head) throw new KnowledgeFailure("CONFLICT","Item is not current.");
         const candidate=await this.#definition(item,ref,base,resolver,submitted,document?.metadata.contexts,request.operation);
         if(base && same(base,candidate)) {
           const stale=head?.revision!==base.reference.revision;
-          if(stale && replace) throw new KnowledgeFailure("CONFLICT","Replacement requires current item revision.");
+          if(stale && replace) throw recovery("Replacement requires current item revision.",head?format(head):undefined);
           submitted.set(key(ref),{reference:base.reference,unchangedStale:stale});
           continue;
         }
-        if(base && head?.revision!==base.reference.revision) throw new KnowledgeFailure("CONFLICT","Edited item revision changed.");
+        if(base && head?.revision!==base.reference.revision) throw recovery("Edited item revision changed.",head?format(head):undefined);
         const pin={...ref,revision:randomUUID()};
         const resolved={...candidate,reference:pin};
         additions.push(resolved);planned.set(format(pin),resolved);
