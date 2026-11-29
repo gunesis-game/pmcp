@@ -17,8 +17,6 @@ export class DeploymentConfig {
     const databaseUrl=required("TURSO_DATABASE_URL");
     const url=new URL(databaseUrl);
     if(!["libsql:","https:"].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error("Remote Turso database URL required.");
-    // An operator must independently verify account-level free-tier billing caps.
-    if(env.PMCP_FREE_TIER_VERIFIED!=="true")throw new Error("Verify Turso Free-tier account limits before deployment.");
     const origins=env.PMCP_ALLOWED_ORIGINS===undefined||env.PMCP_ALLOWED_ORIGINS===""?[]:env.PMCP_ALLOWED_ORIGINS.split(",");
     if(origins.length>32)throw new Error("Too many allowed origins.");
     return {resource,issuer,jwksUri,origins,dataDirectory:required("PMCP_DATA_DIRECTORY"),

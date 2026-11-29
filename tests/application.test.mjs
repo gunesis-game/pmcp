@@ -30,13 +30,13 @@ test("application composition requires authentication and isolates ephemeral sec
  }finally{await app?.close();db.close();process.umask(previous);rmSync(dir,{recursive:true,force:true});}
 });
 
-test("deployment configuration fails closed without required secrets or free-tier verification",()=>{
+test("deployment configuration fails closed without required secrets or a remote database URL",()=>{
  const config=new DeploymentConfig();
  assert.throws(()=>config.read({}),/PMCP_RESOURCE_URL/);
  const env={PMCP_RESOURCE_URL:"https://pmcp.example/mcp",PMCP_OAUTH_ISSUER:"https://auth.example",PMCP_OAUTH_JWKS_URL:"https://auth.example/jwks",
  PMCP_OAUTH_INTROSPECTION_URL:"https://auth.example/introspect",TURSO_DATABASE_URL:"libsql://pmcp.example",TURSO_AUTH_TOKEN:"test",
  PMCP_DATA_DIRECTORY:"data",PMCP_OAUTH_INTROSPECTION_CLIENT_ID:"client",PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET:"test"};
- assert.throws(()=>config.read(env),/Free-tier/);
- assert.equal(config.read({...env,PMCP_FREE_TIER_VERIFIED:"true"}).turso.url,env.TURSO_DATABASE_URL);
- assert.throws(()=>config.read({...env,PMCP_FREE_TIER_VERIFIED:"true",TURSO_DATABASE_URL:"file:local.db"}),/Remote Turso/);
+ assert.equal(config.read(env).turso.url,env.TURSO_DATABASE_URL);
+ assert.throws(()=>config.read({...env,TURSO_AUTH_TOKEN:undefined}),/TURSO_AUTH_TOKEN/);
+ assert.throws(()=>config.read({...env,TURSO_DATABASE_URL:"file:local.db"}),/Remote Turso/);
 });

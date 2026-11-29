@@ -91,6 +91,7 @@ The following engineering rules are mandatory, not optional preferences:
 - NEVER create scheduled workflows, cron triggers, or other recurring jobs unless explicitly requested by the user. Use event-driven or manual triggers by default.
 
 - Always use GitHub MCP first for repository inspection, changes, commits and CI verification. Work exclusively on the `main` branch and commit directly to `main`. Do not create or use feature, preparation or temporary branches, and do not use pull requests as the implementation workflow. Commit related changes atomically except for the explicitly authorized two-stage dependency update workflow; never bypass security checks.
+- NEVER implement speculative features, persistence, compatibility modes or infrastructure. Every addition must satisfy an explicitly approved requirement or a demonstrated mandatory protocol, security or data-integrity requirement. Do not add configuration flags that merely assert an external condition without enforcing it.
 - Simplicity first: ONE application, ONE HTTP listener, ONE stateless MCP SDK handling path and ONE public tool catalog. Implement mandatory protocol requirements using the official SDK. NEVER add optional MCP session registries, parallel protocol implementations or speculative compatibility modes. Guides are authenticated informational tools; never track guide delivery or make it a write prerequisite.
 
 - One modular application named `pmcp`, one root `package.json`, one `pnpm-workspace.yaml`, one committed `pnpm-lock.yaml`. Modules are source directories, never separate packages.
@@ -130,10 +131,9 @@ Required environment configuration:
 - PMCP_OAUTH_INTROSPECTION_URL, PMCP_OAUTH_INTROSPECTION_CLIENT_ID, PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET
 - PMCP_DATA_DIRECTORY
 - TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
-- PMCP_FREE_TIER_VERIFIED=true only after checking actual provider limits and billing settings
 - Optional PMCP_ALLOWED_ORIGINS (comma-separated HTTPS origins)
 
-Use one dedicated remote Turso database named pmcp. Local security.sqlite and telemetry.sqlite are ephemeral and separate. Never log or commit credentials. The verification flag is not proof of provider billing enforcement. No provisioning or paid changes without explicit approval.
+Use one dedicated remote Turso database named pmcp. Local security.sqlite and telemetry.sqlite are ephemeral and separate. Never log or commit credentials. Verify actual Free-tier account capacity and available billing controls before deployment. No provisioning or paid changes without explicit approval.
 
 ## Remaining work
 

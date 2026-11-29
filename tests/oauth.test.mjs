@@ -53,8 +53,8 @@ test("standard OAuth discovery and bearer challenges; protected reads and writes
   const read = await call("reader");
   assert.match(await read.text(), /private knowledge/);
   assert.equal(read.headers.get("Cache-Control"), "no-store");
-  assert.match(await (await call("writer", "write_knowledge")).text(), /UNAVAILABLE/);
-  assert.equal(reads, 1); assert.equal(writes, 0);
+  assert.match(await (await call("writer", "write_knowledge")).text(), /written/);
+  assert.equal(reads, 1); assert.equal(writes, 1);
 });
 
 test("JWT verifier rejects malformed tokens before JWKS lookup and insecure configuration", async () => {
