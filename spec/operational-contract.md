@@ -65,3 +65,7 @@ KnowledgeSchema initializes only an empty unversioned database using bundled ver
 
 ### Process lifecycle
 PmcpProcess runs the verified startup path, installs SIGINT and SIGTERM handlers before initialization, cooperatively cancels startup when signalled, and drains the listener before returning. Repeated signals do not abandon active work. Signal handlers are removed on exit, including startup failure. The concrete database client owner must close its resources only after the process lifecycle settles. This is not a production executable; official SDK construction and bounded provider operations remain required.
+
+
+### Native Turso session integration
+The selected engine is Turso Database, not legacy libSQL. TursoSessionClient uses the pinned official serverless SDK Session API with one session per transaction and a default 5000 ms SDK query timeout. It requires verified query_only for reads, explicitly begins transactions, checks SDK transaction state before and after statements and refuses lost transactions. Foreign-key verification remains in TursoKnowledgeDatabase. Fake-session tests do not establish live engine support. SDK close requests are not covered by the documented query timeout; cleanup can still stall and must settle before admission is released. Production executable and actual Free-tier account verification remain pending.
