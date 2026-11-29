@@ -46,7 +46,28 @@ try{
   const session=new Session({...options,authToken:readToken});
   try{
    await check("restricted token standalone SELECT",async()=>{
-    assert.equal((await session.execute("SELECT 1 AS ok",[])).rows[0]?.ok,1);
+    // Observe only allowlisted status codes for the SDK's own HTTPS request.
+    // Do not inspect headers, bodies, URLs, or log exception text.
+    const originalFetch=globalThis.fetch;
+    globalThis.fetch=async(...args)=>{
+     const response=await originalFetch(...args);
+     const status=response.status;
+     console.log("Restricted SDK HTTP status: "+([200,400,401,403,404,408,429,500,502,503,504].includes(status)?status:"other"));
+     return response;
+    };
+    try{
+     let result;
+     try{result=await session.execute("SELECT 1 AS ok",[]);}
+     catch(error){
+      const known=["BLOCKED","SQL_PARSE_ERROR","SQL_INPUT_ERROR","SQLITE_AUTH","SQLITE_PERM","SQLITE_READONLY","SQLITE_BUSY","SQLITE_UNKNOWN","SQLITE_ERROR"];
+      console.log("Restricted SDK error code: "+(known.includes(error?.code)?error.code:"unclassified"));
+      const message=typeof error?.message==="string"?error.message:"";
+      for(const [label,pattern] of [["authentication",/invalid token|authentication|unauthorized|jwt|signature/i],["authorization",/forbidden|not authorized|permission denied|read.only|blocked/i],["transport",/fetch failed|network|timeout|timed out/i]])if(pattern.test(message))console.log("Restricted SDK error category: "+label);
+      throw error;
+     }
+     console.log("Restricted SDK SELECT returned: "+(result.rows.length===1&&result.rows[0]?.ok===1?"expected result":"unexpected result"));
+     assert.equal(result.rows[0]?.ok,1);
+    }finally{globalThis.fetch=originalFetch;}
    });
    // Observe the setting without attempting to modify connection state. The
    // write credential still enables and verifies foreign keys in production.
