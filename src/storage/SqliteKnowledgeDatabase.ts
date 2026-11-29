@@ -10,11 +10,12 @@ export class SqliteKnowledgeDatabase implements KnowledgeDatabase {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=50; PRAGMA trusted_schema=OFF;");
     if(db.prepare("PRAGMA foreign_keys").get()?.foreign_keys!==1)throw new Error("Foreign key enforcement required.");
   }
-  async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>):Promise<T> {
+  async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal):Promise<T> {
+    signal?.throwIfAborted();
     if(this.#active)throw new Error("Database transaction already active.");
     this.#active=true;
     let open=false;
-    const check=()=>{if(!open)throw new Error("Transaction closed.");};
+    const check=()=>{if(!open)throw new Error("Transaction closed.");signal?.throwIfAborted();};
     try {
       this.#db.exec("BEGIN IMMEDIATE");open=true;
       const transaction:KnowledgeTransaction={
@@ -22,6 +23,7 @@ export class SqliteKnowledgeDatabase implements KnowledgeDatabase {
         execute:async(sql,args:readonly SqlValue[]=[])=>{check();return Number(this.#db.prepare(sql).run(...args).changes);}
       };
       const result=await work(transaction);
+      signal?.throwIfAborted();
       this.#db.exec("COMMIT");open=false;
       return result;
     } catch(error) {

@@ -22,7 +22,8 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
     this.#client=client;
   }
 
-  async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>):Promise<T>{
+  async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal):Promise<T>{
+    signal?.throwIfAborted();
     if(this.#unhealthy||this.#active)throw new Error("Database transaction unavailable.");
     this.#active=true;
     let remote:RemoteTransaction|undefined;
@@ -34,9 +35,12 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
       const execute=async(sql:string,args:readonly SqlValue[]=[])=>{
         if(!open || pending || failed){failed=true;throw new Error("Transaction unavailable.");}
         try{
+          signal?.throwIfAborted();
           const task=remote!.execute({sql,args:[...args]});
           pending=task;
-          return await task;
+          const result=await task;
+          signal?.throwIfAborted();
+          return result;
         }catch(error){failed=true;throw error;}finally{pending=undefined;}
       };
       const foreignKeys=await execute("PRAGMA foreign_keys");
@@ -47,6 +51,7 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
       };
       const result=await work(tx);
       if(pending||failed)throw new Error("Failed or unsettled transaction operation.");
+      signal?.throwIfAborted();
       open=false;committing=true;
       await remote.commit();
       return result;

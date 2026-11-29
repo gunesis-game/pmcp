@@ -10,7 +10,8 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
     this.#database=database;this.#limits={...limits};
   }
 
-  async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>):Promise<T>{
+  async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal):Promise<T>{
+    signal?.throwIfAborted();
     return this.#database.transaction(async tx=>{
       let statements=0,returned=0,affected=0,bytes=0,failed=false,open=true;
       const size=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
@@ -21,6 +22,7 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
         }
       };
       const admit=(sql:string,args:readonly SqlValue[])=>{
+        signal?.throwIfAborted();
         statements++;bytes+=size(sql)+size(args);check();
       };
       const bounded:KnowledgeTransaction={
@@ -37,7 +39,7 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
           affected+=changes;check();return changes;
         }
       };
-      try{const result=await work(bounded);check();return result;}finally{open=false;}
-    });
+      try{const result=await work(bounded);signal?.throwIfAborted();check();return result;}finally{open=false;}
+    },signal);
   }
 }

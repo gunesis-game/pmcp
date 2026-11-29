@@ -32,7 +32,7 @@ export class KnowledgeStore {
       // Do not expose resolved payloads or dependency details to write-only callers.
       return {collection:plan.snapshot.name,revision:plan.snapshot.revision,unchanged:plan.unchanged,
         changed:plan.additions.map(item=>({...item.reference,bytes:new TextEncoder().encode(item.payload).length})),removed:plan.removed};
-    });
+    },signal);
   }
 
   async read(identity:{principal:string;scopes:readonly string[]},request:Parameters<KnowledgeReader["read"]>[0],signal?:AbortSignal){
@@ -44,7 +44,7 @@ export class KnowledgeStore {
         lookup:ref=>rows.lookup(ref)
       });
       return reader.read(request,signal);
-    });
+    },signal);
   }
 
   async search(identity:{principal:string;scopes:readonly string[]},request:Parameters<KnowledgeSearch["search"]>[1],signal?:AbortSignal){
@@ -55,6 +55,6 @@ export class KnowledgeStore {
         candidates:(filters,after,limit)=>searchRows.candidates(filters,after,limit),
         lookup:ref=>rows.lookup(ref)
       },this.#cursors).search(identity.principal,request,signal);
-    });
+    },signal);
   }
 }

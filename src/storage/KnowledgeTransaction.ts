@@ -5,5 +5,5 @@ export interface KnowledgeTransaction {
   execute(sql:string,args?:readonly SqlValue[]):Promise<number>;
 }
 export interface KnowledgeDatabase {
-  transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>):Promise<T>;
+  transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal):Promise<T>;
 }

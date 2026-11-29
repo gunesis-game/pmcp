@@ -74,3 +74,55 @@ test("uncertain remote acquisition retires adapter without exposing provider det
   await assert.rejects(database.transaction(async()=>true),{message:"Database transaction unavailable."});
   assert.equal(opened,1);
 });
+
+test("cancelled remote work settles before rollback and prevents further SQL or commit",async()=>{
+  const controller=new AbortController();
+  const calls=[];
+  let release,started;
+  const entered=new Promise(resolve=>{started=resolve;});
+  const blocked=new Promise(resolve=>{release=resolve;});
+  const remote={
+    async execute({sql}){
+      calls.push(sql);
+      if(sql==="PRAGMA foreign_keys")return {rows:[{foreign_keys:1}],rowsAffected:0};
+      started();await blocked;return {rows:[],rowsAffected:1};
+    },
+    async commit(){calls.push("commit");},
+    async rollback(){calls.push("rollback");},
+    close(){calls.push("close");}
+  };
+  const database=new BoundedKnowledgeDatabase(new TursoKnowledgeDatabase({async transaction(){return remote;}}));
+  const operation=database.transaction(async tx=>{
+    try{await tx.execute("first");}catch{}
+    try{await tx.execute("second");}catch{}
+  },controller.signal);
+  const rejected=assert.rejects(operation,{name:"AbortError"});
+  await entered;
+  controller.abort();
+  await assert.rejects(database.transaction(async()=>true),/unavailable/);
+  assert.deepEqual(calls,["PRAGMA foreign_keys","first"]);
+  release();
+  await rejected;
+  assert.deepEqual(calls,["PRAGMA foreign_keys","first","rollback","close"]);
+});
+
+test("already cancelled operations never acquire a remote transaction",async()=>{
+  const controller=new AbortController();controller.abort();
+  const {database,calls}=remote();
+  await assert.rejects(database.transaction(async()=>true,controller.signal),{name:"AbortError"});
+  assert.deepEqual(calls,[]);
+});
+
+test("cancellation before SQLite commit rolls back completed statements",async()=>{
+  const db=new DatabaseSync(":memory:");
+  try{
+    db.exec("CREATE TABLE data(value TEXT)");
+    const database=new BoundedKnowledgeDatabase(new SqliteKnowledgeDatabase(db));
+    const controller=new AbortController();
+    await assert.rejects(database.transaction(async tx=>{
+      await tx.execute("INSERT INTO data VALUES (?)",["a"]);
+      controller.abort();
+    },controller.signal),{name:"AbortError"});
+    assert.equal(db.prepare("SELECT count(*) AS n FROM data").get().n,0);
+  }finally{db.close();}
+});
