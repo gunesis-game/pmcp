@@ -80,9 +80,6 @@ Before computing the section hash:
 3. Compute `SHA-256` over `${normalized_title}\n${normalized_body}` encoded as UTF-8.
 4. Truncate the lowercase hexadecimal digest to **16 characters** (`^[a-f0-9]{16}$`).
 
-### 4.3 Token Estimation
-* `token_estimate` is calculated as `Math.max(1, Math.ceil(content.length / 4))` and stored in both the blob and manifest so agents can budget context usage prior to fetching content.
-
 ---
 
 ## 5. JSON Schemas
@@ -138,14 +135,13 @@ Validates `cas-store/manifest.json`. Prohibits full section bodies from entering
             "minItems": 1,
             "items": {
               "type": "object",
-              "required": ["position", "heading_level", "heading_path", "section_hash", "token_estimate"],
+              "required": ["position", "heading_level", "heading_path", "section_hash"],
               "additionalProperties": false,
               "properties": {
                 "position": { "type": "integer", "minimum": 0 },
                 "heading_level": { "type": "integer", "minimum": 0, "maximum": 6 },
                 "heading_path": { "type": "string", "minLength": 1 },
-                "section_hash": { "$ref": "#/$defs/sectionHash" },
-                "token_estimate": { "type": "integer", "minimum": 1 }
+                "section_hash": { "$ref": "#/$defs/sectionHash" }
               }
             }
           }
@@ -156,7 +152,7 @@ Validates `cas-store/manifest.json`. Prohibits full section bodies from entering
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["section_hash", "doc_path", "heading_path", "tags", "preview", "token_estimate"],
+        "required": ["section_hash", "doc_path", "heading_path", "tags", "preview"],
         "additionalProperties": false,
         "properties": {
           "section_hash": { "$ref": "#/$defs/sectionHash" },
@@ -169,8 +165,7 @@ Validates `cas-store/manifest.json`. Prohibits full section bodies from entering
           "preview": {
             "type": "string",
             "maxLength": 200
-          },
-          "token_estimate": { "type": "integer", "minimum": 1 }
+          }
         }
       }
     }
@@ -194,7 +189,7 @@ Validates every immutable file at `cas-store/blobs/<prefix>/<section_hash>.json`
   "$id": "https://cas-docs.local",
   "title": "CAS Section Blob",
   "type": "object",
-  "required": ["section_hash", "heading", "content", "token_estimate"],
+  "required": ["section_hash", "heading", "content"],
   "additionalProperties": false,
   "properties": {
     "section_hash": {
@@ -208,10 +203,6 @@ Validates every immutable file at `cas-store/blobs/<prefix>/<section_hash>.json`
     "content": {
       "type": "string",
       "minLength": 1
-    },
-    "token_estimate": {
-      "type": "integer",
-      "minimum": 1
     }
   }
 }
