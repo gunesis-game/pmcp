@@ -7,9 +7,8 @@ import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import { ExecutionDeadline } from "../security/ExecutionDeadline.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
 import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
-import type { GuideConsultation } from "../security/GuideConsultation.ts";
 
-type Identity = { principal: string; credentialId?: string; scopes: readonly string[]; authInfo?: McpHandlerRequestOptions["authInfo"] };
+type Identity = { principal: string; scopes: readonly string[]; authInfo?: McpHandlerRequestOptions["authInfo"] };
 type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
 
 /** The host supplies verified network identity and an authentication implementation, not client headers. */
@@ -22,7 +21,6 @@ export class McpEndpoint {
   readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
   readonly #metadata: (request: Request) => Response | undefined;
-  readonly #guide?: GuideConsultation;
   readonly #hosts: string[];
   readonly #origins: string[];
 
@@ -36,7 +34,6 @@ export class McpEndpoint {
     metadata: (request: Request) => Response | undefined;
     hosts: string[];
     origins: string[];
-    guide?: GuideConsultation;
   }) {
     if (!config.limiter || !config.concurrency || typeof config.authenticate !== "function" ||
         typeof config.metadata !== "function" || typeof config.handlersFor !== "function" || !config.hosts?.length ||
@@ -50,7 +47,6 @@ export class McpEndpoint {
     this.#handlersFor = config.handlersFor;
     this.#hosts = [...config.hosts];
     this.#origins = [...config.origins];
-    this.#guide=config.guide;
   }
 
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
@@ -119,9 +115,8 @@ export class McpEndpoint {
   async #serve(request: Request, verified: Identity): Promise<Response> {
     const pending = new Set<Promise<unknown>>();
     const handler = createMcpHandler(async context => {
-      const consultation=this.#guide&&verified.credentialId?{policy:this.#guide,scope:{principal:verified.principal,credentialId:verified.credentialId}}:undefined;
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
-        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, consultation, this.#telemetry, this.#deadline);
+        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, this.#telemetry, this.#deadline);
       const mcpServer = new Server(
         { name: "pmcp", version: "0.1.0" },
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }

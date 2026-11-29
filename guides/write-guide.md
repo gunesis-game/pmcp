@@ -1,6 +1,6 @@
 # PMCP Writing Guide — v1.1
 
-Consult before writing; skipping costs a full retry. Fetch again if instructions are no longer available. Search for reuse. Sections present perspectives; contexts supply background; rules are author-asserted constraints.
+Consult before writing. Fetch again if instructions are no longer available. Search for reuse. Sections present perspectives; contexts supply background; rules are author-asserted constraints.
 
 Call write_knowledge with operation and markdown. The heading names the sole target; no need to repeat it.
 

@@ -58,7 +58,7 @@ test("OAuth gate rejects ambiguous bearer headers and never caches challenges", 
   assert.equal(checks, 0);
 });
 
-test("OAuth credential identity is a stable fingerprint of the verified token, not the shared client ID", async () => {
+test("OAuth principal identity is stable across verified tokens", async () => {
   const gate = new OAuthGate({ resourceServerUrl: new URL(resource), oauthMetadata: { issuer } }, {
     async verifyAccessToken(token) {
       return { token, clientId:"shared-client", scopes:["pmcp:write"], expiresAt:Date.now()/1000+60,
@@ -69,8 +69,6 @@ test("OAuth credential identity is a stable fingerprint of the verified token, n
   const first = await auth("token-one");
   const repeat = await auth("token-one");
   const second = await auth("token-two");
-  assert.match(first.credentialId,/^[a-f0-9]{64}$/);
-  assert.equal(first.credentialId,repeat.credentialId);
-  assert.notEqual(first.credentialId,second.credentialId);
+  assert.equal(first.principal,repeat.principal);
   assert.equal(first.principal,second.principal);
 });

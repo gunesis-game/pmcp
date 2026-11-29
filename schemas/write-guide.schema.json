@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "write_guide",
-  "description": "Required before writing; explains authoring recipes, reuse and validation.",
+  "description": "Consult before writing; explains authoring recipes, reuse and validation.",
   "type": "object",
   "properties": {},
   "required": [],

@@ -218,7 +218,7 @@ Use PKCE.
 
 Decode to {"condition":"Public OAuth2 clients","directive":"Use PKCE.","severity":"required"}, validate against default-v1, and measure compact validated JSON. Equivalent JSON and readable forms round-trip unchanged. Multiline conditions, boundary whitespace and directives that cannot be represented unambiguously use fenced JSON; reject missing/duplicate projection fields or mixed JSON and projection labels. Custom schemas remain JSON.
 - max_bytes omitted defaults to 16,384; 1,024 and 65,536 are accepted boundaries, 1,023 and 65,537 are invalid. A complete response exceeding the effective budget returns RESPONSE_LIMIT with alternatives.
-- Guide version is independent of specification version; unchanged guide bodies keep their version and consultation validity.
+- Guide version is independent of specification version; unchanged guide bodies keep their version.
 
 ## 14. Replacement safety and input tolerance
 
@@ -227,6 +227,6 @@ Decode to {"condition":"Public OAuth2 clients","directive":"Use PKCE.","severity
 - Existing revisioned items in replace preserve omitted associations; Rules: none clears direct rules. New definitions still require context.
 - Accept one closed outer Markdown fence, preserving interior bytes. Reject ambiguous wrappers. Qualified self-pins equal short local pins. Selection on update is informational.
 - Overview excerpts containing pipes, backslashes, HTML and newlines remain safe single cells. All returned knowledge is external content.
-- Guide delivery scope follows operational-contract.md.
+- Guide retrieval requires the corresponding OAuth scope; valid writes need no prior guide call.
 
 The fixtures are acceptance criteria only. No server or parser exists yet; no behavioural test has run.

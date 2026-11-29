@@ -1,17 +1,14 @@
-import { readFileSync, mkdirSync, lstatSync } from "node:fs";
+import { mkdirSync, lstatSync } from "node:fs";
 import { resolve, join } from "node:path";
-import { createHash } from "node:crypto";
 import { KnowledgeTools } from "../tools/KnowledgeTools.ts";
 import { McpEndpoint } from "../transport/McpEndpoint.ts";
 import { OAuthGate } from "../security/OAuthGate.ts";
 import { OAuthTokenVerifier } from "../security/OAuthTokenVerifier.ts";
 import { TokenIntrospection } from "../security/TokenIntrospection.ts";
 import { SqliteRateLimitStore } from "../security/SqliteRateLimitStore.ts";
-import { SqliteGuideDeliveryStore } from "../security/SqliteGuideDeliveryStore.ts";
 import { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
 import { RateLimiter } from "../security/RateLimiter.ts";
 import { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
-import { GuideConsultation } from "../security/GuideConsultation.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
 
 type Config={
@@ -24,7 +21,6 @@ type Config={
 export class PmcpApplication {
   readonly #endpoint:McpEndpoint;
   readonly #rate:SqliteRateLimitStore;
-  readonly #guide:SqliteGuideDeliveryStore;
   readonly #telemetry:SqliteTelemetryStore;
   readonly #resource:URL;
   #active=0;
@@ -43,8 +39,6 @@ export class PmcpApplication {
       introspection:new TokenIntrospection(config.introspection)});
     const gate=new OAuthGate({resourceServerUrl:resource,oauthMetadata:{issuer:config.issuer}},verifier);
     const tools=new KnowledgeTools(config.database);
-    const guide=readFileSync(new URL("../../guides/write-guide.md",import.meta.url),"utf8");
-    const version=createHash("sha256").update(guide,"utf8").digest("hex");
     const directory=resolve(config.dataDirectory);
     mkdirSync(directory,{recursive:true,mode:0o700});
     const stat=lstatSync(directory);
@@ -60,21 +54,19 @@ export class PmcpApplication {
     // Require a restrictive process umask before SQLite creates files.
     if((process.umask()&0o077)!==0o077)throw new Error("Process umask 077 required.");
     const security=privateFile("security.sqlite"),telemetryPath=privateFile("telemetry.sqlite");
-    let rate:SqliteRateLimitStore|undefined,delivery:SqliteGuideDeliveryStore|undefined,telemetry:SqliteTelemetryStore|undefined;
+    let rate:SqliteRateLimitStore|undefined,telemetry:SqliteTelemetryStore|undefined;
     try{
       rate=new SqliteRateLimitStore(security);
-      delivery=new SqliteGuideDeliveryStore(security);
       telemetry=new SqliteTelemetryStore(telemetryPath);
       this.#endpoint=new McpEndpoint({
         limiter:new RateLimiter(rate),concurrency:new ConcurrencyLimiter(),
         telemetry,hosts:[resource.host],origins,
         authenticate:request=>gate.authenticate(request),metadata:request=>gate.metadata(request),
-        handlersFor:identity=>tools.handlersFor(identity),
-        guide:new GuideConsultation(delivery,guide,version)
+        handlersFor:identity=>tools.handlersFor(identity)
       });
-      this.#rate=rate;this.#guide=delivery;this.#telemetry=telemetry;
+      this.#rate=rate;this.#telemetry=telemetry;
     }catch(error){
-      for(const store of [telemetry,delivery,rate])try{store?.close();}catch{}
+      for(const store of [telemetry,rate])try{store?.close();}catch{}
       throw error;
     }
   }
@@ -95,7 +87,7 @@ export class PmcpApplication {
     if(this.#closed)return;
     this.#closed=true;
     let failed=false;
-    for(const store of [this.#telemetry,this.#guide,this.#rate])try{store.close();}catch{failed=true;}
+    for(const store of [this.#telemetry,this.#rate])try{store.close();}catch{failed=true;}
     if(failed)throw new Error("Local security storage shutdown failed.");
   }
 }

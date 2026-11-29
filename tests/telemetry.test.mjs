@@ -50,7 +50,7 @@ test("MCP ingress and tool denials record only fixed event categories", async ()
     assert.equal((await endpoint.fetch(request("evil.example"),"private-peer")).status,403);
     assert.equal((await endpoint.fetch(request("pmcp.example"),"private-peer")).status,401);
     assert.equal((await endpoint.fetch(request("pmcp.example"),"private-peer")).status,429);
-    const boundary = new ToolBoundary(new Map(),{limiter,principal:"private-person",scopes:["pmcp:read"]},undefined,logs);
+    const boundary = new ToolBoundary(new Map(),{limiter,principal:"private-person",scopes:["pmcp:read"]},logs);
     assert.match((await boundary.callTool("write_knowledge",{operation:"create",markdown:"private-markdown"})).content[0].text,/FORBIDDEN/);
     const rows = db.prepare("SELECT * FROM security_events ORDER BY id").all();
     assert.deepEqual(rows.map(r=>r.event),["host_denied","authentication_denied","ingress_limited","permission_denied"]);

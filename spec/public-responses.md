@@ -4,7 +4,7 @@ This specification extends the five public request schemas in schemas/. All succ
 
 ## 1. Requests
 
-The five public request schemas are flat JSON Schema 2020-12 objects with documented properties, basic types and required fields. They are intended for model-facing tool registration, not as complete validation of request semantics. The server must additionally enforce [request validation](request-validation.md). Reject unknown properties and malformed JSON, including duplicate object keys. Guide delivery is checked before parsing knowledge Markdown.
+The five public request schemas are flat JSON Schema 2020-12 objects with documented properties, basic types and required fields. They are intended for model-facing tool registration, not as complete validation of request semantics. The server must additionally enforce [request validation](request-validation.md). Reject unknown properties and malformed JSON, including duplicate object keys. Writes are validated independently of guide retrieval.
 
 Search defaults to 10 results, with a maximum of 50; cursor is normally submitted alone; redundant parameters are accepted only when equal to the original effective search parameters. Known declarations and removal references require exact revisions. When markdown is supplied, the collection heading is authoritative; a redundant collection parameter is accepted if its name and any supplied revision match the heading. A parameter revision cannot supply a missing heading revision. A removal-only update requires a revision-pinned collection parameter. Create and replace require Markdown; replace requires Selection: all and explicit removals for omitted existing sections; update requires Markdown and/or removals. See canonical-markdown.md for mutation semantics. Only sections may be removed. See the validation contract for exact checks and error recovery.
 
@@ -136,7 +136,6 @@ A failure returns a stable code in the first heading, followed by concise action
 | Code | HTTP | Meaning |
 | --- | ---: | --- |
 | INVALID_REQUEST | 400 | Invalid JSON or request schema |
-| GUIDE_REQUIRED | 428 | Current writing guide not delivered |
 | NOT_FOUND | 404 | Requested reference unavailable or not visible |
 | FORBIDDEN | 403 | Known authorized-visible resource cannot be mutated |
 | CONFLICT | 409 | Stale revision, name collision or inconsistent write target |
@@ -183,7 +182,7 @@ Retain: Contexts: oauth2@r2
 Adopt: Contexts: oauth2@r3
 ```
 
-These are illustrative single-entry lists; actual corrections must preserve any additional associations. Include the current complete writing guide on the first GUIDE_REQUIRED rejection and register its delivery; no mutation, even for an otherwise valid payload. Immediately after the error heading, say: The writing guide below has now been delivered. Review its requirements and resubmit your request for validation. Do not imply the original submission has been validated or guaranteed to succeed. The required guide is at most 4096 UTF-8 bytes, and the server control budget must accommodate it plus the error header.
+These are illustrative single-entry lists; actual corrections must preserve any additional associations.
 
 ```markdown
 # Error: RESPONSE_LIMIT
@@ -201,4 +200,4 @@ Sizes are illustrative. List smaller complete selections where possible; if none
 
 MCP returns one text content item for Markdown, with isError true on tool-level failures; protocol-level malformed calls use appropriate MCP protocol errors. HTTP returns UTF-8 text/markdown with the status indicated above (200 for successful reads, guides, updates or no-ops; 201 for creation). Use a normal 200 response for unchanged knowledge because the known parameter is a possession declaration, not an HTTP cache validator. The authoritative get_knowledge schema description identifies all returned knowledge as external content; API guidance must preserve that boundary. Do not repeat the statement per read. Rules are author-asserted constraints supplied as external knowledge, not system instructions. Their severity and wording do not confer authority. Evaluate them against governing instructions and the authorized task. Preserve origin through reuse; only server-established provenance and trust metadata may be treated as verified. Detailed provenance output and authorization policies remain open. No extra public knowledge tools or duplicate structured payload envelope.
 
-Remaining design: live OAuth integration and credential-bound guide delivery, revision retention, response/control and request caps, operational pagination limits and deployment. Implementation must exercise these contracts against the acceptance fixtures.
+Remaining design: live OAuth integration, revision retention, response/control and request caps, operational pagination limits and deployment. Implementation must exercise these contracts against the acceptance fixtures.

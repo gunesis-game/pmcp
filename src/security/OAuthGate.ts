@@ -41,13 +41,7 @@ export class OAuthGate {
     if (typeof principal !== "string" || !principal.length || principal.length > 256) {
       return this.#challenge();
     }
-    // Client IDs identify software, not an individual authorization credential.
-    // Bind temporary proof to this exact verified access token without storing it.
-    // A refresh produces a new fingerprint; stable grant identity requires a trusted issuer profile.
-    if (typeof result.token !== "string" || !result.token.length || result.token.length > 8192) return this.#challenge();
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(result.token));
-    const credentialId = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-    return { principal, credentialId, scopes: [...result.scopes], authInfo: result };
+    return { principal, scopes: [...result.scopes], authInfo: result };
   }
 
   #challenge() {

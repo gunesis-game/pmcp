@@ -50,11 +50,11 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     assert.match(invalid.content[0].text, /^# Error: INVALID_REQUEST/);
     assert.equal(writes, 0);
     const valid = await request("tools/call", { name: "write_knowledge", arguments: { operation: "create", markdown } });
-    assert.equal(valid.isError, true);
-    assert.match(valid.content[0].text, /^# Error: UNAVAILABLE/);
+    assert.equal(valid.isError, undefined);
+    assert.equal(valid.content[0].text, markdown);
     const read = await request("tools/call", { name: "get_knowledge", arguments: { references: ["authentication"] } });
     assert.deepEqual(read.content, [{ type: "text", text: markdown }]);
     assert.equal(read.structuredContent, undefined);
-    assert.equal(writes, 0);
+    assert.equal(writes, 1);
   }
 });

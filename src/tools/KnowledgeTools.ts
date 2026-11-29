@@ -10,22 +10,24 @@ type Handlers=ConstructorParameters<typeof ToolBoundary>[0];
 type Result={markdown:string;isError?:boolean};
 
 /** One application-owned factory, shared by all authenticated requests.
- * ToolBoundary owns scope, request validation, guide consultation and quotas.
+ * ToolBoundary owns scope, request validation, and quotas.
  */
 export class KnowledgeTools {
   readonly #store:KnowledgeStore;
-  readonly #guide:string;
+  readonly #searchGuide:string;
+  readonly #writeGuide:string;
   constructor(database:KnowledgeDatabase){
     const bounded=new BoundedKnowledgeDatabase(database);
     this.#store=new KnowledgeStore(bounded);
-    this.#guide=readFileSync(new URL("../../guides/search-guide.md",import.meta.url),"utf8");
-    if(!this.#guide.trim()||new TextEncoder().encode(this.#guide).length>4096)throw new Error("Invalid search guide.");
+    this.#searchGuide=this.#loadGuide("search-guide");
+    this.#writeGuide=this.#loadGuide("write-guide");
   }
 
   handlersFor(identity:Identity):Handlers{
     const verified={principal:identity.principal,scopes:[...identity.scopes]};
     return new Map<string,Handlers extends ReadonlyMap<string,infer H>?H:never>([
-      ["search_guide",()=>({markdown:this.#guide})],
+      ["search_guide",()=>({markdown:this.#searchGuide})],
+      ["write_guide",()=>({markdown:this.#writeGuide})],
       ["search_knowledge",(args,signal)=>this.#result(()=>this.#store.search(verified,args as Parameters<KnowledgeStore["search"]>[1],signal))],
       ["get_knowledge",(args,signal)=>this.#result(()=>this.#store.read(verified,args as Parameters<KnowledgeStore["read"]>[1],signal))],
       ["write_knowledge",(args,signal)=>this.#result(async()=>{
@@ -37,8 +39,13 @@ export class KnowledgeTools {
         if(written.removed.length)blocks.push("## Removed\n"+written.removed.map(p=>"- "+pin(p)).join("\n"));
         return blocks.join("\n\n")+"\n";
       })]
-      // write_guide is intentionally owned by ToolBoundary and GuideConsultation.
     ]);
+  }
+
+  #loadGuide(name:string){
+    const guide=readFileSync(new URL("../../guides/"+name+".md",import.meta.url),"utf8");
+    if(!guide.trim()||new TextEncoder().encode(guide).length>4096)throw new Error("Invalid guide.");
+    return guide;
   }
 
   async #result(work:()=>Promise<string>):Promise<Result>{
