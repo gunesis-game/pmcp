@@ -192,12 +192,7 @@
           "then": {
             "required": [
               "markdown"
-            ],
-            "not": {
-              "required": [
-                "remove"
-              ]
-            }
+            ]
           }
         },
         {
