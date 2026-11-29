@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
-import { IngressGate } from "../src/security/IngressGate.ts";
+import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
+import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 
 const bucket = (key, limit = 2, windowMs = 1000) => ({key,limit,windowMs});
 
@@ -55,18 +56,23 @@ test("database write contention and closed storage fail ingress closed", async (
   const dir = mkdtempSync(join(tmpdir(),"pmcp-security-"));
   const path = join(dir,"security.sqlite");
   const store = new SqliteRateLimitStore(path);
-  const gate = new IngressGate(new RateLimiter(store));
+  let authCalls=0;
+  const endpoint=new McpEndpoint({limiter:new RateLimiter(store),concurrency:new ConcurrencyLimiter(),hosts:["pmcp.example"],origins:[],metadata:()=>undefined,authenticate:async()=>{authCalls++;return undefined;},handlersFor:()=>new Map()});
+  const request=()=>endpoint.fetch(new Request("https://pmcp.example/mcp",{headers:{Host:"pmcp.example"}}),"peer");
   const lock = new DatabaseSync(path);
   try {
     lock.exec("BEGIN IMMEDIATE");
-    const denied = await gate.check("peer");
+    const denied = await request();
     assert.equal(denied.status,503);
+    assert.equal(authCalls,0);
     lock.exec("ROLLBACK");
-    assert.equal(await gate.check("peer"),undefined);
+    assert.equal((await request()).status,401);
+    assert.equal(authCalls,1);
   } finally {
     lock.close();
     store.close();
     rmSync(dir,{recursive:true,force:true});
   }
-  assert.equal((await gate.check("peer")).status,503);
+  assert.equal((await request()).status,503);
+  assert.equal(authCalls,1);
 });
