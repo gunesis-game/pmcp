@@ -1,7 +1,7 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
-**Version:** 1.9.0  
-**Status:** Draft — public signatures, canonical Markdown specification and guide fixtures  
+**Version:** 1.10.0  
+**Status:** Draft — public request schemas validated; response contract specified  
 **Target infrastructure:** Cloudflare / TypeScript (persistence and deployment design pending)
 
 ## 1. Purpose
@@ -14,7 +14,7 @@ Knowledge is independent of the document in which it appears. Documents compose 
 
 **Simplicity first.** Expose meaning and capabilities; hide implementation mechanics.
 
-The public contract is further specified in [Canonical Markdown](spec/canonical-markdown.md). The draft [search guide](guides/search-guide.md) and [writing guide](guides/write-guide.md) are the consumer-facing guidance. [Contract acceptance fixtures](tests/fixtures/contract-cases.md) describe expected behavior before implementation.
+The public contract is further specified in [Canonical Markdown](spec/canonical-markdown.md), [public responses and errors](spec/public-responses.md), and [public request JSON Schemas](schemas/). The draft [search guide](guides/search-guide.md) and [writing guide](guides/write-guide.md) are the consumer-facing guidance. [Contract acceptance fixtures](tests/fixtures/contract-cases.md) describe expected behavior before implementation.
 
 Markdown is the public interchange format. The internal relational model, checksums, storage, indexes and reference resolution are implementation details, not prerequisites for using PMCP.
 
@@ -185,7 +185,7 @@ Oversized context, frame or rule content must be rejected with actionable feedba
 
 Size compliance does not by itself guarantee semantic atomicity. The writing guide should teach authors to keep each entity focused on one meaningful concern.
 
-Individual limits do not bound the total size of a resolved document or selected section. Aggregate resolved-frame, document and response limits must be defined before implementation. Oversized reads must not silently omit required context or rules; the consumer should receive a clear error with smaller selectable public references and their resolved byte sizes where available, without requiring a separate outline request. Actual serialized byte sizes may be reported to support retrieval decisions. Consumers must be able to request a maximum response size in UTF-8 bytes, subject to server limits. Strict retrieval is the default: return the complete resolved selection or a bounded error identifying smaller valid alternatives. Only strict retrieval is supported initially. Any future partial delivery mode must be explicitly requested, return complete knowledge units and identify omitted selections. Never omit required context or applicable rules merely to fit a size budget. PMCP does not estimate or manage model-specific consumption.
+Individual limits do not bound the total size of a resolved document or selected section. Aggregate resolved-frame, document and response limits must be defined before implementation. Oversized reads must not silently omit required context or rules; the consumer should receive a clear error with smaller selectable public references and their resolved byte sizes where available, without requiring a separate outline request. Actual serialized byte sizes may be reported to support retrieval decisions. Consumers must be able to request a maximum successful response body size in UTF-8 bytes, subject to server limits. A bounded control/error response has a separate server-defined budget to allow recovery even when the requested successful body limit is too small to encode error details. Strict retrieval is the default: return the complete resolved selection or a bounded error identifying smaller valid alternatives. Only strict retrieval is supported initially. Any future partial delivery mode must be explicitly requested, return complete knowledge units and identify omitted selections. Never omit required context or applicable rules merely to fit a size budget. PMCP does not estimate or manage model-specific consumption.
 
 ## 6. Public boundary
 
@@ -199,7 +199,7 @@ The MCP and public API expose the same five knowledge and rules operations. Ther
 | `write_guide` | Learn how to author and reuse knowledge and rules | None |
 | `write_knowledge` | Create or selectively update reusable knowledge and rules | Consult the writing guide |
 
-These five knowledge-oriented operation names define the public API and MCP tool boundary. Draft signatures for all five tools are now recorded below. The draft grammar and guide content are recorded in linked files; detailed response contracts, transport semantics and implementation remain to be finalized. New retrieval and authoring capabilities belong within these operations, not additional tools.
+These five knowledge-oriented operation names define the public API and MCP tool boundary. Draft signatures for all five tools are now recorded below. The draft grammar, guides, request schemas and response/error contracts are recorded in linked files. Operational limits, authorization, guide-delivery scope and implementation remain to be finalized. New retrieval and authoring capabilities belong within these operations, not additional tools.
 
 The five public signatures are:
 
@@ -239,7 +239,7 @@ The tables and types in this README describe the architecture for implementers; 
 
 Returns a concise, versioned guide describing how to communicate search intent, interpret results and retrieve relevant knowledge.
 
-The guide defines the supported public search language, not how PMCP searches internally. The [draft search guide](guides/search-guide.md) is 1,540 UTF-8 bytes including its final newline.
+The guide defines the supported public search language, not how PMCP searches internally. The [draft search guide](guides/search-guide.md) is 1,581 UTF-8 bytes including its final newline.
 
 ### 6.2 search_knowledge
 
@@ -266,7 +266,7 @@ interface SearchKnowledgeRequest {
 }
 ```
 
-Supply at least one meaningful search criterion (a nonempty query, where_used, kinds or scope), or a valid continuation cursor. Natural-language query handles discovery; where_used identifies the knowledge whose usage is requested, optionally pinned to a revision. kinds restricts result types and scope restricts collections. Filters must respect authorization. limit bounds the page and cursor continues the same search; precise limits, cursor semantics and combinations remain to be finalized.
+Supply at least one meaningful search criterion (a nonempty query, where_used, kinds or scope), or a valid continuation cursor. Natural-language query handles discovery; where_used identifies the knowledge whose usage is requested, optionally pinned to a revision. kinds restricts result types and scope restricts collections. Filters must respect authorization. limit bounds the page. A continuation cursor must be submitted alone, without other parameters, and continues the original authorized search and page size. Operational page and cursor limits remain to be finalized.
 
 Usage results must include the affected section or context's public reference and base revision, together with its complete relevant association lists, including both direct contexts and direct rules as appropriate. Distinguish direct associations from inherited applicability. This permits association-only updates without retrieving unchanged prose. Search results do not authorize mutation or establish possession of the full payload. Matching, ranking and exact result grammar remain open.
 
@@ -303,7 +303,7 @@ Only `references` is required and it must be nonempty. It accepts public collect
 | --- | --- |
 | `references` | One or more public knowledge references; selections may span collections |
 | `overview` | Navigation-only collection overview, with directly usable revisioned section references and resolved byte sizes |
-| `max_bytes` | Maximum acceptable serialized UTF-8 response size, subject to server limits |
+| `max_bytes` | Maximum acceptable successful serialized UTF-8 body size, subject to server limits; control errors have a separate bounded budget |
 | `known` | Exact revision-pinned references to knowledge the consumer already holds |
 
 The known parameter also provides conditional retrieval. A requested reference whose current resolved revision exactly matches fully held knowledge yields a compact unchanged status; changed selections return their resolved representation, with any independently known dependencies represented by stubs. Mixed batches identify unchanged selections and preserve applicability. There is no separate revision-only check for a consumer that does not hold the knowledge in this initial contract. Overview and resolved representations must not be confused.
@@ -312,7 +312,7 @@ A `known` entry may identify an individual item or an entire collection at an ex
 
 Strict retrieval is the initial policy. If the complete selection cannot fit the effective byte limit, return a bounded error with smaller selectable references and their resolved byte sizes where available, rather than selecting or truncating knowledge on the consumer's behalf. Exact server limits, minimum usable budget, and bounded error handling remain to be finalized.
 
-Resolved results are canonical Markdown; overviews are compact Markdown tables or lists; unchanged statuses and failures are concise, actionable Markdown. MCP returns text content with the appropriate protocol error indicator; HTTP returns Markdown bodies with appropriate status codes. Avoid duplicating knowledge in JSON wrappers. Detailed transport status mapping remains open.
+Resolved results are canonical Markdown; overviews are compact Markdown tables or lists; unchanged statuses and failures are concise, actionable Markdown. MCP returns text content with the appropriate protocol error indicator; HTTP returns Markdown bodies with appropriate status codes. Avoid duplicating knowledge in JSON wrappers. The proposed transport status mapping, result layouts and error categories are defined in [public responses and errors](spec/public-responses.md).
 
 ### 6.4 write_guide
 
@@ -612,22 +612,31 @@ Storage layout, schema files, ingestion from GitHub Markdown, indexing, publicat
 
 ## 10. Next design work
 
-The architectural foundation, public operation signatures, draft grammar, guide bodies and acceptance scenarios are recorded. The next phase turns the public contracts into machine-validatable definitions and executable tests.
+The architectural foundation, public operation signatures, draft grammar, guides, request JSON Schemas, response/error contracts and acceptance scenarios are recorded. The next phase resolves the remaining operational decisions and implements the contracts.
 
 | Artifact | Status |
 | --- | --- |
 | [Canonical Markdown](spec/canonical-markdown.md) | Draft lexical and semantic specification |
-| [Search guide](guides/search-guide.md) | Draft, 1,540 UTF-8 bytes |
+| [Search guide](guides/search-guide.md) | Draft, 1,581 UTF-8 bytes |
 | [Writing guide](guides/write-guide.md) | Draft, 3,937 UTF-8 bytes |
-| [Contract acceptance fixtures](tests/fixtures/contract-cases.md) | Design cases; not executed |
+| [Public request schemas](schemas/) | Five JSON Schema 2020-12 definitions; meta-validated |
+| [Public responses and errors](spec/public-responses.md) | Draft Markdown results, acknowledgements, error codes and transport mapping |
+| [Request schema tests](tests/test_request_schemas.py) | 64 valid/invalid request cases passed locally |
+| [Contract acceptance fixtures](tests/fixtures/contract-cases.md) | Behavioral scenarios; not executed |
 
-Guide measurements include final newlines and exclude transport metadata. Both fit the proposed 4,096-byte cap.
+Guide measurements include final newlines and exclude transport metadata. Both fit the proposed 4,096-byte cap. Request-schema tests ran locally using copies matching the GitHub blob hashes, with jsonschema 4.26.0. These tests validate request shape only, not server behavior. No runtime dependency or server implementation was added.
 
-1. Define public request JSON Schemas for all five operations and validate representative valid and invalid requests.
-2. Define search result, overview, mixed retrieval status, write acknowledgement and error contracts, including stable error categories, bounded sizes and transport mapping.
-3. Finalize guide-delivery scope, revision retention and pinning, schema resource safety, numerical aggregate limits and rule conflict handling.
-4. Implement the parser and serializer with the acceptance fixtures; the first behavioral acceptance test is an unchanged read-to-write no-op.
-5. Design persistence, indexing, authorization and Cloudflare deployment against the established public contracts.
+Run the development-only schema tests from the repository root:
+
+```sh
+python -m pip install -r tests/requirements.txt
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+1. Finalize guide-delivery scope for MCP and HTTP, revision retention and pinning, schema resource safety, aggregate request/response limits, bounded errors, pagination and rule conflict handling.
+2. Implement the parser and serializer with executable acceptance fixtures; the first behavioral acceptance test is an unchanged read-to-write no-op.
+3. Design persistence, indexing, authorization and Cloudflare deployment against the established public contracts.
+4. Connect the five operations and test end-to-end retrieval, writing, search, validation and transport behavior.
 
 Deferred implementation candidates: opt-in cross-request omission (but not its grammar design), atomic multi-collection writes, explicitly requested partial delivery and nonblocking semantic near-duplicate suggestions. Semantic duplicate detection is not required for initial implementation. Out of scope for the initial design: automatic full matching payloads in search results, temporary rejected-document storage, recursive contexts, implicit session knowledge retention and automatic propagation of shared edits.
 
