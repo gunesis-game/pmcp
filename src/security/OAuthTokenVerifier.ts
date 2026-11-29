@@ -1,3 +1,4 @@
+import { ProviderBackoff } from "./ProviderBackoff.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import { createRemoteJWKSet, customFetch, jwtVerify, errors } from "jose";
 import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
@@ -10,9 +11,11 @@ export class OAuthTokenVerifier {
   readonly #issuer: string;
   readonly #resource: string;
   readonly #maxAge: number;
+  readonly #backoff:ProviderBackoff;
   readonly #keys: ReturnType<typeof createRemoteJWKSet>;
 
-  constructor(config: { issuer: string; resource: string; jwksUri: string; maxTokenAgeSeconds?: number; introspection: TokenIntrospection }) {
+  constructor(config: { issuer: string; resource: string; jwksUri: string; maxTokenAgeSeconds?: number; introspection: TokenIntrospection }, clock?:()=>number) {
+    this.#backoff=new ProviderBackoff(clock);
     for (const value of [config.issuer, config.resource, config.jwksUri]) {
       const url = new URL(value);
       if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) {
@@ -27,7 +30,7 @@ export class OAuthTokenVerifier {
     this.#resource = config.resource;
     this.#keys = createRemoteJWKSet(new URL(config.jwksUri), {
       timeoutDuration: 3000, cooldownDuration: 30000, cacheMaxAge: 300000,
-      [customFetch]: async (url,options)=>this.#fetchKeys(url,options)
+      [customFetch]: async (url,options)=>this.#backoff.run(()=>this.#fetchKeys(url,options))
     });
   }
 

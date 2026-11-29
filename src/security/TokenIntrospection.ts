@@ -1,3 +1,4 @@
+import { ProviderBackoff } from "./ProviderBackoff.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 
@@ -6,8 +7,10 @@ export class TokenIntrospection {
   readonly #endpoint: URL;
   readonly #authorization: string;
   readonly #json = new StrictJson();
+  readonly #backoff:ProviderBackoff;
 
-  constructor(config: { endpoint: string; clientId: string; clientSecret: string }) {
+  constructor(config: { endpoint: string; clientId: string; clientSecret: string }, clock?:()=>number) {
+    this.#backoff=new ProviderBackoff(clock);
     const endpoint = new URL(config.endpoint);
     if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash || endpoint.search ||
         !config.clientId || !config.clientSecret || config.clientId.length > 1024 || config.clientSecret.length > 4096) {
@@ -20,6 +23,7 @@ export class TokenIntrospection {
 
   async active(token: string): Promise<boolean> {
     try {
+      return await this.#backoff.run(async()=>{
       const signal=AbortSignal.timeout(3000);
       const response = await fetch(this.#endpoint, {
         method: "POST", redirect: "error", cache: "no-store",
@@ -57,6 +61,7 @@ export class TokenIntrospection {
       }
       signal.throwIfAborted();
       return result.active;
+      });
     } catch {
       throw new OAuthError(OAuthErrorCode.ServerError, "Token status unavailable");
     }

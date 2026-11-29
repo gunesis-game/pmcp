@@ -92,8 +92,10 @@ test("JWKS retrieval rejects oversized and ambiguous responses before signature 
   assert.equal(options.cache,"no-store");
   return responses.shift()();
  });
- const verifier=new OAuthTokenVerifier({issuer,resource,jwksUri:issuer+"/keys",introspection:{active:async()=>{checks++;return true;}}});
- for(let i=0;i<4;i++)await assert.rejects(verifier.verifyAccessToken(token),/Token verification unavailable/);
+ let clock=0;
+ const verifier=new OAuthTokenVerifier({issuer,resource,jwksUri:issuer+"/keys",introspection:{active:async()=>{checks++;return true;}}},()=>clock);
+ for(let i=0;i<4;i++){await assert.rejects(verifier.verifyAccessToken(token),/Token verification unavailable/);clock+=30000;}
+ assert.equal(responses.length,1);
  assert.equal(checks,0);
  assert.deepEqual((await verifier.verifyAccessToken(token)).scopes,["pmcp:read"]);
  assert.equal(checks,1);
