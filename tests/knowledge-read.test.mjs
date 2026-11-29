@@ -69,3 +69,36 @@ test("exact known section possession covers its verified dependency pins in a mi
   assert.match(unknown,/Use PKCE\./);
  }finally{db.close();}
 });
+
+test("custom schema rules preserve exact schema identity and payload through canonical reads and writes",async()=>{
+ const {db,write,read}=await fixture();
+ try{
+  const schema=JSON.stringify({type:"object",properties:{directive:{type:"string"}},required:["directive"],additionalProperties:false});
+  const payload=JSON.stringify({directive:"Review café 日本語"});
+  const created=await write.write(identity,{operation:"create",markdown:[
+   "# Collection: custom","Contexts: framing","","## Section: a","","First.","","## Section: b","","Second.","",
+   "## Context: framing","Rules: custom-rule","","Shared framing.","","## Rule: custom-rule","Schema: inline","",
+   "```pmcp-schema",schema,"```","","```json",payload,"```",""
+  ].join("\n")});
+  const rule=created.changed.find(p=>p.kind==="rule");
+  const exact="custom#rule/custom-rule@"+rule.revision;
+  const full=await read.read(identity,{references:["custom"]});
+  assert.ok(full.includes("Schema: "+exact));
+  assert.ok(full.includes(payload));
+  assert.doesNotMatch(full,/pmcp-schema/);
+  assert.equal(full.match(/## Rule: /g).length,1);
+  const before=db.prepare("SELECT total_changes() AS n").get().n;
+  for(const operation of ["update","replace"]){
+   assert.equal((await write.write(identity,{operation,markdown:full})).unchanged,true);
+  }
+  assert.equal(db.prepare("SELECT total_changes() AS n").get().n,before);
+  const edited=full.replace(payload,JSON.stringify({directive:42}));
+  await assert.rejects(write.write(identity,{operation:"update",markdown:edited}),error=>error.code==="VALIDATION_FAILED");
+  assert.equal(db.prepare("SELECT total_changes() AS n").get().n,before);
+  const external=await write.write(identity,{operation:"create",markdown:"# Collection: consumer\n\n## Rule: reused\nSchema: "+exact+"\n\n```json\n"+payload+"\n```\n"});
+  assert.equal(external.changed.length,1);
+  const retrieved=await read.read(identity,{references:["consumer"]});
+  assert.ok(retrieved.includes("Schema: consumer#rule/reused@"+external.changed[0].revision));
+  assert.equal((await write.write(identity,{operation:"update",markdown:retrieved})).unchanged,true);
+ }finally{db.close();}
+});
