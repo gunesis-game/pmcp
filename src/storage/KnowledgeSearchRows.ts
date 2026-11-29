@@ -15,6 +15,7 @@ export class KnowledgeSearchRows {
   constructor(tx:KnowledgeTransaction){this.#tx=tx;}
   async candidates(filters:SearchFilters,after:SearchPosition|undefined,limit:number):Promise<Candidate[]>{
     if(!Number.isSafeInteger(limit)||limit<1||limit>129)throw new Error("Invalid candidate limit.");
+    if(filters.where_used)return this.#usage(filters,after,limit);
     const selected=filters.kinds??kinds;
     const candidates:Candidate[]=[];
     for(const kind of kinds){
@@ -59,5 +60,41 @@ export class KnowledgeSearchRows {
       }
     }
     return page;
+  }
+
+  async #usage(filters:SearchFilters,after:SearchPosition|undefined,limit:number):Promise<Candidate[]>{
+    const target=/^([a-z0-9-]+)#(context|rule|section)\/([a-z0-9-]+)(?:@([A-Za-z0-9_-]+))?$/.exec(filters.where_used??"");
+    if(!target)throw new Error("Invalid usage target.");
+    if(target[2]==="section")return [];
+    const selected=filters.kinds??kinds;
+    const args:SqlValue[]=[];
+    const predicate=(alias:string)=>{
+      args.push(target[1],target[3]);
+      if(target[4])args.push(target[4]);
+      return alias+".target_collection=? AND "+alias+".target_name=?"+(target[4]?" AND "+alias+".target_revision=?":"");
+    };
+    const direct=(table:string)=>"SELECT p.collection,p.name,p.revision FROM "+table+" p WHERE "+predicate("p");
+    const context=target[2]==="rule"?direct("context_rule_pins"):undefined;
+    const sections=target[2]==="context"?direct("section_context_pins"):
+      direct("section_rule_pins")+" UNION SELECT s.collection,s.name,s.revision FROM context_rule_pins p JOIN section_context_pins s ON s.target_collection=p.collection AND s.target_name=p.name AND s.target_revision=p.revision WHERE "+predicate("p");
+    const ctes=[...(context?["used_contexts AS ("+context+")"]:[]),"used_sections AS ("+sections+")"];
+    const branches:string[]=[];
+    const membership=(kind:"section"|"context")=>"SELECT h.collection,'"+kind+"' AS kind,m.name,m.revision FROM used_"+kind+"s u JOIN collection_heads h ON h.collection=u.collection JOIN "+itemTables[kind][0]+" m ON m.collection=h.collection AND m.collection_revision=h.revision AND m.name=u.name AND m.revision=u.revision";
+    if(selected.includes("section"))branches.push(membership("section"));
+    if(context&&selected.includes("context"))branches.push(membership("context"));
+    if(selected.includes("collection")){
+      const members=[membership("section"),...(context?[membership("context")]:[])];
+      branches.push("SELECT DISTINCT h.collection,'collection' AS kind,'' AS name,h.revision FROM ("+members.join(" UNION ALL ")+") u JOIN collection_heads h ON h.collection=u.collection");
+    }
+    if(!branches.length)return [];
+    const conditions:string[]=[];
+    if(filters.scope?.length){
+      conditions.push("collection IN ("+filters.scope.map(()=>"?").join(",")+")");args.push(...filters.scope);
+    }
+    if(after){conditions.push("(collection,kind,name)>(?,?,?)");args.push(after.collection,after.kind,after.name);}
+    const sql="WITH "+ctes.join(",")+" SELECT collection,kind,name,revision FROM ("+branches.join(" UNION ALL ")+")"+
+      (conditions.length?" WHERE "+conditions.join(" AND "):"")+" ORDER BY collection,kind,name LIMIT ?";
+    const rows=await this.#tx.query(sql,[...args,limit]);
+    return rows.map(row=>({collection:String(row.collection),kind:String(row.kind),name:String(row.name),revision:String(row.revision),payload:""}));
   }
 }

@@ -91,3 +91,6 @@ The historical implementation slices above describe milestones at the time they 
 
 ### Identity-first search paging
 Search candidate execution selects at most 129 current identities per requested kind with scope and cursor predicates inside each branch, merges by canonical ASCII collection/kind/name order and retrieves payloads only for the selected global page using exact revision joins in bounded batches. No schema changes. This limits payload materialization and application transfer, not provider-metered rows scanned; query-plan and live Turso verification remain required. Cursor behavior and literal matching semantics are unchanged.
+
+### Reverse-association usage candidates
+Usage discovery starts from existing reverse target indexes on section/context association tables, joins exact current membership and includes inherited rule use through historical context pins. Collection results derive from actual current consumer membership, never target membership alone. Candidate paging retains canonical ordering, scope and cursor semantics, and does not load payloads for unrelated candidates. Existing domain closure validation and rendering remain in place. No new index or schema changes; live query plans and billed rows remain unverified.

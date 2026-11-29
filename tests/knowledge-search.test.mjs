@@ -93,3 +93,31 @@ test("candidate paging preserves global keyset order and loads only selected pay
   assert.ok(seen.filter(x=>!x.sql.startsWith("WITH requested")).every(x=>!x.sql.includes("JOIN content")&&x.count<=2));
  }finally{db.close();}
 });
+
+test("reverse usage discovery finds historical inherited pins without unrelated candidate pages",async()=>{
+ const {db,search}=await fixture();
+ try{
+  const first=await search.write(identity,{operation:"create",markdown:"# Collection: policy\n\n## Rule: check\nSchema: default-v1\nSeverity: required\nCondition: Login\n\nReview.\n\n## Context: framing\nRules: check\n\nFrame.\n"});
+  const rule=first.changed.find(p=>p.kind==="rule"),context=first.changed.find(p=>p.kind==="context");
+  await search.write(identity,{operation:"create",markdown:"# Collection: zz\n\n## Section: login\nContexts: policy#context/framing@"+context.revision+"\n\nLogin.\n"});
+  await search.write(identity,{operation:"update",markdown:"# Collection: policy\n\n## Context: framing@"+context.revision+"\nRules: none\n\nNew frame.\n"});
+  const result=await search.search(identity,{where_used:"policy#rule/check@"+rule.revision,limit:1});
+  assert.match(result,/## Used by: zz@/);
+  assert.doesNotMatch(result,/## Used by: policy@/);
+  const cursor=/Next: (\S+)/.exec(result)[1];
+  const next=await search.search(identity,{cursor});
+  assert.match(next,/## Used by: zz#section\/login@/);
+  assert.ok(next.includes("Inherited use through context: policy#context/framing@"+context.revision));
+  assert.doesNotMatch(next,/Next:/);
+  const adapter=new SqliteKnowledgeDatabase(db);
+  await adapter.transaction(async tx=>{
+   const calls=[];
+   const rows=new KnowledgeSearchRows({async query(sql,args){calls.push(sql);return tx.query(sql,args);},execute:(sql,args)=>tx.execute(sql,args)});
+   const page=await rows.candidates({where_used:"policy#rule/check",kinds:["section"],scope:["zz"]},undefined,129);
+   assert.deepEqual(page.map(p=>[p.collection,p.kind,p.name]),[["zz","section","login"]]);
+   assert.equal(calls.length,1);
+   assert.match(calls[0],/context_rule_pins/);
+   assert.doesNotMatch(calls[0],/JOIN content/);
+  },undefined,"read");
+ }finally{db.close();}
+});
