@@ -1,7 +1,7 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
-**Version:** 1.5.0  
-**Status:** Draft — architectural foundation and public contract requirements  
+**Version:** 1.6.0  
+**Status:** Draft — public contract requirements and canonical Markdown direction  
 **Target infrastructure:** Cloudflare / TypeScript (persistence and deployment design pending)
 
 ## 1. Purpose
@@ -322,7 +322,119 @@ The public language uses four nouns consistently. Perspective describes how a se
 
 Content is entirely internal. Public knowledge references and per-item revisions are opaque locators and version labels, not storage identifiers. Use collection overview rather than document outline in consumer-facing language.
 
-The exact grammar and layout are deliberately deferred. In particular, payload boundaries, escaping, how reusable knowledge is expressed, rule representation and how rule schemas are identified in the public format must be resolved before implementing the parser or serializer.
+### 8.1 Draft heading-and-label grammar
+
+The agreed starting point is ordinary Markdown with reserved headings and short association labels. This is a grammar design draft, not yet an implementation contract. The following examples and refinements define the direction; exact lexical rules and method signatures remain to be finalized.
+
+```markdown
+# Collection: authentication
+
+## Context: oauth2
+
+OAuth2 enables delegated access to protected resources.
+
+## Section: google-oauth2
+Contexts: oauth2
+
+Use Google's authorization endpoint to initiate authorization.
+```
+
+- `# Collection:` introduces a named collection. In a batch, another collection heading begins a distinct collection.
+- `## Section:`, `## Context:` and `## Rule:` introduce named knowledge items.
+- Section order within a collection determines composition. Context and rule definitions do not become sections by appearing in the text.
+- `Contexts:` associates one or more contexts with a section. `Rules:` optionally associates rules with a section or context. A section must have at least one context; rules are optional.
+- Association labels immediately follow an item heading, before the blank line that introduces its payload. Comma-separated names are the proposed list syntax. References must resolve, and duplicate references are invalid.
+- The minimal form requires no revision for new knowledge. Returned existing knowledge uses public revisions. A name alone must never imply permission to overwrite an existing item.
+- Ordinary Markdown prose and code blocks remain available within payloads.
+
+### 8.2 Public reference convention
+
+The proposed reference syntax is collection-qualified and type-specific to avoid collisions between sections, contexts and rules.
+
+| Reference | Meaning |
+| --- | --- |
+| `authentication` | Collection |
+| `authentication@r8` | Exact collection revision |
+| `authentication#section/google-oauth2` | Section |
+| `authentication#context/oauth2` | Context |
+| `authentication#rule/require-pkce` | Rule |
+| `authentication#context/oauth2@r2` | Exact context revision |
+
+Local names may be used in association labels when the expected kind is known and the name is unambiguous. Canonical reads should use exact revision-pinned references for reused knowledge. Revision labels are opaque; the examples do not prescribe a revision algorithm. Name character rules and reference resolution details are to be finalized.
+
+```markdown
+# Collection: mobile-authentication
+
+## Section: google-mobile-login
+Contexts: authentication#context/oauth2@r2
+
+Use the system browser for Google authorization.
+```
+
+Reusing a context also preserves its applicable rules. Explicit references reuse the named knowledge, rather than requiring the writer to reproduce its payload.
+
+### 8.3 Rules
+
+A rule heading names a constraint; a short schema label identifies the schema used for authoring and validation. A supported rule schema may have a compact, readable field representation, including its condition, directive, severity, required alternative and enforcement semantics. A generic schema-defined rule needs a lossless representation, for example a fenced JSON payload when no compact field mapping exists. Schema definitions themselves are not ordinarily returned during a read.
+
+```markdown
+## Context: oauth2
+Rules: require-pkce
+
+OAuth2 enables delegated authorization.
+
+## Rule: require-pkce
+Schema: ai-hard-rule-v1
+
+[Schema-defined rule fields go here.]
+```
+
+The placeholder is illustrative, not valid rule input. Schema naming, versioning, the exact field mapping and validation of newly authored or edited rules remain open. A compact projection may only be used when it preserves the full rule semantics and can be written back losslessly (or the unchanged rule is reused by its exact reference).
+
+### 8.4 Resolved reads, reuse and batch boundaries
+
+```markdown
+# Collection: authentication@r8
+
+## Context: oauth2@r2
+
+OAuth2 enables delegated access.
+
+## Section: google-oauth2@r3
+Contexts: authentication#context/oauth2@r2
+
+Use Google's authorization service.
+
+# Collection: mobile-authentication@r4
+
+## Section: google-mobile-login@r2
+Contexts: authentication#context/oauth2@r2
+
+Use the system browser for authorization.
+```
+
+A shared definition appears once across the entire response, with each section retaining its own association. A selected section must not be mistaken for the complete collection. A dependency included from another collection is not an instruction to modify that collection; the response grammar must distinguish the selection from resolved dependencies. Round-trip writing must preserve reused definitions and untouched items.
+
+For explicitly declared already-held knowledge, the grammar must carry revision-pinned back-references and retain the applicability of any omitted rules. A labelled already-held block or item stub may be used; the exact syntax is pending. Identical payloads in distinct items also require a lossless reuse notation that retains each item's name, revision and associations rather than merging the items.
+
+### 8.5 Payload boundaries
+
+Reserved structural headings are recognized only at the structural level, not within ordinary Markdown fenced code blocks. Simple payloads can use ordinary prose. An explicit fenced payload form is needed when literal content would otherwise be interpreted as PMCP structure, or when exact whitespace cannot be preserved in the plain form. The fence delimiter and escaping rules must allow arbitrary embedded Markdown, including nested fences and reserved headings, to survive unchanged. Do not silently trim or rewrite content. A concrete delimiter and newline convention will be finalized before parser implementation.
+
+### 8.6 Grammar acceptance tests
+
+The first acceptance test is an unchanged resolved read submitted as a write: it must preserve all identities, revisions, content and relationships and produce no mutation. Further required tests include:
+
+- Minimal collection with one context and section; sections without contexts rejected.
+- Multiple contexts; shared contexts and rules emitted once with preserved applicability.
+- External revision-pinned reuse; distinct items with identical payloads remain distinct.
+- Partial and batched reads retain selection and collection boundaries.
+- Opt-in already-held references retain scope and exact revisions.
+- Embedded headings, fences and meaningful whitespace round-trip without ambiguity.
+- Structured rules remain schema-valid and lossless; oversized payloads receive actionable errors.
+- A partial edit does not alter unrelated or shared knowledge.
+
+These are design acceptance criteria, not executed tests. Exact grammar details and request/response interfaces will be finalized with concrete retrieval and authoring examples.
 
 ## 9. Validation and persistence
 
@@ -338,7 +450,7 @@ Storage layout, schema files, ingestion from GitHub Markdown, indexing, publicat
 
 The architectural foundation is established. The next design phase prioritizes the public language and operation contracts before further internal implementation design. Exact method signatures and grammar remain to be agreed.
 
-1. Design canonical Markdown first: minimal valid knowledge collections, context, perspectives, rules, public references, revision-pinned reuse, batch boundaries and known-knowledge back-references. Make unchanged read-to-write round-trip compatibility the first grammar acceptance test.
+1. Refine the draft canonical Markdown grammar in section 8 against concrete retrieval and writing examples. Finalize payload boundaries, rule representation, selected versus complete collections, reuse and known-knowledge back-references. Make unchanged read-to-write round-trip compatibility the first grammar acceptance test.
 2. Define get_knowledge overview, full, selective, batched and conditional retrieval, including per-item revisions, deduplication, self-contained serialization and consumer-defined response size limits.
 3. Define write_guide and write_knowledge together: explicit creation and update intent, full and partial authoring, reuse, affected-item revision checking, copy-on-write reporting, bounded multi-error validation and compact acknowledgements.
 4. Define search_guide and search_knowledge together: search language, discovery of reusable knowledge and where it is used, directly usable result references, match snippets, sizes, limits and the search-guide consultation policy.
