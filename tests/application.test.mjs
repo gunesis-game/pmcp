@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {get} from "node:http";
 import {mkdtempSync,rmSync,readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -50,8 +51,18 @@ test("verified startup initializes an empty database before accepting HTTP and r
   const started=await PmcpApplication.listen(config,0);
   listener=started.listener;
   assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
-  const response=await fetch("http://127.0.0.1:"+started.port+"/.well-known/oauth-protected-resource/mcp",{headers:{Host:"pmcp.example"}});
-  assert.equal(response.status,200);
+  // Native HTTP preserves the public Host header as the trusted TLS proxy would.
+  const metadataStatus=host=>new Promise((resolve,reject)=>{
+    const request=get({hostname:"127.0.0.1",port:started.port,path:"/.well-known/oauth-protected-resource/mcp",headers:{Host:host}},response=>{
+      response.on("error",reject);
+      response.on("end",()=>resolve(response.statusCode));
+      response.resume();
+    });
+    request.on("error",reject);
+    request.setTimeout(5000,()=>request.destroy(new Error("Test request timed out.")));
+  });
+  assert.equal(await metadataStatus("pmcp.example"),200);
+  assert.equal(await metadataStatus("untrusted.example"),403);
   await listener.close();listener=undefined;
   db.exec("INSERT INTO collections VALUES ('preserved'); ALTER TABLE collections ADD COLUMN unexpected TEXT");
   const before=db.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name").all();
