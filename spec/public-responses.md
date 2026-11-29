@@ -144,7 +144,7 @@ A failure returns a stable code in the first heading, followed by concise action
 | RESPONSE_LIMIT | 422 | Resolved read cannot fit its requested budget |
 | RESOURCE_LIMIT | 413 | Request exceeds server resource cap |
 | RATE_LIMITED | 429 | Request rate limit |
-| UNAVAILABLE | 503 | Temporary service failure |
+| UNAVAILABLE | 503 | Temporary service failure; if publication outcome is uncertain, verify current knowledge before retrying |
 
 Authentication failures use HTTP 401 when applicable. Use NOT_FOUND for resources whose existence must not be disclosed. Cursor misuse or expiration is INVALID_REQUEST with instructions to restart search. Matching redundant cursor parameters are accepted after comparison to the original effective search; changed parameters are rejected. Invalid request feedback must use plain language, one concise problem per independent failure and a corrected example where possible, not raw validator output. Do not silently coerce argument types or rename identifiers.
 

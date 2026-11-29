@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
+import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
 import {KnowledgeTools} from "../src/tools/KnowledgeTools.ts";
 import {ToolBoundary} from "../src/tools/ToolBoundary.ts";
 import {RateLimiter} from "../src/security/RateLimiter.ts";
@@ -39,4 +40,28 @@ test("five public operations share the same scope and knowledge boundary",async(
   assert.match(text(await read.callTool("get_knowledge",{references:["missing"]})),/NOT_FOUND/);
   assert.match(text(await write.callTool("write_knowledge",args)),/CONFLICT/);
  }finally{db.close();}
+});
+
+test("uncertain remote publication reaches public tool feedback without leaking provider errors",async()=>{
+ const calls=[];
+ const database=new TursoKnowledgeDatabase({async transaction(mode){
+  calls.push(mode);
+  return {
+   async execute({sql}){return {rows:sql==="PRAGMA foreign_keys"?[{foreign_keys:1}]:[],rowsAffected:1};},
+   async commit(){calls.push("commit");throw new Error("private provider details");},
+   async rollback(){calls.push("rollback");},
+   close(){calls.push("close");}
+  };
+ }});
+ const writer={principal:"writer",scopes:["pmcp:write"]};
+ const tools=new KnowledgeTools(database);
+ const boundary=new ToolBoundary(tools.handlersFor(writer),{...writer,limiter:new RateLimiter()});
+ const args={operation:"create",markdown:"# Collection: auth\nContexts: oauth\n\n## Section: login\n\nOAuth login.\n\n## Context: oauth\n\nBackground.\n"};
+ const result=await boundary.callTool("write_knowledge",args);
+ assert.equal(result.isError,true);
+ assert.equal(result.content[0].text,"# Error: UNAVAILABLE\n\nProblem: Database publication outcome uncertain; verify current knowledge before retrying.\n");
+ assert.deepEqual(calls,["write","commit","rollback","close"]);
+ const retry=await boundary.callTool("write_knowledge",args);
+ assert.equal(retry.isError,true);
+ assert.deepEqual(calls,["write","commit","rollback","close"]);
 });

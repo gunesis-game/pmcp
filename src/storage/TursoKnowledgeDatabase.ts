@@ -70,7 +70,8 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
       // returning its handle. Do not admit another transaction on an uncertain client.
       if(!remote||committing)this.#unhealthy=true;
       if(!committing&&rolledBack&&(error instanceof KnowledgeFailure||error instanceof DOMException&&(error.name==="AbortError"||error.name==="TimeoutError")))throw error;
-      throw new Error(committing&&mode==="write"?"Database publication outcome uncertain; verify current knowledge before retrying.":"Database transaction unavailable.");
+      if(committing&&mode==="write")throw new KnowledgeFailure("UNAVAILABLE","Database publication outcome uncertain; verify current knowledge before retrying.");
+      throw new Error("Database transaction unavailable.");
     }finally{
       open=false;
       try{await remote?.close();}catch{this.#unhealthy=true;}
