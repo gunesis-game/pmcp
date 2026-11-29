@@ -3,15 +3,19 @@ import type { McpHandlerRequestOptions, McpRequestContext } from "@modelcontextp
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { ToolBoundary } from "../tools/ToolBoundary.ts";
 import { IngressGate } from "../security/IngressGate.ts";
+import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
+import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
 
-type Identity = { principal: string; authInfo?: McpHandlerRequestOptions["authInfo"] };
+type Identity = { principal: string; credentialId?: string; authInfo?: McpHandlerRequestOptions["authInfo"] };
 type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
 
 /** The host supplies verified network identity and an authentication implementation, not client headers. */
 export class McpEndpoint {
   readonly #limiter: RateLimiter;
   readonly #ingress: IngressGate;
+  readonly #concurrency: ConcurrencyLimiter;
+  readonly #feedback = new RateLimitFeedback();
   readonly #authenticate: (request: Request) => Promise<Identity | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
   readonly #hosts: string[];
@@ -19,15 +23,17 @@ export class McpEndpoint {
 
   constructor(config: {
     limiter: RateLimiter;
+    concurrency: ConcurrencyLimiter;
     authenticate: (request: Request) => Promise<Identity | undefined>;
     handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
     hosts: string[];
     origins: string[];
   }) {
-    if (!config.limiter || typeof config.authenticate !== "function" ||
+    if (!config.limiter || !config.concurrency || typeof config.authenticate !== "function" ||
         typeof config.handlersFor !== "function" || !config.hosts?.length ||
         !Array.isArray(config.origins)) throw new Error("Explicit security configuration is required.");
     this.#limiter = config.limiter;
+    this.#concurrency = config.concurrency;
     this.#ingress = new IngressGate(config.limiter);
     this.#authenticate = config.authenticate;
     this.#handlersFor = config.handlersFor;
@@ -38,6 +44,27 @@ export class McpEndpoint {
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
     const limited = await this.#ingress.check(trustedPeer);
     if (limited) return limited;
+    return this.#withSlot(() => this.#concurrency.ingress(), () => this.#authenticated(request));
+  }
+
+  async #withSlot(acquire: () => Promise<(() => Promise<void>) | undefined>, work: () => Promise<Response>) {
+    let release;
+    try {
+      release = await acquire();
+    } catch {
+      return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n", {
+        status: 503, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" }
+      });
+    }
+    if (!release) return this.#feedback.response(1);
+    try {
+      return await work();
+    } finally {
+      await release();
+    }
+  }
+
+  async #authenticated(request: Request): Promise<Response> {
     const rejected = hostHeaderValidationResponse(request, this.#hosts) ??
       originValidationResponse(request, this.#origins);
     if (rejected) return rejected;
@@ -56,6 +83,10 @@ export class McpEndpoint {
       });
     }
     const verified = identity;
+    return this.#withSlot(() => this.#concurrency.principal(verified.principal), () => this.#serve(request, verified));
+  }
+
+  async #serve(request: Request, verified: Identity): Promise<Response> {
     const handler = createMcpHandler(async context => {
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
         { limiter: this.#limiter, principal: verified.principal });
