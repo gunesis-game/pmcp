@@ -44,6 +44,7 @@ export class DatabaseConsumptionBudget {
     for(const [key,value] of entries){
       this.#used[key]+=Math.min(value,this.#limits[key]+1-this.#used[key]);
     }
-    if(entries.some(([key])=>this.#used[key]>this.#limits[key]))this.#denied();
+    // A write-only overrun must not poison later read-only result accounting.
+    if(entries.some(([key,value])=>value>0&&this.#used[key]>this.#limits[key]))this.#denied();
   }
 }

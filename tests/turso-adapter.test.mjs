@@ -311,3 +311,19 @@ test("unexpected affected row overrun is charged and cannot commit",async()=>{
 test("missing operation budget dimensions fail closed",()=>{
  assert.throws(()=>new BoundedKnowledgeDatabase({}, {statements:10,returnedRows:10,bytes:1024}),/Invalid database budget/);
 });
+
+test("aggregate write overrun does not deny subsequent read-only knowledge access",async()=>{
+ const db=new DatabaseSync(":memory:");
+ try{
+  db.exec("CREATE TABLE data(value TEXT); INSERT INTO data VALUES ('existing')");
+  const budget=new DatabaseConsumptionBudget({transactions:10,statements:10,returnedRows:10,affectedRows:1,bytes:4096});
+  const database=new BoundedKnowledgeDatabase(new SqliteKnowledgeDatabase(db),undefined,budget);
+  await assert.rejects(database.transaction(tx=>tx.execute("INSERT INTO data VALUES ('a'),('b')")),error=>error.code==="RESOURCE_LIMIT");
+  assert.deepEqual(db.prepare("SELECT value FROM data").all().map(row=>row.value),["existing"]);
+  await assert.rejects(database.transaction(tx=>tx.execute("INSERT INTO data VALUES ('c')",[],1)),error=>error.code==="RESOURCE_LIMIT");
+  for(let i=0;i<2;i++){
+   const rows=await database.transaction(tx=>tx.query("SELECT value FROM data"),undefined,"read");
+   assert.deepEqual(rows.map(row=>row.value),["existing"]);
+  }
+ }finally{db.close();}
+});
