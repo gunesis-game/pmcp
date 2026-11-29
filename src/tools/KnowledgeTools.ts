@@ -37,6 +37,20 @@ export class KnowledgeTools {
         const blocks=["# Written: "+written.collection+"@"+written.revision];
         if(written.changed.length)blocks.push("## Changed\n"+written.changed.map(p=>"- "+pin(p)+" — "+p.bytes+" bytes").join("\n"));
         if(written.removed.length)blocks.push("## Removed\n"+written.removed.map(p=>"- "+pin(p)).join("\n"));
+        if(written.forks.length){
+          const lines:string[]=[];
+          const describe=(label:string,count:number,items:readonly Parameters<typeof pin>[0][])=>label+": "+count+(items.length?" ("+items.map(pin).join(", ")+(count>items.length?", more not shown":"")+")":"");
+          for(const fork of written.forks){
+            const entry=["- "+pin(fork.previous)+" -> "+pin(fork.current),
+              "  "+describe("Updated sections",fork.updatedCount,fork.updated),
+              "  "+describe("Sections retaining previous revision in this collection",fork.retainedCount,fork.retained),
+              "  Other collections unchanged.",
+              "  Discover remaining usage: "+JSON.stringify({where_used:pin(fork.previous),scope:[written.collection]})].join("\n");
+            if(new TextEncoder().encode([...lines,entry].join("\n")).length>8192){lines.push("- More forks not shown. Use usage discovery for changed shared definitions.");break;}
+            lines.push(entry);
+          }
+          blocks.push("## Forked\n"+lines.join("\n"));
+        }
         return blocks.join("\n\n")+"\n";
       })]
     ]);

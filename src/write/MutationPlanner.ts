@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ItemReader } from "../markdown/ItemReader.ts";
 import { ReferenceResolver } from "../knowledge/ReferenceResolver.ts";
 import type { Pin, Reference, ResolvedItem } from "../knowledge/Reference.ts";
-import type { CollectionSnapshot, MutationPlan } from "./MutationPlan.ts";
+import type { CollectionSnapshot, MutationPlan, DefinitionFork } from "./MutationPlan.ts";
 import { RuleValidator } from "../schema/RuleValidator.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import defaultSchema from "../../schemas/default-rule-v1.schema.json" with { type:"json" };
@@ -22,7 +22,7 @@ export class MutationPlanner {
   readonly #defaultSchema=new StrictJson().encode(defaultSchema);
   constructor(source:Source) { this.#source=source; }
 
-  async plan(request:{operation:"create"|"update"|"replace";markdown?:string;collection?:string;remove?:readonly string[]}):Promise<MutationPlan> {
+  async plan(request:{operation:"create"|"update"|"replace";markdown?:string;collection?:string;remove?:readonly string[]},includeForks=false):Promise<MutationPlan> {
     let document:ReturnType<ItemReader["read"]>|undefined;
     try{document=request.markdown===undefined?undefined:this.#reader.read(request.markdown);}
     catch{throw new KnowledgeFailure("VALIDATION_FAILED","Invalid knowledge Markdown. Review the writing guide and correct the definition.");}
@@ -114,19 +114,41 @@ export class MutationPlanner {
     const contexts=compose("context",current?.contexts??[]),rules=compose("rule",current?.rules??[]);
     // Walk the complete proposed graph, including inherited external rules.
     // Validate availability on every retained pin, not merely edited items.
-    const visited=new Set<string>();
+    const visited=new Map<string,ResolvedItem>();
     const verify=async(pin:Pin):Promise<void>=>{
       const id=format(pin);
       if(visited.has(id))return;
       if(visited.size>=4096)throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation dependency limit exceeded.");
-      visited.add(id);
       const value=planned.get(id)??await resolver.resolve(pin);
+      visited.set(id,value);
       if(value.reference.kind==="section" && !value.contexts.length)throw new KnowledgeFailure("VALIDATION_FAILED","Section requires at least one context.");
       for(const child of [...value.contexts,...value.rules])await verify(child);
     };
     for(const pin of [...sections,...contexts,...rules])await verify(pin);
     const unchanged=Boolean(current)&&!additions.length&&!removed.length&&sections.map(format).join(",")===current!.sections.map(format).join(",");
-    return {previousRevision:current?.revision,snapshot:{name:name!,revision:unchanged?current!.revision:randomUUID(),sections,contexts,rules},additions,removed,unchanged};
+    // Reuse the already-validated final graph: no additional storage reads.
+    const forks:DefinitionFork[]=[];
+    if(includeForks&&current){
+      const changedDefinitions=additions.filter(item=>item.reference.kind!=="section"&&existing.has(key(item.reference)));
+      const oldSections=new Map(current.sections.map(pin=>[key(pin),pin]));
+      for(const definition of changedDefinitions){
+        const next=definition.reference,previous=existing.get(key(next))!;
+        const uses=(section:Pin,target:Pin)=>{
+          const item=visited.get(format(section))!;
+          const exact=format(target);
+          if([...item.contexts,...item.rules].some(pin=>format(pin)===exact))return true;
+          return target.kind==="rule"&&item.contexts.some(context=>visited.get(format(context))!.rules.some(rule=>format(rule)===exact));
+        };
+        const updated:Pin[]=[],retained:Pin[]=[];
+        let updatedCount=0,retainedCount=0;
+        for(const section of sections){
+          if(uses(section,previous)){retainedCount++;if(retained.length<8)retained.push(section);}
+          if(uses(section,next)&&oldSections.get(key(section))?.revision!==section.revision){updatedCount++;if(updated.length<8)updated.push(section);}
+        }
+        forks.push({previous,current:next,updated,retained,updatedCount,retainedCount});
+      }
+    }
+    return {forks,previousRevision:current?.revision,snapshot:{name:name!,revision:unchanged?current!.revision:randomUUID(),sections,contexts,rules},additions,removed,unchanged};
   }
 
   async #definition(item:Item,ref:Reference,base:ResolvedItem|undefined,resolver:ReferenceResolver,

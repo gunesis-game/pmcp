@@ -26,7 +26,7 @@ export class KnowledgeStore {
         snapshot:collection=>rows.snapshot(collection),
         lookup:reference=>rows.lookup(reference)
       });
-      const plan=await planner.plan(request).catch(error=>{
+      const plan=await planner.plan(request,identity.scopes.includes("pmcp:read")).catch(error=>{
         // Write scope alone never authorizes disclosure of stored revision pins.
         if(error instanceof KnowledgeFailure&&error.code==="CONFLICT"&&!identity.scopes.includes("pmcp:read")){
           throw new KnowledgeFailure("CONFLICT","Collection or item revision conflict. Obtain current knowledge through an authorized reader before retrying.");
@@ -38,7 +38,7 @@ export class KnowledgeStore {
       signal?.throwIfAborted();
       // Do not expose resolved payloads or dependency details to write-only callers.
       return {collection:plan.snapshot.name,revision:plan.snapshot.revision,unchanged:plan.unchanged,
-        changed:plan.additions.map(item=>({...item.reference,bytes:new TextEncoder().encode(item.payload).length})),removed:plan.removed};
+        changed:plan.additions.map(item=>({...item.reference,bytes:new TextEncoder().encode(item.payload).length})),removed:plan.removed,forks:plan.forks??[]};
     },signal);
   }
 

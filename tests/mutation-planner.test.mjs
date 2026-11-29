@@ -53,3 +53,17 @@ test("create plans forward definitions without storage and rejects unavailable e
   assert.deepEqual(plan.additions[1].contexts,[plan.additions[0].reference]);
   await assert.rejects(empty.plan({operation:"create",markdown:input.replace("Contexts: oauth","Contexts: private#context/oauth@r1")}),/unavailable/);
 });
+
+test("fork feedback identifies updated and retained sections from the final graph",async()=>{
+ const result=await planner().plan({operation:"update",markdown:markdown("## Context: oauth@r2\n\nchanged\n\n## Section: a@r1\nContexts: oauth\n\nA")},true);
+ const fork=result.forks[0];
+ assert.deepEqual(fork.previous,current);
+ assert.deepEqual(fork.current,result.additions[0].reference);
+ assert.deepEqual(fork.updated,[result.additions[1].reference]);
+ // b retains r1, not the immediately preceding head r2.
+ assert.equal(fork.retainedCount,0);
+ const snap={...snapshot,contexts:[old]};
+ const retained=await planner(snap).plan({operation:"update",markdown:markdown("## Context: oauth@r1\n\nchanged\n\n## Section: a@r1\nContexts: oauth\n\nA")},true);
+ assert.deepEqual(retained.forks[0].retained,[b]);
+ assert.equal(retained.forks[0].retainedCount,1);
+});

@@ -7,10 +7,19 @@ export interface CollectionSnapshot {
   readonly contexts:readonly Pin[];
   readonly rules:readonly Pin[];
 }
+export interface DefinitionFork {
+  readonly previous:Pin;
+  readonly current:Pin;
+  readonly updated:readonly Pin[];
+  readonly retained:readonly Pin[];
+  readonly retainedCount:number;
+  readonly updatedCount:number;
+}
 export interface MutationPlan {
   readonly previousRevision?:string;
   readonly snapshot:CollectionSnapshot;
   readonly additions:readonly ResolvedItem[];
   readonly removed:readonly Pin[];
   readonly unchanged:boolean;
+  readonly forks?:readonly DefinitionFork[];
 }

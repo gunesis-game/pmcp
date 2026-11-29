@@ -110,3 +110,27 @@ test("conflict recovery provides current exact revision only to read-authorized 
   assert.equal(db.prepare("SELECT revision FROM collection_heads WHERE collection='auth'").get().revision,revision);
  }finally{db.close();}
 });
+
+test("fork acknowledgements expose usage only to callers with read scope",async()=>{
+ const db=new DatabaseSync(":memory:");
+ try{
+  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
+  const tools=new KnowledgeTools(new SqliteKnowledgeDatabase(db));
+  const both={principal:"both",scopes:["pmcp:read","pmcp:write"]};
+  const writer={principal:"writer",scopes:["pmcp:write"]};
+  const limiter=new RateLimiter();
+  const authorized=new ToolBoundary(tools.handlersFor(both),{...both,limiter});
+  const restricted=new ToolBoundary(tools.handlersFor(writer),{...writer,limiter});
+  const initial=await authorized.callTool("write_knowledge",{operation:"create",markdown:"# Collection: auth\nContexts: oauth\n\n## Section: a\n\nA\n\n## Section: b\n\nB\n\n## Context: oauth\n\nBackground.\n"});
+  assert.equal(initial.isError,undefined);
+  const revision=/auth#context\/oauth@([^ ]+) —/.exec(initial.content[0].text)[1];
+  const updated=await authorized.callTool("write_knowledge",{operation:"update",markdown:"# Collection: auth\n\n## Context: oauth@"+revision+"\n\nUpdated.\n"});
+  assert.equal(updated.isError,undefined);
+  assert.match(updated.content[0].text,/## Forked/);
+  assert.match(updated.content[0].text,/Sections retaining previous revision in this collection: 2/);
+  const next=/auth#context\/oauth@([^ ]+) —/.exec(updated.content[0].text)[1];
+  const hidden=await restricted.callTool("write_knowledge",{operation:"update",markdown:"# Collection: auth\n\n## Context: oauth@"+next+"\n\nUpdated again.\n"});
+  assert.equal(hidden.isError,undefined);
+  assert.doesNotMatch(hidden.content[0].text,/## Forked|Sections retaining/);
+ }finally{db.close();}
+});
