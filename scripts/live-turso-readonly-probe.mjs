@@ -41,32 +41,48 @@ try{
   }
  });
  await check("positive control rollback visibility",absent);
- await check("native READONLY transaction denies the same valid write",async()=>{
+ let probeFailure;
+ try{
   const session=new Session(options);
   try{
-   await session.sequence("PRAGMA foreign_keys=ON");
-   await session.sequence("BEGIN TRANSACTION READONLY");
-   assert.equal(session.inTransaction,true);
-   assert.equal((await session.execute("SELECT 1 AS ok",[])).rows[0]?.ok,1);
+   await check("READONLY foreign keys enable",()=>session.sequence("PRAGMA foreign_keys=ON"));
+   await check("READONLY begin and active state",async()=>{
+    await session.sequence("BEGIN TRANSACTION READONLY");
+    assert.equal(session.inTransaction,true);
+   });
+   await check("READONLY SELECT",async()=>{
+    assert.equal((await session.execute("SELECT 1 AS ok",[])).rows[0]?.ok,1);
+   });
+   stage="READONLY write dispatch";
    let denied=false;
-   try{await session.execute(ddl,[]);}
-   catch(error){
+   try{
+    await session.execute(ddl,[]);
+    console.log("FAIL: READONLY accepted the valid write");
+   }catch(error){
     const code=typeof error?.code==="string"?error.code:"";
     const message=typeof error?.message==="string"?error.message:"";
     denied=code==="SQLITE_READONLY"||/^SQLITE_READONLY_[A-Z_]+$/.test(code)||/read[- ]?only|readonly|write transaction required|cannot write in a read transaction/i.test(message);
     console.log("Write rejection classification: "+(denied?"read-only":"unclassified"));
    }
    assert.equal(denied,true,"Expected explicit read-only rejection.");
+   console.log("PASS: explicit READONLY write denial");
   }finally{
-   try{if(session.inTransaction)await session.sequence("ROLLBACK");}
-   finally{await session.close();}
+   try{
+    if(session.inTransaction){
+     await session.sequence("ROLLBACK");
+     assert.equal(session.inTransaction,false);
+     console.log("PASS: READONLY probe rollback");
+    }else console.log("READONLY probe session no longer reports an active transaction");
+   }finally{await session.close();}
   }
- });
+ }catch{probeFailure=stage;console.log("FAIL: "+probeFailure);}
+ // Always inspect durable state in a separate session, including after a
+ // rejected assertion or write that unexpectedly succeeded. Never commit.
  await check("read-only probe left no durable object",absent);
+ if(probeFailure){stage=probeFailure;throw new Error("READONLY verification failed.");}
  // Keep this run diagnostic-only. The production guard remains unchanged
  // until the provider's denial has been observed in a completed workflow.
  console.log("READONLY enforcement probe passed; production adapter update required.");
- process.exit(0);
  }catch{
  console.error("Live database acceptance failed at stage: "+stage+". No automatic retry. Verify database state before retrying.");
  process.exitCode=1;
