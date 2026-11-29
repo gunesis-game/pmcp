@@ -1,7 +1,7 @@
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { CollectionWriter } from "../markdown/CollectionWriter.ts";
 import { ReferenceResolver } from "./ReferenceResolver.ts";
-import { ReferenceFormat, type Kind, Pin, Reference, ResolvedItem } from "./Reference.ts";
+import { ReferenceFormat, type Kind, type Pin, type Reference, type ResolvedItem } from "./Reference.ts";
 import type { CollectionSnapshot } from "../write/MutationPlan.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
 import defaultSchema from "../../schemas/default-rule-v1.schema.json" with {type:"json"};
