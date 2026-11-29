@@ -9,7 +9,7 @@ Call search_knowledge with one or more criteria:
 - scope: array of collection names.
 - where_used: exact public reference whose usage you want to find.
 - limit: requested page size.
-- cursor: continue a previous search.
+- cursor: continue a previous search; send it alone, without other parameters.
 
 Examples:
 ```json
