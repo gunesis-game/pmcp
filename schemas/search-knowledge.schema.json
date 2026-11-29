@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "search_knowledge",
-  "description": "Discover collections, sections, contexts and rules; or find where knowledge is used.",
+  "description": "Discover collections, sections, contexts and rules, or find where knowledge is used. Returns references, excerpts and resolved sizes.",
   "type": "object",
   "properties": {
     "query": {
@@ -10,7 +10,7 @@
     },
     "where_used": {
       "type": "string",
-      "description": "Find uses of an item across revisions, or pin @revision to find exact uses."
+      "description": "Find uses across revisions (authentication#context/oauth2), or pin @revision for exact uses."
     },
     "kinds": {
       "type": "array",
