@@ -111,7 +111,7 @@ Use only pnpm for dependency management and script execution. Never use other pa
 
 ## Implementation sequence
 
-Internet-facing security must be completed before deployment. The portable rate limiter, bounded in-memory counter store, ingress gate and mandatory MCP ingress and principal/operation quotas, host/origin checks and a 256 KiB SDK request limit are implemented; portable concurrency admission, standard OAuth discovery and JWT verification, and independent read/write scope gates are implemented. Collection permission persistence and enforcement in knowledge operations, provider integration, trusted peer extraction, direct HTTP integration, shared atomic storage and production deadlines remain pending.
+Internet-facing security must be completed before deployment. The portable rate limiter, bounded in-memory counter store, ingress gate and mandatory MCP ingress and principal/operation quotas, host/origin checks and a 256 KiB SDK request limit are implemented; portable concurrency admission, standard OAuth discovery, JWT verification, mandatory online token introspection and independent read/write scope gates are implemented. Collection permission persistence and enforcement in knowledge operations, provider integration, trusted peer extraction, direct HTTP integration, shared atomic storage and production deadlines remain pending.
 
 1. Workspace, CI and Markdown structural reader; executable parser and replacement-safety tests.
 2. Complete lexical decoding and lossless serialization; implement fixtures 12–14 first (selective updates, stale copies and safe replacement).

@@ -17,7 +17,7 @@ test("real signed JWTs enforce audience, issuer, type, expiry, lifetime and sign
     fetches++;
     return Response.json({ keys: [jwk] });
   });
-  const verifier = new OAuthTokenVerifier({ issuer, resource, jwksUri: issuer + "/keys" });
+  const verifier = new OAuthTokenVerifier({ introspection: { active: async () => true }, issuer, resource, jwksUri: issuer + "/keys" });
   const now = Math.floor(Date.now()/1000);
   const sign = (claims = {}, header = {}, key = privateKey) =>
     new SignJWT({ iss: issuer, aud: resource, sub: "alice", client_id: "agent-a", jti: "id1",

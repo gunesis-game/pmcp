@@ -70,7 +70,7 @@ test("collection policy requires scope and explicit permission, never implies wr
 });
 
 test("JWT verifier rejects malformed tokens before JWKS lookup and insecure configuration", async () => {
-  const verifier = new OAuthTokenVerifier({ issuer, resource: resource.href, jwksUri: issuer + "/keys" });
+  const verifier = new OAuthTokenVerifier({ introspection: { active: async () => true }, issuer, resource: resource.href, jwksUri: issuer + "/keys" });
   await assert.rejects(verifier.verifyAccessToken("not-a-jwt"), /Invalid access token/);
-  assert.throws(() => new OAuthTokenVerifier({ issuer, resource: resource.href, jwksUri: "http://auth.example/keys" }), /HTTPS/);
+  assert.throws(() => new OAuthTokenVerifier({ introspection: { active: async () => true }, issuer, resource: resource.href, jwksUri: "http://auth.example/keys" }), /HTTPS/);
 });
