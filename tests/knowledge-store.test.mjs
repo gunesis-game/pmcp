@@ -179,3 +179,41 @@ test("shared dependency mutation resolves each stored context payload once per p
   assert.equal(db.prepare("SELECT count(*) AS n FROM section_revisions").get().n,7);
  }finally{db.close();}
 });
+
+test("publication batches membership and ordered pins while verifying shared content once",async()=>{
+ const {db,adapter}=fixture();
+ try{
+  const statements=[];
+  const measured=new KnowledgeStore({transaction(work,signal,mode){
+   return adapter.transaction(tx=>work({
+    async query(sql,args){statements.push({sql,args});return tx.query(sql,args);},
+    async execute(sql,args){statements.push({sql,args});return tx.execute(sql,args);}
+   }),signal,mode);
+  }});
+  const names=Array.from({length:65},(_,i)=>"context-"+i);
+  const markdown="# Collection: batch\n\n## Section: example\nContexts: "+names.join(", ")+"\n\nShared.\n\n"+
+    names.map(name=>"## Context: "+name+"\n\nShared.\n").join("\n");
+  const receipt=await measured.write(identity,{operation:"create",markdown});
+  assert.equal(receipt.changed.length,66);
+  assert.equal(statements.filter(x=>x.sql==="SELECT content FROM content WHERE id=?").length,1);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM content").get().n,1);
+  const membership=statements.filter(x=>x.sql.startsWith("INSERT INTO collection_contexts VALUES "));
+  const associations=statements.filter(x=>x.sql.startsWith("INSERT INTO section_context_pins VALUES "));
+  assert.deepEqual(membership.map(x=>x.args.length),[64*4,4]);
+  assert.deepEqual(associations.map(x=>x.args.length),[64*7,7]);
+  assert.deepEqual(db.prepare("SELECT target_name FROM section_context_pins ORDER BY position").all().map(x=>x.target_name),names);
+  assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
+ }finally{db.close();}
+});
+test("failure in a later publication batch rolls back all earlier inserts",async()=>{
+ const {db,store}=fixture();
+ try{
+  db.exec("CREATE TRIGGER reject_late_pin BEFORE INSERT ON section_context_pins WHEN NEW.position=64 BEGIN SELECT RAISE(ABORT,'late batch failure'); END;");
+  const names=Array.from({length:65},(_,i)=>"context-"+i);
+  const markdown="# Collection: batch\n\n## Section: example\nContexts: "+names.join(", ")+"\n\nShared.\n\n"+
+    names.map(name=>"## Context: "+name+"\n\nShared.\n").join("\n");
+  await assert.rejects(store.write(identity,{operation:"create",markdown}),/late batch failure/);
+  for(const table of ["collections","content","contexts","context_revisions","frames","section_revisions","section_context_pins","collection_heads"])
+   assert.equal(db.prepare("SELECT count(*) AS n FROM "+table).get().n,0,table);
+ }finally{db.close();}
+});
