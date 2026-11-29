@@ -117,7 +117,7 @@ One KnowledgeStore owns reading, searching and writing. Knowledge parsing, exact
 
 Security uses one SQLite rate-limit implementation (also used in tests with :memory:) and credential-bound guide delivery, a single in-process concurrency limiter, and a separate bounded local telemetry file. No security data in Turso. Guide proof is not authorization. The SDK request handler tracks pending work through teardown.
 
-Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify exported classes and observed runtime import cycles, not static typing or a complete method call graph.
+Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify literal relative imports across source and tests (including type imports), exported classes and observed runtime import cycles, not static typing or a complete method call graph.
 
 ## Deployment
 

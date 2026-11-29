@@ -141,7 +141,21 @@ export class McpEndpoint {
       headers.set("Cache-Control", "no-store");
       // The SDK's 2025 fallback returns SSE before the tool finishes, even
       // with responseMode=json. Drain finite responses before releasing slots.
-      const body = response.body === null ? null : await response.arrayBuffer();
+      const reader=response.body?.getReader();
+      const chunks:Uint8Array[]=[];
+      let size=0;
+      if(reader){
+        try{
+          while(true){
+            const {done,value}=await reader.read();
+            if(done)break;
+            size+=value.byteLength;
+            if(size>1048576)return new Response("# Error: UNAVAILABLE\n\nProblem: Response exceeds transport budget. Check current knowledge before retrying a write.\n",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/markdown; charset=utf-8"}});
+            chunks.push(value);
+          }
+        }finally{await reader.cancel();reader.releaseLock();}
+      }
+      const body=reader?Buffer.concat(chunks,size):null;
       return new Response(body, { status: response.status, headers });
     } finally {
       // Client disconnect can close the stream before a handler settles.

@@ -16,25 +16,28 @@ type RemoteClient = {transaction(mode:"write"):Promise<RemoteTransaction>};
 export class TursoKnowledgeDatabase implements KnowledgeDatabase {
   readonly #client:RemoteClient;
   #active=false;
+  #unhealthy=false;
   constructor(client:RemoteClient){
     if(typeof client?.transaction!=="function")throw new Error("Turso transaction client required.");
     this.#client=client;
   }
 
   async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>):Promise<T>{
-    if(this.#active)throw new Error("Database transaction already active.");
+    if(this.#unhealthy||this.#active)throw new Error("Database transaction unavailable.");
     this.#active=true;
     let remote:RemoteTransaction|undefined;
-    let open=false,committing=false;
+    let open=false,committing=false,failed=false;
     let pending:Promise<unknown>|undefined;
     try{
       remote=await this.#client.transaction("write");
       open=true;
       const execute=async(sql:string,args:readonly SqlValue[]=[])=>{
-        if(!open || pending)throw new Error("Transaction unavailable.");
-        const task=remote!.execute({sql,args:[...args]});
-        pending=task;
-        try{return await task;}finally{pending=undefined;}
+        if(!open || pending || failed){failed=true;throw new Error("Transaction unavailable.");}
+        try{
+          const task=remote!.execute({sql,args:[...args]});
+          pending=task;
+          return await task;
+        }catch(error){failed=true;throw error;}finally{pending=undefined;}
       };
       const foreignKeys=await execute("PRAGMA foreign_keys");
       if(foreignKeys.rows.length!==1 || foreignKeys.rows[0]?.foreign_keys!==1)throw new Error("Foreign key enforcement required.");
@@ -43,7 +46,7 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
         execute:async(sql,args)=> (await execute(sql,args)).rowsAffected
       };
       const result=await work(tx);
-      if(pending)throw new Error("Unsettled transaction operation.");
+      if(pending||failed)throw new Error("Failed or unsettled transaction operation.");
       open=false;committing=true;
       await remote.commit();
       return result;
@@ -52,13 +55,14 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
       if(pending)await Promise.allSettled([pending]);
       let rolledBack=false;
       if(remote) {
-        try{await remote.rollback();rolledBack=true;}catch{/* Remote state is uncertain; close below. */}
+        try{await remote.rollback();rolledBack=true;}catch{this.#unhealthy=true;}
       }
+      if(committing)this.#unhealthy=true;
       if(!committing&&rolledBack&&(error instanceof KnowledgeFailure||error instanceof DOMException&&(error.name==="AbortError"||error.name==="TimeoutError")))throw error;
       throw new Error(committing?"Database publication outcome uncertain; verify current knowledge before retrying.":"Database transaction unavailable.");
     }finally{
       open=false;
-      try{await remote?.close();}catch{/* Never replace a successful commit with a cleanup error. */}
+      try{await remote?.close();}catch{this.#unhealthy=true;}
       finally{this.#active=false;}
     }
   }

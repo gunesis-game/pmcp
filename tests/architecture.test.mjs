@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { registerHooks } from "node:module";
@@ -45,4 +45,22 @@ test("implementation modules export one class; runtime import graph is acyclic",
     done.add(url);
   };
   for (const url of urls) visit(url);
+});
+
+test("all source and test relative imports resolve, including erased type imports",()=>{
+  const project=fileURLToPath(new URL("../",import.meta.url));
+  for(const directory of ["src","tests"]){
+    for(const entry of readdirSync(resolve(project,directory),{recursive:true,withFileTypes:true})){
+      if(!entry.isFile()||! /\.(?:ts|mjs)$/.test(entry.name))continue;
+      const file=resolve(entry.parentPath,entry.name);
+      const source=readFileSync(file,"utf8");
+      // Repository convention: literal ESM specifiers, explicit extensions.
+      // This is an existence check, not a TypeScript parser or type checker.
+      const imports=source.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["'](\.{1,2}\/[^"'\r\n]+)["']/g);
+      for(const [,specifier] of imports){
+        const target=fileURLToPath(new URL(specifier,pathToFileURL(file)));
+        assert.ok(statSync(target,{throwIfNoEntry:false})?.isFile(),relative(project,file)+" imports missing "+specifier);
+      }
+    }
+  }
 });

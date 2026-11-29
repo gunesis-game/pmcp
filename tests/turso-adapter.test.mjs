@@ -51,3 +51,16 @@ test("operation budgets roll back when limits are exceeded, including caught bud
     assert.equal(db.prepare("SELECT count(*) AS n FROM data").get().n,1);
   }finally{db.close();}
 });
+
+test("caught SQL failure cannot commit and failed rollback retires adapter",async()=>{
+ let commits=0,rollbacks=0,opened=0;
+ const database=new TursoKnowledgeDatabase({async transaction(){
+  opened++;
+  return {async execute({sql}){if(sql==="PRAGMA foreign_keys")return {rows:[{foreign_keys:1}],rowsAffected:0};throw new Error("private");},
+   async commit(){commits++;},async rollback(){rollbacks++;throw new Error("private");},close(){}};
+ }});
+ await assert.rejects(database.transaction(async tx=>{try{await tx.execute("failed");}catch{}return true;}),/unavailable/);
+ assert.equal(commits,0);assert.equal(rollbacks,1);
+ await assert.rejects(database.transaction(async()=>true),/unavailable/);
+ assert.equal(opened,1);
+});
