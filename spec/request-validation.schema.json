@@ -100,8 +100,8 @@
         },
         "max_bytes": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991
+          "minimum": 1024,
+          "maximum": 65536
         },
         "known": {
           "type": "array",
@@ -130,7 +130,7 @@
       "properties": {
         "collection": {
           "type": "string",
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*@[A-Za-z0-9_-]+(?![\\s\\S])"
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:@[A-Za-z0-9_-]+)?(?![\\s\\S])"
         },
         "operation": {
           "enum": [
@@ -170,18 +170,14 @@
               "markdown"
             ],
             "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "remove"
-                  ]
-                },
-                {
-                  "required": [
-                    "collection"
-                  ]
-                }
+              "required": [
+                "remove"
               ]
+            },
+            "properties": {
+              "collection": {
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+              }
             }
           }
         },
@@ -198,17 +194,8 @@
               "markdown"
             ],
             "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "remove"
-                  ]
-                },
-                {
-                  "required": [
-                    "collection"
-                  ]
-                }
+              "required": [
+                "remove"
               ]
             }
           }
@@ -226,25 +213,29 @@
               {
                 "required": [
                   "markdown"
-                ],
-                "not": {
-                  "required": [
-                    "collection"
-                  ]
-                }
+                ]
               },
               {
                 "required": [
                   "remove",
                   "collection"
-                ],
-                "not": {
-                  "required": [
-                    "markdown"
-                  ]
+                ]
+              }
+            ],
+            "if": {
+              "not": {
+                "required": [
+                  "markdown"
+                ]
+              }
+            },
+            "then": {
+              "properties": {
+                "collection": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*@[A-Za-z0-9_-]+(?![\\s\\S])"
                 }
               }
-            ]
+            }
           }
         }
       ]
