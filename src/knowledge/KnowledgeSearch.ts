@@ -1,4 +1,4 @@
-import { KnowledgeReader } from "./KnowledgeReader.ts";
+import { SelectionRenderer } from "./SelectionRenderer.ts";
 import type { CollectionSnapshot } from "../write/MutationPlan.ts";
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { SearchCursor } from "./SearchCursor.ts";
@@ -31,7 +31,7 @@ export class KnowledgeSearch {
     if(filters.where_used&&!target)throw new KnowledgeFailure("INVALID_REQUEST","Invalid usage reference.");
     const cache=new Map<string,ResolvedItem>();
     const snapshots=new Map<string,CollectionSnapshot|undefined>();
-    const renderer=new KnowledgeReader({snapshot:async()=>undefined,lookup:r=>this.#source.lookup(r)});
+    const renderer=new SelectionRenderer();
     let lookups=0;
     const closure=async(pin:Pin,visited:Map<string,ResolvedItem>,optional=false):Promise<boolean>=>{
       const key=ReferenceFormat.format(pin);

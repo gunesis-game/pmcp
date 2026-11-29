@@ -1,10 +1,8 @@
+import { SelectionRenderer } from "./SelectionRenderer.ts";
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
-import { CollectionWriter } from "../markdown/CollectionWriter.ts";
 import { ReferenceResolver } from "./ReferenceResolver.ts";
 import { ReferenceFormat, type Kind, type Pin, type Reference, type ResolvedItem } from "./Reference.ts";
 import type { CollectionSnapshot } from "../write/MutationPlan.ts";
-import { StrictJson } from "../schema/StrictJson.ts";
-import defaultSchema from "../../schemas/default-rule-v1.schema.json" with {type:"json"};
 
 type Source={
   snapshot:(collection:string,revision?:string)=>Promise<CollectionSnapshot|undefined>;
@@ -12,7 +10,6 @@ type Source={
 };
 type Selection={collection:string;revision?:string;kind?:Kind;name?:string};
 type Request={references:readonly string[];known?:readonly string[];max_bytes?:number;overview?:boolean};
-type Document=Parameters<CollectionWriter["write"]>[0];
 
 const name="[a-z0-9]+(?:-[a-z0-9]+)*";
 const pattern=new RegExp("^("+name+")(?:#(section|context|rule)/("+name+"))?(?:@([A-Za-z0-9_-]+))?$");
@@ -20,8 +17,7 @@ const pattern=new RegExp("^("+name+")(?:#(section|context|rule)/("+name+"))?(?:@
 /** Resolve authorized complete selections from one trusted snapshot. */
 export class KnowledgeReader {
   readonly #source:Source;
-  readonly #writer=new CollectionWriter();
-  readonly #defaultSchema=new StrictJson().encode(defaultSchema);
+  readonly #renderer=new SelectionRenderer();
   constructor(source:Source){this.#source=source;}
 
   async read(request:Request,signal?:AbortSignal):Promise<string>{
@@ -86,7 +82,7 @@ export class KnowledgeReader {
             if(examined++>=64){omitted=true;break;}
             signal?.throwIfAborted();
             const selected=this.#collectResolved([pin],resolved);
-            candidates.set(format(pin),bytes(this.renderSelection(current,[pin],selected)));
+            candidates.set(format(pin),bytes(this.#renderer.renderSelection(current,[pin],selected)));
           }
         }
         const ordered=[...candidates].sort((a,b)=>a[1]-b[1]);
@@ -142,7 +138,7 @@ export class KnowledgeReader {
             const selected=this.#collectResolved([pin],closure);
             // Historical overview membership may differ from the current standalone read.
             if(selection.revision&&s.revision!==(awaitCurrentRevision??""))return "unknown";
-            return bytes(this.renderSelection(s,[pin],selected));
+            return bytes(this.#renderer.renderSelection(s,[pin],selected));
           })()+" |").join("\n"));
         continue;
       }
@@ -175,33 +171,12 @@ export class KnowledgeReader {
     for(const group of groups.values()){
       const s=group.snapshot;
       const items=this.#collectResolved(group.roots.values(),resolved);
-      blocks.push(this.renderSelection(s,[...group.roots.values()],items,group.all,held).trimEnd());
+      blocks.push(this.#renderer.renderSelection(s,[...group.roots.values()],items,group.all,held).trimEnd());
     }
     return finish();
   }
 
   /** Render a previously resolved complete selection using exactly the read wire format. */
-  renderSelection(s:CollectionSnapshot,roots:readonly Pin[],items:ReadonlyMap<string,ResolvedItem>,all=false,known:ReadonlySet<string>=new Set()):string{
-    const format=ReferenceFormat.format;
-      const local=new Set([...s.sections,...s.contexts,...s.rules].map(format));
-      const ordered=[...s.sections,...s.contexts,...s.rules].map(format).filter(key=>items.has(key));
-      const order=[...ordered,...[...items.keys()].filter(key=>!local.has(key))];
-      const lexical:Document["items"]=order.map(key=>{
-        const item=items.get(key)!,pin=item.reference,dependency=!local.has(key);
-        const metadata:Record<string,string>={};
-        const association=(p:Pin)=>p.collection===s.name?p.name+"@"+p.revision:format(p);
-        if(pin.kind==="section")metadata.contexts=item.contexts.map(association).join(", ");
-        if(pin.kind!=="rule")metadata.rules=item.rules.length?item.rules.map(association).join(", "):"none";
-        if(pin.kind==="rule")metadata.schema=item.schemaJson===this.#defaultSchema?"default-v1":key;
-        // Explicit exact known declarations only; no inferred possession from summaries.
-        const held=known.has(key);
-        if(held)metadata["already held"]="true";
-        return {kind:pin.kind,reference:dependency?key:pin.name+"@"+pin.revision,dependency,metadata,...(!held?{payload:item.payload}:{})};
-      });
-      const selection=all?"all":roots.map(p=>p.kind+"/"+p.name).filter((v,i,a)=>a.indexOf(v)===i).join(", ");
-    return this.#writer.write({collection:s.name+"@"+s.revision,metadata:{selection},items:lexical});
-  }
-
   #collectResolved(roots:Iterable<Pin>,source:ReadonlyMap<string,ResolvedItem>):Map<string,ResolvedItem>{
     const selected=new Map<string,ResolvedItem>();
     const collect=(pin:Pin)=>{
