@@ -9,7 +9,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Knowledge references; omit @revision for latest, include it for an exact version."
+      "description": "Knowledge references, e.g. authentication#section/login. Omit @revision for latest; pin for exact."
     },
     "overview": {
       "type": "boolean",
@@ -17,14 +17,14 @@
     },
     "max_bytes": {
       "type": "integer",
-      "description": "Maximum successful Markdown body size in UTF-8 bytes."
+      "description": "Successful UTF-8 body budget: default 16384, range 1024–65536 bytes."
     },
     "known": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Exact revisions whose complete resolved text remains available to you. Omit if unsure."
+      "description": "Exact revisions, e.g. authentication#context/oauth2@r2, whose full resolved text remains available. Omit if unsure."
     }
   },
   "required": [
