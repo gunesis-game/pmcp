@@ -6,17 +6,16 @@ import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts
 import {KnowledgeTools} from "../src/tools/KnowledgeTools.ts";
 import {ToolBoundary} from "../src/tools/ToolBoundary.ts";
 import {RateLimiter} from "../src/security/RateLimiter.ts";
-import {SqliteRateLimitStore} from "../src/security/SqliteRateLimitStore.ts";
 
 test("five public operations share the same scope and knowledge boundary",async()=>{
  const db=new DatabaseSync(":memory:");
- const rateStore=new SqliteRateLimitStore(":memory:");
+
  try{
   const adapter=new SqliteKnowledgeDatabase(db);
   db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
   const tools=new KnowledgeTools(adapter);
   const guide=readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
-  const limiter=new RateLimiter(rateStore);
+  const limiter=new RateLimiter();
   const writer={principal:"writer",scopes:["pmcp:write"]};
   const reader={principal:"other",scopes:["pmcp:read"]};
   const write=new ToolBoundary(tools.handlersFor(writer),{...writer,limiter});
@@ -39,5 +38,5 @@ test("five public operations share the same scope and knowledge boundary",async(
   assert.match(text(await write.callTool("get_knowledge",{references:["auth"]})),/FORBIDDEN/);
   assert.match(text(await read.callTool("get_knowledge",{references:["missing"]})),/NOT_FOUND/);
   assert.match(text(await write.callTool("write_knowledge",args)),/CONFLICT/);
- }finally{rateStore.close();db.close();}
+ }finally{db.close();}
 });

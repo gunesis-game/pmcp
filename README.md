@@ -100,7 +100,7 @@ The following engineering rules are mandatory, not optional preferences:
 - Use the official MCP SDK for protocol, JSON-RPC and transport. Never implement them independently. Public knowledge remains Markdown: write arguments carry a Markdown string, MCP results carry one text content block, and the separate direct HTTP API remains text/markdown.
 - All knowledge and tool discovery are private by default. Use standard MCP OAuth authorization, external configurable issuer, audience-bound access tokens, independent repository-wide read/write scopes. Never expose knowledge through search, historical revisions, dependency traversal or errors without authorization.
 - **Turso Free tier is mandatory.** Use one dedicated durable Turso database named `pmcp` on the existing free account. Never enable paid overages, upgrade plans, add paid services or provision additional databases without explicit user approval. Account-wide quotas are shared with other databases; minimize storage, rows read and rows written. Use indexed, bounded queries, immutable SHA-256 content deduplication and no-op writes for unchanged knowledge. No embedded replicas, synchronization, ORM, extra caching infrastructure or scheduled database jobs initially. Fail gracefully on exhausted quotas; never silently delete published knowledge or reachable revisions to save space.
-- Rate limiting is mandatory inside PMCP, independent of hosting provider. All public transports share the same policy and trusted identity-based counters. No provider-specific security service may be required for correctness. Initial deployment is one Node process using local SQLite for temporary rate-limit state and in-memory live concurrency slots. Disk may be ephemeral; loss resets rate limits, never grants authorization. Fail closed on storage errors. Durable knowledge must be stored separately; no security or user records in Turso. No Redis or distributed infrastructure unless an actual multi-instance requirement is approved.
+- Rate limiting is mandatory inside PMCP, independent of hosting provider. All public transports share the same policy and trusted identity-based counters. No provider-specific security service may be required for correctness. Initial deployment is one Node process using bounded in-memory rate-limit counters and concurrency slots. Restart resets counters, never grants authorization. Fail closed on counter errors. Durable knowledge must be stored separately; no security or user records in Turso. No Redis or distributed infrastructure unless an actual multi-instance requirement is approved.
 - ESM modules, ES6+ classes and methods, single responsibility and exactly one exported implementation class per file; type-only files are permitted. Prefer explicit composition, short directed dependencies and no circular imports, service locators, re-export barrels or speculative layers. Keep method call paths simple and reviewable, not a spider web.
 - Dependencies must be at least ten days old (including transitives), with no age exemptions or missing publication timestamps, no unapproved build scripts and no lockfile trust bypass.
 - **PMCP dependency update** is the only automated lockfile-generation workflow. It runs on changes to root `package.json` on `main` (or manual retry on `main`), uses pinned pnpm with `pnpm install --no-frozen-lockfile --ignore-scripts`, requires `pnpm audit --audit-level info` to pass with no known vulnerabilities at any severity, verifies frozen installation, and commits only the resulting `pnpm-lock.yaml` directly to `main`. No audit exclusions, registry-error bypasses or forced pushes. A dedicated `PMCP_LOCKFILE_TOKEN` secret is available only to the commit step. If the lockfile is unchanged, an empty audited commit triggers normal CI. Normal CI uses frozen installation only, never generates or repairs a lockfile, and fails on dependency-file changes. Every push to main, including empty audited commits, triggers normal CI without path filters. Manifest changes may trigger CI before the audited lockfile commit; frozen installation must fail closed if the lockfile is stale. The subsequent audited commit triggers normal CI again.
@@ -116,24 +116,23 @@ The single application composition root is `PmcpApplication`, with `NodeHttpList
 
 One KnowledgeStore owns reading, searching and writing. Knowledge parsing, exact reference resolution, immutable mutation planning, transactional publication, retrieval, bounded search and all five tool handlers are implemented and tested locally. The durable schema is [knowledge-v1.sql](src/storage/knowledge-v1.sql). The local SQLite knowledge adapter is test-only; the remote transaction adapter still requires the official Turso client appropriate to the selected engine. No production executable or live database is configured.
 
-Security uses one SQLite rate-limit implementation (also used in tests with :memory:), a single in-process concurrency limiter, and a separate bounded local telemetry file. No security data in Turso. The SDK request handler tracks pending work through teardown.
+Security uses one bounded in-memory rate limiter, a single in-process concurrency limiter, and sanitized rate-limited diagnostic output on stderr. No production local database. No security data in Turso. The SDK request handler tracks pending work through teardown.
 
 Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify literal relative imports across source and tests (including type imports), exported classes and observed runtime import cycles, not static typing or a complete method call graph.
 
 ## Deployment
 
-The listener binds IPv4 loopback only, behind a trusted HTTPS reverse proxy preserving the configured public Host header. Forwarded identity headers are ignored; all proxy traffic shares the socket peer ingress quota. Require a private local directory and process umask 077.
+The listener binds IPv4 loopback only, behind a trusted HTTPS reverse proxy preserving the configured public Host header. Forwarded identity headers are ignored; all proxy traffic shares the socket peer ingress quota.
 
 Required environment configuration:
 
 - PMCP_RESOURCE_URL (HTTPS, /mcp)
 - PMCP_OAUTH_ISSUER, PMCP_OAUTH_JWKS_URL
 - PMCP_OAUTH_INTROSPECTION_URL, PMCP_OAUTH_INTROSPECTION_CLIENT_ID, PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET
-- PMCP_DATA_DIRECTORY
 - TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
 - Optional PMCP_ALLOWED_ORIGINS (comma-separated HTTPS origins)
 
-Use one dedicated remote Turso database named pmcp. Local security.sqlite and telemetry.sqlite are ephemeral and separate. Never log or commit credentials. Verify actual Free-tier account capacity and available billing controls before deployment. No provisioning or paid changes without explicit approval.
+Use one dedicated remote Turso database named pmcp. No local security databases or writable data directory are required. Never log or commit credentials. Verify actual Free-tier account capacity and available billing controls before deployment. No provisioning or paid changes without explicit approval.
 
 ## Remaining work
 

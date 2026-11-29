@@ -1,12 +1,9 @@
-import { mkdirSync, lstatSync } from "node:fs";
-import { resolve, join } from "node:path";
 import { KnowledgeTools } from "../tools/KnowledgeTools.ts";
 import { McpEndpoint } from "../transport/McpEndpoint.ts";
 import { OAuthGate } from "../security/OAuthGate.ts";
 import { OAuthTokenVerifier } from "../security/OAuthTokenVerifier.ts";
 import { TokenIntrospection } from "../security/TokenIntrospection.ts";
-import { SqliteRateLimitStore } from "../security/SqliteRateLimitStore.ts";
-import { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
+import { SecurityLog } from "../security/SecurityLog.ts";
 import { RateLimiter } from "../security/RateLimiter.ts";
 import { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
@@ -14,19 +11,17 @@ import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
 type Config={
   database:KnowledgeDatabase;resource:string;issuer:string;jwksUri:string;
   introspection:{endpoint:string;clientId:string;clientSecret:string};
-  dataDirectory:string;origins:string[];
+  origins:string[];
 };
 
 /** Application composition root. Hosting and remote client construction are external. */
 export class PmcpApplication {
   readonly #endpoint:McpEndpoint;
-  readonly #rate:SqliteRateLimitStore;
-  readonly #telemetry:SqliteTelemetryStore;
   readonly #resource:URL;
   #active=0;
   #closed=false;
   constructor(config:Config){
-    if(typeof config.database?.transaction!=="function" || !config.dataDirectory || !Array.isArray(config.origins))throw new Error("Explicit application configuration required.");
+    if(typeof config.database?.transaction!=="function" || !Array.isArray(config.origins))throw new Error("Explicit application configuration required.");
     const resource=new URL(config.resource);
     if(resource.protocol!=="https:"||resource.pathname!=="/mcp"||resource.username||resource.password||resource.search||resource.hash)throw new Error("HTTPS MCP resource URL required.");
     this.#resource=resource;
@@ -39,36 +34,12 @@ export class PmcpApplication {
       introspection:new TokenIntrospection(config.introspection)});
     const gate=new OAuthGate({resourceServerUrl:resource,oauthMetadata:{issuer:config.issuer}},verifier);
     const tools=new KnowledgeTools(config.database);
-    const directory=resolve(config.dataDirectory);
-    mkdirSync(directory,{recursive:true,mode:0o700});
-    const stat=lstatSync(directory);
-    if(!stat.isDirectory()||stat.isSymbolicLink()||(stat.mode&0o077)!==0)throw new Error("Private local security directory required.");
-    const privateFile=(name:string)=>{
-      const path=join(directory,name);
-      try{
-        const existing=lstatSync(path);
-        if(!existing.isFile()||existing.isSymbolicLink()||(existing.mode&0o077)!==0)throw new Error("Private local security file required.");
-      }catch(error){if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;}
-      return path;
-    };
-    // Require a restrictive process umask before SQLite creates files.
-    if((process.umask()&0o077)!==0o077)throw new Error("Process umask 077 required.");
-    const security=privateFile("security.sqlite"),telemetryPath=privateFile("telemetry.sqlite");
-    let rate:SqliteRateLimitStore|undefined,telemetry:SqliteTelemetryStore|undefined;
-    try{
-      rate=new SqliteRateLimitStore(security);
-      telemetry=new SqliteTelemetryStore(telemetryPath);
-      this.#endpoint=new McpEndpoint({
-        limiter:new RateLimiter(rate),concurrency:new ConcurrencyLimiter(),
-        telemetry,hosts:[resource.host],origins,
-        authenticate:request=>gate.authenticate(request),metadata:request=>gate.metadata(request),
-        handlersFor:identity=>tools.handlersFor(identity)
-      });
-      this.#rate=rate;this.#telemetry=telemetry;
-    }catch(error){
-      for(const store of [telemetry,rate])try{store?.close();}catch{}
-      throw error;
-    }
+    this.#endpoint=new McpEndpoint({
+      limiter:new RateLimiter(),concurrency:new ConcurrencyLimiter(),
+      telemetry:new SecurityLog(),hosts:[resource.host],origins,
+      authenticate:request=>gate.authenticate(request),metadata:request=>gate.metadata(request),
+      handlersFor:identity=>tools.handlersFor(identity)
+    });
   }
 
   async fetch(request:Request,trustedPeer:string):Promise<Response>{
@@ -86,8 +57,5 @@ export class PmcpApplication {
     if(this.#active)throw new Error("Active requests must settle before shutdown.");
     if(this.#closed)return;
     this.#closed=true;
-    let failed=false;
-    for(const store of [this.#telemetry,this.#rate])try{store.close();}catch{failed=true;}
-    if(failed)throw new Error("Local security storage shutdown failed.");
   }
 }

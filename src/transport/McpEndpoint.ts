@@ -6,7 +6,7 @@ import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import { ExecutionDeadline } from "../security/ExecutionDeadline.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
-import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
+import type { SecurityLog } from "../security/SecurityLog.ts";
 
 type Identity = { principal: string; scopes: readonly string[]; authInfo?: McpHandlerRequestOptions["authInfo"] };
 type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
@@ -15,7 +15,7 @@ type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
 export class McpEndpoint {
   readonly #limiter: RateLimiter;
   readonly #deadline: ExecutionDeadline;
-  readonly #telemetry?: SqliteTelemetryStore;
+  readonly #telemetry?: SecurityLog;
   readonly #concurrency: ConcurrencyLimiter;
   readonly #feedback = new RateLimitFeedback();
   readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
@@ -26,7 +26,7 @@ export class McpEndpoint {
 
   constructor(config: {
     limiter: RateLimiter;
-    telemetry?: SqliteTelemetryStore;
+    telemetry?: SecurityLog;
     executionDeadlineMs?: number;
     concurrency: ConcurrencyLimiter;
     authenticate: (request: Request) => Promise<Identity | Response | undefined>;

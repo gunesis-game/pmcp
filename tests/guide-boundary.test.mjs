@@ -3,15 +3,14 @@ import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {McpEndpoint} from "../src/transport/McpEndpoint.ts";
 import {RateLimiter} from "../src/security/RateLimiter.ts";
-import {SqliteRateLimitStore} from "../src/security/SqliteRateLimitStore.ts";
 import {ConcurrencyLimiter} from "../src/security/ConcurrencyLimiter.ts";
 
 test("guides require OAuth scopes; writes require no prior guide delivery",async()=>{
- const rateStore=new SqliteRateLimitStore(":memory:");
+
  const guide=readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
  let writes=0,guideCalls=0,id=0;
  const endpoint=new McpEndpoint({
- limiter:new RateLimiter(rateStore),concurrency:new ConcurrencyLimiter(),
+ limiter:new RateLimiter(),concurrency:new ConcurrencyLimiter(),
  hosts:["pmcp.example"],origins:[],metadata:()=>undefined,
  authenticate:async req=>{
   const token=req.headers.get("Authorization");
@@ -36,5 +35,5 @@ test("guides require OAuth scopes; writes require no prior guide delivery",async
   assert.equal(writes,1);assert.equal(guideCalls,0);
   assert.equal((await call("write_guide","writer")).content[0].text,guide);
   assert.equal(guideCalls,1);
- }finally{rateStore.close();}
+ }finally{}
 });

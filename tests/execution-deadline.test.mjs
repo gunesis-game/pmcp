@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { ExecutionDeadline } from "../src/security/ExecutionDeadline.ts";
 import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
-import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 
@@ -30,7 +29,7 @@ test("pre-cancelled requests never start work; handler errors are sanitized", as
   controller.abort();
   await assert.rejects(new ExecutionDeadline().run(()=>{throw new Error("must not run");},controller.signal),{name:"AbortError"});
   const boundary = new ToolBoundary(new Map([["get_knowledge",()=>{throw new Error("private failure");}]]),
-    {limiter:new RateLimiter(new SqliteRateLimitStore(":memory:")),principal:"alice",scopes:["pmcp:read"]});
+    {limiter:new RateLimiter(),principal:"alice",scopes:["pmcp:read"]});
   const result = await boundary.callTool("get_knowledge",{references:["a"]});
   assert.match(result.content[0].text,/UNAVAILABLE/);
   assert.doesNotMatch(result.content[0].text,/private failure/);
@@ -41,7 +40,7 @@ test("MCP retains concurrency slot until timed-out handler settles", async () =>
   const aborted = new Promise(resolve=>{started=resolve;});
   const pending = new Promise(resolve=>{finish=resolve;});
   const endpoint = new McpEndpoint({
-    limiter:new RateLimiter(new SqliteRateLimitStore(":memory:")),
+    limiter:new RateLimiter(),
     concurrency:new ConcurrencyLimiter({global:2,principal:1,ingress:4}),
     executionDeadlineMs:100, hosts:["pmcp.example"],origins:[],metadata:()=>undefined,
     authenticate:async()=>({principal:"alice",scopes:["pmcp:read"]}),

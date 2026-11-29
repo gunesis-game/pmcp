@@ -1,6 +1,6 @@
 import { ExecutionDeadline } from "../security/ExecutionDeadline.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
-import type { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
+import type { SecurityLog } from "../security/SecurityLog.ts";
 import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import { ToolCatalog } from "./ToolCatalog.ts";
 import { RequestValidator } from "./RequestValidator.ts";
@@ -18,10 +18,10 @@ export class ToolBoundary {
 
   readonly #quota;
   readonly #deadline: ExecutionDeadline;
-  readonly #telemetry?: SqliteTelemetryStore;
+  readonly #telemetry?: SecurityLog;
   readonly #rateFeedback = new RateLimitFeedback();
 
-  constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string; scopes: readonly string[] }, telemetry?: SqliteTelemetryStore, deadline = new ExecutionDeadline()) {
+  constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string; scopes: readonly string[] }, telemetry?: SecurityLog, deadline = new ExecutionDeadline()) {
     if (!quota?.limiter || !quota.principal || !Array.isArray(quota.scopes)) throw new Error("Authenticated operation quota is required.");
     this.#telemetry = telemetry;
     this.#deadline = deadline;
