@@ -78,9 +78,9 @@ Search is optional-guide, compact and revision-aware. Reads are self-contained b
 | Guide consultation, limits, tooling and parser decision | [Operational contract](spec/operational-contract.md) |
 | Tool registration and default rule schema | [Schemas](schemas/) |
 | Consumer-facing guidance | [Search guide](guides/search-guide.md), [writing guide](guides/write-guide.md) |
-| Verification | [Acceptance fixtures](tests/fixtures/contract-cases.md), [request/rule tests](tests/test_request_schemas.py) |
+| Verification | [Acceptance fixtures](tests/fixtures/contract-cases.md), [request/rule tests](tests/schema-validation.test.mjs) |
 
-The v1.13 request and rule suite previously passed 81 and 6 cases respectively. The v1.14 changes require a fresh run. Guide versions are independent of the specification. The 1.14 guides are v1.1, 1,668 and 4,031 UTF-8 bytes respectively, both below 4,096.
+The native v1.14 request/rule suite passed 82 request cases and six default-rule cases in CI. Guide versions are independent of the specification. The 1.14 guides are v1.1, 1,668 and 4,031 UTF-8 bytes respectively, both below 4,096.
 
 ## Engineering
 
@@ -89,6 +89,7 @@ The following engineering rules are mandatory, not optional preferences:
 - One modular application named `pmcp`, one root `package.json`, one `pnpm-workspace.yaml`, one committed `pnpm-lock.yaml`. Modules are source directories, never separate packages.
 - Use the latest stable Node.js 26+ and pnpm 12+ with exact reproducible toolchain pins. Use pnpm exclusively for dependency management and project commands; never invoke npm, npx, yarn, or alternative package managers, even to bootstrap pnpm or indirectly through setup actions. Bootstrap the official native pnpm release with a verified checksum.
 - Execute TypeScript directly using Node.js native type stripping. Do not install TypeScript, tsc, ts-node, tsx, transpilers or a separate compiler toolchain. Use erasable TypeScript syntax, explicit `.ts` imports and `import type` where needed. Native execution does not perform static type checking; do not claim otherwise. Use native Node tests through pnpm.
+- Use the official MCP SDK for protocol, JSON-RPC and transport. Never implement them independently. Public knowledge remains Markdown: write arguments carry a Markdown string, MCP results carry one text content block, and the separate direct HTTP API remains text/markdown.
 - ESM modules, ES6+ classes and methods, single responsibility and exactly one exported implementation class per file; type-only files are permitted. Prefer explicit composition, short directed dependencies and no circular imports, service locators, re-export barrels or speculative layers. Keep method call paths simple and reviewable, not a spider web.
 - Dependencies must be at least ten days old (including transitives), with no age exemptions or missing publication timestamps, no unapproved build scripts and no lockfile trust bypass.
 - Generate and commit the lockfile with dependency changes before CI. CI uses only frozen installation, never generates or repairs a lockfile, and fails on dependency-file changes.
@@ -101,7 +102,7 @@ Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST)
 
 PMCP is one ESM application, named `pmcp`, with one root manifest, one pnpm workspace and one committed lockfile. Source modules live under [src/](src/) and tests under [tests/](tests/); modules are not separate packages. The first slice contains MarkdownSource, CollectionReader and ReplacementGuard. Native Node tests cover these boundaries and enforce class and static-import architecture conventions. These are initial components, not a complete parser or transaction engine.
 
-Use only pnpm for dependency management and script execution. Never use other package managers or their bootstrap commands. CI installs the official pinned native pnpm binary with a verified SHA-256 digest, requires the committed lockfile and runs frozen installation, audit and native Node tests. Dependency changes require local pnpm installation and committing the resulting lockfile before CI. CI never generates or repairs a lockfile. Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. The prior package-layout baseline passed ten tests; the native-only migration requires a fresh CI run. Architecture checks cover runtime exports and observed internal runtime imports, not static type checking or a complete method call DAG.
+Use only pnpm for dependency management and script execution. Never use other package managers or their bootstrap commands. CI installs the official pinned native pnpm binary with a verified SHA-256 digest, requires the committed lockfile and runs frozen installation, audit and native Node tests. Dependency changes require local pnpm installation and committing the resulting lockfile before CI. CI never generates or repairs a lockfile. Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. The native-only baseline and schema-validation integration passed CI. The official SDK adapter uses the SDK's low-level Server and createMcpHandler to preserve PMCP's exact registered JSON Schemas and actionable Markdown errors without duplicating validation. The SDK handles protocol and transport. The adapter is not a deployed service; authentication, host/origin guards, consultation state, persistence and direct HTTP routes remain to be implemented. Architecture checks cover runtime exports and observed internal runtime imports, not static type checking or a complete method call DAG.
 
 ## Implementation sequence
 
