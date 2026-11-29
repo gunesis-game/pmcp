@@ -15,6 +15,7 @@
   "dependencies": {
     "@cfworker/json-schema": "4.1.6",
     "@modelcontextprotocol/server": "2.4.0",
+    "@tursodatabase/serverless": "1.4.1",
     "jose": "6.2.18",
     "mdast-util-from-markdown": "2.1.0"
   }
