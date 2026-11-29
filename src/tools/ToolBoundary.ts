@@ -17,7 +17,8 @@ export class ToolBoundary {
   readonly #quota;
   readonly #rateFeedback = new RateLimitFeedback();
 
-  constructor(handlers: ReadonlyMap<string, Handler>, quota?: { limiter: RateLimiter; principal: string }) {
+  constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string }) {
+    if (!quota?.limiter || !quota.principal) throw new Error("Authenticated operation quota is required.");
     this.#quota = quota;
     this.#handlers = new Map(handlers);
   }
@@ -27,7 +28,7 @@ export class ToolBoundary {
   }
 
   async callTool(name: string, args: unknown = {}) {
-    if (this.#quota) {
+    {
       try {
         const decision = await this.#quota.limiter.operation(this.#quota.principal, name);
         if (!decision.allowed) return { content: [{ type: "text", text: this.#rateFeedback.markdown(decision.retryAfterSeconds) }], isError: true };

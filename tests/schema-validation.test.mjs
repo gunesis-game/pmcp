@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ToolCatalog } from "../src/tools/ToolCatalog.ts";
 import { RequestValidator } from "../src/tools/RequestValidator.ts";
+import { RateLimiter } from "../src/security/RateLimiter.ts";
+import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
 import { RuleValidator } from "../src/schema/RuleValidator.ts";
 import { SchemaValidator } from "../src/schema/SchemaValidator.ts";
@@ -68,7 +70,7 @@ test("the external validator evaluates a trusted custom 2020-12 schema and local
 
 test("MCP-shaped tool boundary rejects invalid requests before calling a handler", async () => {
   let calls = 0;
-  const boundary = new ToolBoundary(new Map([["get_knowledge", () => { calls++; return { markdown: "# Collection: authentication" }; }]]));
+  const boundary = new ToolBoundary(new Map([["get_knowledge", () => { calls++; return { markdown: "# Collection: authentication" }; }]]), { limiter: new RateLimiter(new MemoryRateLimitStore()), principal: "test" });
   assert.equal(boundary.listTools().tools.length, 5);
   const failure = await boundary.callTool("get_knowledge", { references: "authentication" });
   assert.equal(failure.isError, true);

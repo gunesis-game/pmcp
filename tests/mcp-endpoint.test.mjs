@@ -1,30 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
-import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
+import { RateLimiter } from "../src/security/RateLimiter.ts";
+import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 import { ToolCatalog } from "../src/tools/ToolCatalog.ts";
 
 test("official MCP HTTP transport advertises original schemas and preserves Markdown", async () => {
   const markdown = "# Collection: authentication\r\n\r\n## Section: login\r\n\r\nUse **PKCE** — café.\n";
   let writes = 0;
-  const endpoint = new McpEndpoint(() => new ToolBoundary(new Map([
+  const endpoint = new McpEndpoint({
+    limiter: new RateLimiter(new MemoryRateLimitStore()),
+    hosts: ["pmcp.example"], origins: [],
+    authenticate: async () => ({ principal: "alice" }),
+    handlersFor: () => new Map([
     ["write_knowledge", args => {
       writes++;
       assert.equal(args.markdown, markdown);
       return { markdown };
     }]
-  ])));
+  ]) });
   let id = 0;
   const request = async (method, params = {}) => {
     const response = await endpoint.fetch(new Request("https://pmcp.example/mcp", {
       method: "POST",
       headers: {
+        "Host": "pmcp.example",
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
         "MCP-Protocol-Version": "2025-11-25"
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })
-    }));
+    }), "verified-peer");
     assert.equal(response.status, 200);
     const body = await response.text();
     const message = response.headers.get("content-type")?.includes("text/event-stream")
@@ -34,7 +40,7 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     assert.equal(message.error, undefined, body);
     return message.result;
   };
-  try {
+  {
     const listed = await request("tools/list");
     assert.deepEqual(listed.tools, new ToolCatalog().list());
     const invalid = await request("tools/call", { name: "write_knowledge", arguments: { operation: "create" } });
@@ -45,7 +51,5 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     assert.deepEqual(valid.content, [{ type: "text", text: markdown }]);
     assert.equal(valid.structuredContent, undefined);
     assert.equal(writes, 1);
-  } finally {
-    await endpoint.close();
   }
 });

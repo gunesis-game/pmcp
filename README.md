@@ -108,7 +108,7 @@ Use only pnpm for dependency management and script execution. Never use other pa
 
 ## Implementation sequence
 
-Internet-facing security must be completed before deployment. The portable rate limiter, bounded in-memory counter store, ingress gate and optional request-scoped tool quota are implemented; production transport enforcement and shared atomic storage remain pending.
+Internet-facing security must be completed before deployment. The portable rate limiter, bounded in-memory counter store, ingress gate and mandatory MCP ingress and principal/operation quotas, host/origin checks and a 256 KiB SDK request limit are implemented; real credential verification, trusted peer extraction, direct HTTP integration and shared atomic storage remain pending.
 
 1. Workspace, CI and Markdown structural reader; executable parser and replacement-safety tests.
 2. Complete lexical decoding and lossless serialization; implement fixtures 12–14 first (selective updates, stale copies and safe replacement).
