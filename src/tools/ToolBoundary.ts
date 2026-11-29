@@ -61,7 +61,7 @@ export class ToolBoundary {
         }
       } catch {
         this.#telemetry?.record("protection_unavailable", name);
-        return this.#error("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n");
+        return this.#error(RateLimitFeedback.unavailableMarkdown());
       }
     }
     signal.throwIfAborted();

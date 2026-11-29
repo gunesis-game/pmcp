@@ -63,7 +63,7 @@ export class McpEndpoint {
 
   #protectionUnavailable():Response {
     this.#telemetry?.record("protection_unavailable");
-    return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n",{status:503,headers:{"Content-Type":"text/markdown; charset=utf-8","Cache-Control":"no-store"}});
+    return new Response(RateLimitFeedback.unavailableMarkdown(),{status:503,headers:{"Content-Type":"text/markdown; charset=utf-8","Cache-Control":"no-store"}});
   }
 
   async #withSlot(acquire: () => Promise<(() => Promise<void>) | undefined>, work: () => Promise<Response>) {
