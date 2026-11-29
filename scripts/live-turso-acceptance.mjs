@@ -28,7 +28,33 @@ try{
   assert.equal((await probe.execute("PRAGMA foreign_keys",[])).rows[0]?.foreign_keys,1);
   console.log("PASS: "+stage);
   stage="native query_only enable";
-  await probe.sequence("PRAGMA query_only=1");
+  try{await probe.sequence("PRAGMA query_only=1");}
+  catch(error){
+   const code=typeof error?.code==="string"?error.code:"";
+   const known=["SQLITE_ERROR","SQLITE_AUTH","SQLITE_PERM","SQLITE_READONLY","SQLITE_MISUSE","SQLITE_BUSY","SQLITE_PROTOCOL","SQLITE_INTERRUPT","SQLITE_NOTADB","SQLITE_IOERR","SQLITE_DENY","SQLITE_UNKNOWN","SQLITE_PARSE","SQLITE_CONSTRAINT","SQLITE_INTERNAL","SQLITE_NOTFOUND","SQLITE_ABORT","SQLITE_CANTOPEN","SQLITE_SCHEMA","SQLITE_RANGE","SQLITE_MISMATCH","SQLITE_CORRUPT","SQLITE_FULL","SQLITE_LOCKED","SQLITE_NOMEM","SQLITE_TOOBIG","SQLITE_FORMAT","SQLITE_EMPTY","SQLITE_NOTICE","SQLITE_WARNING","SQLITE_ERROR_MISSING_COLLSEQ","SQLITE_READONLY_DBMOVED"];
+   console.log("Provider classification: "+(known.includes(code)?code:"unclassified"));
+   // Match fixed categories without emitting any provider-controlled text.
+   const message=typeof error?.message==="string"?error.message:"";
+   for(const [label,pattern] of [["unsupported",/not supported|unsupported|not implemented|unknown pragma/i],["authorization",/not authorized|unauthorized|forbidden|not allowed|permission denied/i],["syntax",/syntax error|parse error|near .*syntax/i]])if(pattern.test(message))console.log("Provider diagnostic category: "+label);
+   // The remote SDK documentation describes this alternative. Probe only;
+   // never bypass the production guard or proceed to schema initialization.
+   const alternate=new Session({url,authToken,defaultQueryTimeout:5000});
+   try{
+    await alternate.sequence("PRAGMA foreign_keys=ON");
+    await alternate.sequence("BEGIN TRANSACTION READONLY");
+    assert.equal(alternate.inTransaction,true);
+    assert.equal((await alternate.execute("SELECT 1 AS ok",[])).rows[0]?.ok,1);
+    await alternate.sequence("ROLLBACK");
+    assert.equal(alternate.inTransaction,false);
+    console.log("PASS: documented remote READONLY transaction acquisition and rollback; write denial not yet verified");
+   }catch(alternateError){
+    const alternateCode=typeof alternateError?.code==="string"?alternateError.code:"";
+    console.log("FAIL: documented remote READONLY transaction probe ("+(known.includes(alternateCode)?alternateCode:"unclassified")+")");
+    const alternateMessage=typeof alternateError?.message==="string"?alternateError.message:"";
+    for(const [label,pattern] of [["unsupported",/not supported|unsupported|not implemented/i],["authorization",/not authorized|unauthorized|forbidden|not allowed|permission denied/i],["syntax",/syntax error|parse error|near .*syntax/i]])if(pattern.test(alternateMessage))console.log("Alternate diagnostic category: "+label);
+   }finally{await alternate.close();}
+   throw new Error("Read-only guard requires verification.");
+  }
   console.log("PASS: "+stage);
   stage="native query_only verification";
   assert.equal((await probe.execute("PRAGMA query_only",[])).rows[0]?.query_only,1);
