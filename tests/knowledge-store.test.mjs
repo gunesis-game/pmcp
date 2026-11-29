@@ -61,3 +61,17 @@ test("store routes search and retrieval to read mode and publication to write mo
     assert.deepEqual(modes,["write","read","read"]);
   }finally{db.close();}
 });
+
+test("discovery reports exact canonical UTF-8 byte counts for item selections",async()=>{
+ const {db,store}=fixture();
+ try{
+  await store.write(identity,{operation:"create",markdown:input.replaceAll("Shared","Shared café 日本語")});
+  const reader={principal:"reader",scopes:["pmcp:read"]};
+  const exact=await store.read(reader,{references:["auth#section/login"]});
+  const size=Buffer.byteLength(exact,"utf8");
+  const search=await store.search(reader,{query:"login"});
+  assert.match(search,new RegExp("Bytes: "+size+"(?:\\n|$)"));
+  const overview=await store.read(reader,{references:["auth"],overview:true});
+  assert.match(overview,new RegExp("auth#section/login \\|[^\\n]+\\| "+size+" \\|"));
+ }finally{db.close();}
+});

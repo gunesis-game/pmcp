@@ -1,3 +1,5 @@
+import { KnowledgeReader } from "./KnowledgeReader.ts";
+import type { CollectionSnapshot } from "../write/MutationPlan.ts";
 import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { SearchCursor } from "./SearchCursor.ts";
 import type { SearchFilters, SearchPosition } from "./SearchCursor.ts";
@@ -8,6 +10,7 @@ type Candidate=SearchPosition & {revision:string;payload:string};
 type Source={
   candidates:(filters:SearchFilters,after:SearchPosition|undefined,limit:number)=>Promise<readonly Candidate[]>;
   lookup:(reference:Reference)=>Promise<ResolvedItem|undefined>;
+  snapshot?:(collection:string)=>Promise<CollectionSnapshot|undefined>;
 };
 
 const name="[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -30,6 +33,8 @@ export class KnowledgeSearch {
     if(filters.where_used&&!target)throw new KnowledgeFailure("INVALID_REQUEST","Invalid usage reference.");
     const resolver=new ReferenceResolver({lookup:r=>this.#source.lookup(r)});
     const cache=new Map<string,ResolvedItem>();
+    const snapshots=new Map<string,CollectionSnapshot|undefined>();
+    const renderer=new KnowledgeReader({snapshot:async()=>undefined,lookup:r=>this.#source.lookup(r)});
     let lookups=0;
     const closure=async(pin:Pin,visited:Map<string,ResolvedItem>):Promise<boolean>=>{
       const key=resolver.format(pin);
@@ -85,7 +90,13 @@ export class KnowledgeSearch {
       }else{
         const excerpt=[...item.payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join("")
           .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
-        blocks.push("## Result: "+reference+"\nRevision: "+pin.revision+"\nBytes: unknown"+(excerpt?"\n\n"+excerpt:""));
+        let size:string|number="unknown";
+        if(this.#source.snapshot){
+          if(!snapshots.has(pin.collection))snapshots.set(pin.collection,await this.#source.snapshot(pin.collection));
+          const snapshot=snapshots.get(pin.collection);
+          if(snapshot)size=new TextEncoder().encode(renderer.renderSelection(snapshot,[pin],visited)).length;
+        }
+        blocks.push("## Result: "+reference+"\nRevision: "+pin.revision+"\nBytes: "+size+(excerpt?"\n\n"+excerpt:""));
       }
     }
     const output=[heading,...(blocks.length?blocks:["No results."]),...(more&&position?["Next: "+this.#cursors.issue(principal,filters,position)]:[])].join("\n\n")+"\n";

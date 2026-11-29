@@ -60,6 +60,7 @@ export class KnowledgeStore {
       const rows=new KnowledgeRows(tx),searchRows=new KnowledgeSearchRows(tx);
       return new KnowledgeSearch({
         candidates:(filters,after,limit)=>searchRows.candidates(filters,after,limit),
+        snapshot:collection=>rows.snapshot(collection),
         lookup:ref=>rows.lookup(ref)
       },this.#cursors).search(identity.principal,request,signal);
     },signal,"read");

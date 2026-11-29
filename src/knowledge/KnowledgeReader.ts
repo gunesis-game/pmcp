@@ -92,9 +92,17 @@ export class KnowledgeReader {
       for(const root of roots)await visit(root);
       const exact=selection.kind?format(roots[0]!):s.name+"@"+s.revision;
       if(request.overview){
+        const awaitCurrentRevision=selection.revision?(await snapshot(selection.collection)).revision:s.revision;
         const escape=(text:string)=>text.replace(/\\/g,"\\\\").replace(/\|/g,"\\|").replace(/[\r\n]/g," ").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/`/g,"&#96;").replace(/\*/g,"&#42;").replace(/_/g,"&#95;").replace(/\[/g,"&#91;").replace(/\]/g,"&#93;");
         blocks.push("# Overview: "+exact+"\n\n| Reference | Revision | Excerpt | Resolved bytes |\n| --- | --- | --- | ---: |\n"+
-          roots.map(pin=>"| "+escape(format({...pin,revision:undefined}))+" | "+escape(pin.revision)+" | "+escape([...closure.get(format(pin))!.payload].slice(0,160).join(""))+" | unknown |").join("\n"));
+          roots.map(pin=>"| "+escape(format({...pin,revision:undefined}))+" | "+escape(pin.revision)+" | "+escape([...closure.get(format(pin))!.payload].slice(0,160).join(""))+" | "+(()=>{
+            const selected=new Map<string,ResolvedItem>();
+            const collect=(p:Pin)=>{const id=format(p);if(selected.has(id))return;const value=closure.get(id)!;selected.set(id,value);for(const child of [...value.contexts,...value.rules])collect(child);};
+            collect(pin);
+            // Historical overview membership may differ from the current standalone read.
+            if(selection.revision&&s.revision!==(awaitCurrentRevision??""))return "unknown";
+            return bytes(this.renderSelection(s,[pin],selected));
+          })()+" |").join("\n"));
         continue;
       }
       if(known.has(exact)){unchanged.add(exact);continue;}
@@ -106,7 +114,6 @@ export class KnowledgeReader {
     }
     for(const group of groups.values()){
       const s=group.snapshot;
-      const local=new Set([...s.sections,...s.contexts,...s.rules].map(format));
       const items=new Map<string,ResolvedItem>();
       const visit=async(pin:Pin):Promise<void>=>{
         const key=format(pin);if(items.has(key))return;
@@ -114,6 +121,15 @@ export class KnowledgeReader {
         for(const child of [...value.contexts,...value.rules])await visit(child);
       };
       for(const root of group.roots.values())await visit(root);
+      blocks.push(this.renderSelection(s,[...group.roots.values()],items,group.all,known).trimEnd());
+    }
+    return finish();
+  }
+
+  /** Render a previously resolved complete selection using exactly the read wire format. */
+  renderSelection(s:CollectionSnapshot,roots:readonly Pin[],items:ReadonlyMap<string,ResolvedItem>,all=false,known:ReadonlySet<string>=new Set()):string{
+    const format=(ref:Reference)=>ref.collection+"#"+ref.kind+"/"+ref.name+(ref.revision?"@"+ref.revision:"");
+      const local=new Set([...s.sections,...s.contexts,...s.rules].map(format));
       const ordered=[...s.sections,...s.contexts,...s.rules].map(format).filter(key=>items.has(key));
       const order=[...ordered,...[...items.keys()].filter(key=>!local.has(key))];
       const lexical:Document["items"]=order.map(key=>{
@@ -128,10 +144,8 @@ export class KnowledgeReader {
         if(held)metadata["already held"]="true";
         return {kind:pin.kind,reference:dependency?key:pin.name+"@"+pin.revision,dependency,metadata,...(!held?{payload:item.payload}:{})};
       });
-      const selection=group.all?"all":[...group.roots.values()].map(p=>p.kind+"/"+p.name).filter((v,i,a)=>a.indexOf(v)===i).join(", ");
-      blocks.push(this.#writer.write({collection:s.name+"@"+s.revision,metadata:{selection},items:lexical}).trimEnd());
-    }
-    return finish();
+      const selection=all?"all":roots.map(p=>p.kind+"/"+p.name).filter((v,i,a)=>a.indexOf(v)===i).join(", ");
+    return this.#writer.write({collection:s.name+"@"+s.revision,metadata:{selection},items:lexical});
   }
 
   #parse(value:string):Selection{
