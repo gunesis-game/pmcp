@@ -1,114 +1,46 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "search_knowledge",
+  "description": "Discover collections, sections, contexts and rules; or find where knowledge is used.",
   "type": "object",
-  "additionalProperties": false,
   "properties": {
     "query": {
       "type": "string",
-      "pattern": "\\S"
+      "description": "Describe the knowledge needed in plain language."
     },
     "where_used": {
       "type": "string",
-      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*#(?:section|context|rule)/[a-z0-9]+(?:-[a-z0-9]+)*(?:@[A-Za-z0-9_-]+)?(?![\\s\\S])"
+      "description": "Find uses of an item across revisions, or pin @revision to find exact uses."
     },
     "kinds": {
       "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
       "items": {
+        "type": "string",
         "enum": [
           "collection",
           "section",
           "context",
           "rule"
         ]
-      }
+      },
+      "description": "Restrict result kinds; collection alone lists collections."
     },
     "scope": {
       "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
       "items": {
-        "type": "string",
-        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
-      }
+        "type": "string"
+      },
+      "description": "Restrict search to these collection names."
     },
     "limit": {
       "type": "integer",
-      "minimum": 1,
-      "maximum": 9007199254740991
+      "description": "Maximum results per page (default 10, maximum 50)."
     },
     "cursor": {
       "type": "string",
-      "pattern": "\\S"
+      "description": "Continue the previous search; send this alone."
     }
   },
-  "anyOf": [
-    {
-      "required": [
-        "query"
-      ]
-    },
-    {
-      "required": [
-        "where_used"
-      ]
-    },
-    {
-      "required": [
-        "kinds"
-      ]
-    },
-    {
-      "required": [
-        "scope"
-      ]
-    },
-    {
-      "required": [
-        "cursor"
-      ]
-    }
-  ],
-  "allOf": [
-    {
-      "if": {
-        "required": [
-          "cursor"
-        ]
-      },
-      "then": {
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "query"
-              ]
-            },
-            {
-              "required": [
-                "where_used"
-              ]
-            },
-            {
-              "required": [
-                "kinds"
-              ]
-            },
-            {
-              "required": [
-                "scope"
-              ]
-            },
-            {
-              "required": [
-                "limit"
-              ]
-            }
-          ]
-        }
-      }
-    }
-  ]
+  "required": [],
+  "additionalProperties": false
 }
