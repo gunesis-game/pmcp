@@ -126,14 +126,16 @@ export class McpEndpoint {
     // Validate the original bytes before the SDK's JSON parser can discard
     // duplicate object keys. Do not reinterpret protocol methods or arguments.
     if(request.method==="POST"){
-      const failure=(status:number,code:number,message:string)=>Response.json(
-        {jsonrpc:"2.0",id:null,error:{code,message}},
-        {status,headers:{"Cache-Control":"no-store"}});
+      const failure=(status:number,code:number,message:string)=>{
+        this.#telemetry?.record(status===413?"resource_limited":"request_invalid");
+        return Response.json({jsonrpc:"2.0",id:null,error:{code,message}},
+          {status,headers:{"Cache-Control":"no-store"}});
+      };
       const limit=262144;
       if(request.headers.has("content-encoding")&&request.headers.get("content-encoding")!=="identity")
         return failure(415,-32600,"Unsupported request encoding");
       const declared=request.headers.get("content-length");
-      if(declared!==null&&(!/^\\d+$/.test(declared)||Number(declared)>limit))
+      if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))
         return failure(413,-32600,"Request body exceeds limit");
       const chunks:Uint8Array[]=[];
       let size=0;
@@ -193,7 +195,7 @@ export class McpEndpoint {
             const {done,value}=await reader.read();
             if(done)break;
             size+=value.byteLength;
-            if(size>1048576)return new Response("# Error: UNAVAILABLE\n\nProblem: Response exceeds transport budget. Check current knowledge before retrying a write.\n",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/markdown; charset=utf-8"}});
+            if(size>1048576){this.#telemetry?.record("response_limited");return new Response("# Error: UNAVAILABLE\n\nProblem: Response exceeds transport budget. Check current knowledge before retrying a write.\n",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/markdown; charset=utf-8"}});}
             chunks.push(value);
           }
         }finally{await reader.cancel();reader.releaseLock();}

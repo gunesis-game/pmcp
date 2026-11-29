@@ -9,7 +9,7 @@ import type { ToolBoundary } from "./ToolBoundary.ts";
 
 type Identity={principal:string;scopes:readonly string[]};
 type Handlers=ConstructorParameters<typeof ToolBoundary>[0];
-type Result={markdown:string;isError?:boolean};
+type Result={markdown:string;isError?:boolean;failureCode?:KnowledgeFailure["code"]};
 
 /** One application-owned factory, shared by all authenticated requests.
  * ToolBoundary owns scope, request validation, and quotas.
@@ -46,7 +46,7 @@ export class KnowledgeTools {
     try{return {markdown:await work()};}
     catch(error){
       if(error instanceof DOMException&&(error.name==="AbortError"||error.name==="TimeoutError"))throw error;
-      if(error instanceof KnowledgeFailure)return {markdown:"# Error: "+error.code+"\n\nProblem: "+error.problem+"\n",isError:true};
+      if(error instanceof KnowledgeFailure)return {markdown:"# Error: "+error.code+"\n\nProblem: "+error.problem+"\n",isError:true,failureCode:error.code};
       // ToolBoundary sanitizes unexpected failures and records bounded telemetry.
       throw error;
     }

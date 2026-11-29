@@ -1,11 +1,11 @@
 type Event = "ingress_limited" | "operation_limited" | "concurrency_limited" | "authentication_denied" |
   "authentication_unavailable" | "host_denied" | "origin_denied" | "permission_denied" |
   "request_invalid" |
-  "protection_unavailable" | "handler_unavailable" | "execution_timeout" | "schema_denied";
+  "protection_unavailable" | "handler_unavailable" | "execution_timeout" | "schema_denied" | "resource_limited" | "response_limited" | "execution_cancelled" | "knowledge_validation_denied";
 const events = new Set<string>(["ingress_limited","operation_limited","concurrency_limited","authentication_denied",
   "authentication_unavailable","host_denied","origin_denied","permission_denied","request_invalid",
   "protection_unavailable",
-  "handler_unavailable","execution_timeout","schema_denied"]);
+  "handler_unavailable","execution_timeout","schema_denied","resource_limited","response_limited","execution_cancelled","knowledge_validation_denied"]);
 const operations = new Set(["search_guide","search_knowledge","get_knowledge","write_guide","write_knowledge"]);
 
 /** Bounded best-effort diagnostics. No local database or arbitrary input. */
