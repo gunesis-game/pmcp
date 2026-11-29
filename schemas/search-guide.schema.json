@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "search_guide",
-  "description": "Optional guidance for advanced discovery.",
+  "description": "Optional guidance for advanced knowledge and rule discovery. Plain-language searches need no guide.",
   "type": "object",
   "properties": {},
   "required": [],
