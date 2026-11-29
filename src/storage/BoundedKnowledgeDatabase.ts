@@ -6,6 +6,7 @@ import type { KnowledgeDatabase, KnowledgeTransaction, TransactionMode, SqlValue
 export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
   readonly #database:KnowledgeDatabase;
   readonly #aggregate:DatabaseConsumptionBudget;
+  #active=false;
   readonly #limits:{statements:number;returnedRows:number;affectedRows:number;bytes:number};
   constructor(database:KnowledgeDatabase,limits={statements:1024,returnedRows:8192,affectedRows:4096,bytes:4194304},aggregate=new DatabaseConsumptionBudget()){
     this.#aggregate=aggregate;
@@ -16,8 +17,11 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
   async transaction<T>(work:(transaction:KnowledgeTransaction)=>Promise<T>,signal?:AbortSignal,mode:TransactionMode="write"):Promise<T>{
     if(mode!=="read"&&mode!=="write")throw new Error("Invalid transaction mode.");
     signal?.throwIfAborted();
-    this.#aggregate.begin(mode);
-    return this.#database.transaction(async tx=>{
+    if(this.#active)throw new KnowledgeFailure("UNAVAILABLE","Database transaction unavailable: another operation is active. Retry after it settles.");
+    this.#active=true;
+    try{
+      this.#aggregate.begin(mode);
+      return await this.#database.transaction(async tx=>{
       let statements=0,returned=0,affected=0,bytes=0,failed=false,open=true;
       let pending:Promise<unknown>|undefined;
       const size=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
@@ -70,6 +74,7 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
         open=false;
         if(pending)await Promise.allSettled([pending]);
       }
-    },signal,mode);
+      },signal,mode);
+    }finally{this.#active=false;}
   }
 }

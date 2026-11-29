@@ -252,3 +252,30 @@ test("aggregate acquisition allowance is charged before opening a provider trans
  await assert.rejects(database.transaction(async()=>true),/Aggregate database budget exhausted/);
  assert.equal(acquisitions,1);
 });
+
+test("overlapping database requests do not consume provider acquisition allowance",async()=>{
+ const calls=[];
+ let start,finish;
+ const entered=new Promise(resolve=>{start=resolve;});
+ const blocked=new Promise(resolve=>{finish=resolve;});
+ const budget=new DatabaseConsumptionBudget({transactions:2,statements:10,returnedRows:10,affectedRows:10,bytes:1024});
+ const database=new BoundedKnowledgeDatabase({async transaction(work){
+  calls.push("begin");
+  try{
+   const result=await work({async query(sql){calls.push(sql);return [];},async execute(){return 1;}});
+   calls.push("commit");
+   if(calls.length===3){start();await blocked;}
+   return result;
+  }finally{calls.push("close");}
+ }},undefined,budget);
+ const first=database.transaction(tx=>tx.query("first"),undefined,"read");
+ try{
+  await entered;
+  const contenders=await Promise.allSettled(Array.from({length:20},()=>database.transaction(tx=>tx.query("unexpected"),undefined,"read")));
+  assert.ok(contenders.every(result=>result.status==="rejected"&&result.reason.code==="UNAVAILABLE"));
+  assert.deepEqual(calls,["begin","first","commit"]);
+ }finally{finish();await first;}
+ await database.transaction(tx=>tx.query("second"),undefined,"read");
+ await assert.rejects(database.transaction(tx=>tx.query("third"),undefined,"read"),/Aggregate database budget exhausted/);
+ assert.deepEqual(calls,["begin","first","commit","close","begin","second","commit","close"]);
+});
