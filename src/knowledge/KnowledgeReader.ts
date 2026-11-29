@@ -85,9 +85,7 @@ export class KnowledgeReader {
           for(const pin of group.roots.values()){
             if(examined++>=64){omitted=true;break;}
             signal?.throwIfAborted();
-            const selected=new Map<string,ResolvedItem>();
-            const collect=(p:Pin)=>{const id=format(p);if(selected.has(id))return;const value=resolved.get(id)!;selected.set(id,value);for(const child of [...value.contexts,...value.rules])collect(child);};
-            collect(pin);
+            const selected=this.#collectResolved([pin],resolved);
             candidates.set(format(pin),bytes(this.renderSelection(current,[pin],selected)));
           }
         }
@@ -141,9 +139,7 @@ export class KnowledgeReader {
         const escape=(text:string)=>text.replace(/\\/g,"\\\\").replace(/\|/g,"\\|").replace(/[\r\n]/g," ").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/`/g,"&#96;").replace(/\*/g,"&#42;").replace(/_/g,"&#95;").replace(/\[/g,"&#91;").replace(/\]/g,"&#93;");
         blocks.push("# Overview: "+exact+"\n\n| Reference | Revision | Excerpt | Resolved bytes |\n| --- | --- | --- | ---: |\n"+
           roots.map(pin=>"| "+escape(format({...pin,revision:undefined}))+" | "+escape(pin.revision)+" | "+escape([...closure.get(format(pin))!.payload].slice(0,160).join(""))+" | "+(()=>{
-            const selected=new Map<string,ResolvedItem>();
-            const collect=(p:Pin)=>{const id=format(p);if(selected.has(id))return;const value=closure.get(id)!;selected.set(id,value);for(const child of [...value.contexts,...value.rules])collect(child);};
-            collect(pin);
+            const selected=this.#collectResolved([pin],closure);
             // Historical overview membership may differ from the current standalone read.
             if(selection.revision&&s.revision!==(awaitCurrentRevision??""))return "unknown";
             return bytes(this.renderSelection(s,[pin],selected));
@@ -178,13 +174,7 @@ export class KnowledgeReader {
     }
     for(const group of groups.values()){
       const s=group.snapshot;
-      const items=new Map<string,ResolvedItem>();
-      const visit=async(pin:Pin):Promise<void>=>{
-        const key=format(pin);if(items.has(key))return;
-        const value=await resolve(pin);items.set(key,value);
-        for(const child of [...value.contexts,...value.rules])await visit(child);
-      };
-      for(const root of group.roots.values())await visit(root);
+      const items=this.#collectResolved(group.roots.values(),resolved);
       blocks.push(this.renderSelection(s,[...group.roots.values()],items,group.all,held).trimEnd());
     }
     return finish();
@@ -210,6 +200,20 @@ export class KnowledgeReader {
       });
       const selection=all?"all":roots.map(p=>p.kind+"/"+p.name).filter((v,i,a)=>a.indexOf(v)===i).join(", ");
     return this.#writer.write({collection:s.name+"@"+s.revision,metadata:{selection},items:lexical});
+  }
+
+  #collectResolved(roots:Iterable<Pin>,source:ReadonlyMap<string,ResolvedItem>):Map<string,ResolvedItem>{
+    const selected=new Map<string,ResolvedItem>();
+    const collect=(pin:Pin)=>{
+      const key=ReferenceFormat.format(pin);
+      if(selected.has(key))return;
+      const item=source.get(key);
+      if(!item)throw new KnowledgeFailure("NOT_FOUND","Knowledge unavailable.");
+      selected.set(key,item);
+      for(const child of [...item.contexts,...item.rules])collect(child);
+    };
+    for(const root of roots)collect(root);
+    return selected;
   }
 
   #parse(value:string):Selection{
