@@ -24,8 +24,8 @@ export class MutationPlanner {
 
   async plan(request:{operation:"create"|"update"|"replace";markdown?:string;collection?:string;remove?:readonly string[]},includeForks=false):Promise<MutationPlan> {
     let document:ReturnType<ItemReader["read"]>|undefined;
-    try{document=request.markdown===undefined?undefined:this.#reader.read(request.markdown);}
-    catch{throw new KnowledgeFailure("VALIDATION_FAILED","Invalid knowledge Markdown. Review the writing guide and correct the definition.");}
+    try{document=request.markdown===undefined?undefined:this.#reader.read(request.markdown,true);}
+    catch(error){if(error instanceof KnowledgeFailure)throw error;throw new KnowledgeFailure("VALIDATION_FAILED","Invalid knowledge Markdown. Review the writing guide and correct the definition.");}
     const target=document?.collection??request.collection;
     if(!target || !/^[a-z0-9]+(?:-[a-z0-9]+)*(?:@[A-Za-z0-9_-]+)?$/.test(target)) throw new KnowledgeFailure("INVALID_REQUEST","Invalid collection.");
     const [name,revision]=target.split("@");
