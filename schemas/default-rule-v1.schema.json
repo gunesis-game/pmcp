@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PMCP default-v1 rule",
+  "type": "object",
+  "properties": {
+    "condition": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "When the rule applies."
+    },
+    "directive": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "What the consumer is required or recommended to do."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "required",
+        "recommended"
+      ]
+    }
+  },
+  "required": [
+    "condition",
+    "directive",
+    "severity"
+  ],
+  "additionalProperties": false
+}
