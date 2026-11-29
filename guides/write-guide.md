@@ -1,13 +1,13 @@
-# PMCP Writing Guide — draft 1.12
+# PMCP Writing Guide — v1.0
 
 Consult before writing; skipping costs a full retry. Fetch again if instructions are no longer available. Search for reuse. Sections present perspectives; contexts supply background; rules are author-asserted constraints.
 
-Call write_knowledge with operation and markdown. The heading names the sole target; do not repeat it.
+Call write_knowledge with operation and markdown. The heading names the sole target; no need to repeat it.
 
 ## 1. Create
 operation: create. New names have no revision. Use lowercase kebab-case.
 
-````markdown
+```markdown
 # Collection: authentication
 
 ## Context: oauth2
@@ -22,13 +22,13 @@ Use Google's authorization service.
 
 ## Rule: require-pkce
 Schema: default-v1
+Severity: required
+Condition: Public OAuth2 clients
 
-```json
-{"condition":"Public OAuth2 clients","directive":"Use PKCE","severity":"required"}
+Use PKCE.
 ```
-````
 
-Every section needs context. Rules are optional; default-v1 accepts condition, directive and severity (required or recommended).
+Every section needs context. Rules are optional; default-v1 uses Severity (required or recommended), Condition (one line) and the directive as body.
 
 ## 2. Edit one section
 operation: update. Copy the base item revision and edit its body. A stale collection heading alone does not block independent edits.
@@ -51,7 +51,7 @@ operation: update. New section names must be unique. Additions append, even if a
 # Collection: authentication
 
 ## Section: github-login
-Contexts: authentication#context/oauth2@r2
+Contexts: oauth2
 
 Use GitHub authorization.
 ```
@@ -65,18 +65,20 @@ operation: update. Usage results provide a ready-to-edit snippet.
 # Collection: authentication
 
 ## Section: google-login@r3
-Contexts: authentication#context/oauth2@r4
+Contexts: oauth2
 Keep text: true
 ```
 
-Keep text preserves information. Lists are comma-separated. A short local name uses the submitted definition, else its existing binding, else the current local definition for a new association. Pin external or historical targets as collection#kind/name@revision. Defaults apply to new sections only in updates; explicit lists replace defaults. Reads show explicit contexts. Unselected bindings stay unchanged; forks report retained uses.
+Keep text preserves information. Lists are comma-separated. A short name resolves to the submitted or current local definition. If this would change an existing binding without a submitted definition, PMCP reports both revisions; choose an explicit pin. Omit a list to preserve it. Pin historical or external targets (e.g. oauth2@r2 or security#rule/pkce@r1). Unselected bindings stay unchanged; forks suggest rebinds.
 
-## Other forms
-Reuse: pinned-section-ref copies complete section knowledge; no association overrides. Same text as: pinned-item-ref copies information only; specify associations. Already held: true preserves an exact existing definition. These forms omit the body. Do not edit read-only dependencies or paste navigation/status blocks. Never copy a base revision to another identity.
+Do not edit read-only dependencies or paste navigation/status blocks. Never copy a base revision to another identity. An unchanged resubmitted definition is not an edit.
 
-Rules may use Schema: pinned-rule-ref to reuse a schema, or Schema: inline with a fenced pmcp-schema JSON Schema followed by fenced json. Preserve all fields.
+## Advanced (rarely needed)
+Reuse: pinned-section-ref copies complete section knowledge; no overrides. Same text as: pinned-item-ref copies information only. These forms omit the body.
 
-Reserved headings are # Collection:, ## Section:, ## Context:, ## Rule:, # Dependencies (read-only). Put labels below headings, then a blank line and body. Other Markdown headings and code fences are content. For literal reserved syntax or exact boundary whitespace, use a tilde fence with info string pmcp-payload, longer than any leading tilde run in the body. The LF before its closing fence is a delimiter; add an extra LF to retain a trailing LF.
+For custom rules, Schema: pinned-rule-ref reuses a schema; Schema: inline accepts fenced pmcp-schema JSON Schema then fenced json. Default-v1 also accepts fenced JSON when the readable form cannot preserve values.
+
+Put labels below headings, then a blank line and body. Other Markdown headings and fences are content. For literal reserved syntax or exact boundary whitespace, use a tilde fence with info string pmcp-payload, longer than any leading tilde run in the body. The LF before its closing fence is a delimiter; add an extra LF to retain a trailing LF.
 
 UTF-8 payload limits: context 4,096; section 2,048; rule 2,048 (validated JSON). Metadata excluded. Keep items focused.
 
