@@ -12,8 +12,6 @@ type Source={
   snapshot?:(collection:string)=>Promise<CollectionSnapshot|undefined>;
 };
 
-const name="[a-z0-9]+(?:-[a-z0-9]+)*";
-
 /** Scope-gated, bounded discovery. No semantic inference or paid search services. */
 export class KnowledgeSearch {
   readonly #source:Source;
@@ -80,7 +78,7 @@ export class KnowledgeSearch {
               if(complete){
                 size=new TextEncoder().encode(renderer.renderSelection(snapshot,roots,visited,true)).length;
                 const payload=snapshot.sections.map(pin=>visited.get(ReferenceFormat.format(pin))?.payload).find(value=>value?.trim());
-                if(payload)description=[...payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join("").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
+                if(payload)description=this.#escapeExcerpt([...payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join(""));
               }
             }
           }
@@ -127,8 +125,7 @@ export class KnowledgeSearch {
         // Locate the match in the original text before normalizing whitespace.
         const offset=query?item.payload.toLowerCase().indexOf(query):-1;
         const start=offset<0?0:Math.max(0,[...item.payload.slice(0,offset)].length-Math.min(32,Math.max(0,160-[...query].length)));
-        const excerpt=payload.slice(start,start+160).join("").replace(/[\r\n\t]+/g," ")
-          .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
+        const excerpt=this.#escapeExcerpt(payload.slice(start,start+160).join("").replace(/[\r\n\t]+/g," "));
         let size:string|number="unknown";
         if(this.#source.snapshot){
           if(!snapshots.has(pin.collection))snapshots.set(pin.collection,await this.#source.snapshot(pin.collection));
@@ -141,5 +138,8 @@ export class KnowledgeSearch {
     const output=[heading,...(blocks.length?blocks:["No results."]),...(more&&position?["Next: "+this.#cursors.issue(principal,filters,position)]:[])].join("\n\n")+"\n";
     if(new TextEncoder().encode(output).length>65536)throw new KnowledgeFailure("RESOURCE_LIMIT","Search response exceeds limit.");
     return output;
+  }
+  #escapeExcerpt(value:string):string{
+    return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\\`*_[\]#]/g,m=>"&#"+m.charCodeAt(0)+";");
   }
 }
