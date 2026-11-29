@@ -1,4 +1,4 @@
-# PMCP public contract acceptance cases — draft 1.12
+# PMCP public contract acceptance cases — draft 1.13
 
 These are design fixtures, not executable tests or actual stored revisions. Each case begins from its stated setup. The future test harness should obtain real revisions from setup writes/reads and substitute them for the illustrative rN labels.
 
@@ -53,12 +53,12 @@ Given collection authentication@r8, section google-login@r3 and legacy-login@r4,
 # Collection: authentication@r8
 
 ## Section: google-login@r3
-Contexts: authentication#context/oauth2@r2
+Contexts: oauth2
 
 Updated Google login guidance.
 
 ## Section: github-login
-Contexts: authentication#context/oauth2@r2
+Contexts: oauth2
 
 GitHub login guidance.
 ```
@@ -191,13 +191,33 @@ Change an item keyword to lowercase and add one blank line between heading and r
 ## 12. Safe selective updates and cursor retries
 
 - Given google-login@r3 with contexts oauth2@r2 and direct rule require-pkce@r1, update its literal body with no Contexts or Rules labels. Both exact association lists remain unchanged, including when collection defaults or newer local definitions exist.
-- Repeat with Contexts: oauth2 but no submitted context definition, while oauth2@r4 is current. Retain the existing binding to r2, not r4. For a newly added association without a prior binding, resolve the current local revision. An explicitly submitted matching definition takes precedence for explicit short references; pinned references always stay exact. Reject ambiguous or missing local references.
+- Repeat with Contexts: oauth2 but no submitted context definition, while oauth2@r4 is current. Expect CONFLICT showing r2 and r4 and exact alternatives. Omission or pinning r2 retains r2; pinning r4 explicitly adopts r4. For a new association without a prior binding, resolve the current local revision. An explicitly submitted matching definition takes precedence, subject to stale-copy checks; pinned references always stay exact. Reject ambiguous or missing local references.
 - Repeat with Rules: none: clear direct rules only; inherited rules remain. A Same text as or Keep text update with omitted lists preserves them. Reuse replaces complete section knowledge explicitly; Already held preserves the exact item. New sections still require contexts.
-- Edit a shared local context and explicitly rebind one section. Other sections keep old revisions, and the acknowledgement identifies updated sections and the authorized count still using the old revision. Explicitly rebinding all intended sections in one update is atomic. No automatic propagation.
+- Edit a shared local context and explicitly rebind one section. Other sections keep old revisions, and the acknowledgement identifies updated sections, bounded retained section references, authorized count still using the old revision, and safe ready-to-edit pinned rebind snippets preserving other associations. For transitive rule use, identify the actual context rule association and the subsequent explicit section rebinds. Explicitly rebinding all intended sections in one update is atomic. No automatic propagation.
 - A canonical read always emits explicit section contexts, never collection defaults; direct rules are visible when nonempty. A historical binding stays pinned even if a newer same-name definition is also shown.
 - Given a cursor for query oauth, kinds [context, rule], limit 10: cursor alone or with matching redundant fields succeeds; changed query, filters or limit fails with actionable guidance. Compare filters as sets. Recheck authorization; schema shape acceptance alone does not validate cursor state.
 - Invalid argument types and malformed names produce plain-language INVALID_REQUEST feedback with corrected examples, not raw schema errors; do not silently coerce or rename.
 - A compacted guide is not proof of current understanding: the consumer can fetch it again. Collection search results include bounded excerpts from authorized knowledge where available, without a new description field.
 - Rules are author-asserted external constraints; neither severity nor writer text can confer governing authority.
+
+## 13. Reference intent, unchanged copies, readable rules and compatibility
+
+- A stale unchanged local item copied into an update is not a mutation: compare decoded payload, schema identity and exact resolved associations to its stated base. An unchanged oauth2@r2 block does not overwrite current r3 or independently conflict. An edited section can retain its exact r2 binding through that unchanged block if still valid. A genuinely edited stale item conflicts; a change only to associations or schema counts as an edit. If its base is unavailable, do not assume equality. A new binding to a stale unchanged submitted definition needs an explicit pin. A stale complete replace/removal still conflicts.
+- A request removing an explicit historical pin in favor of a bare name, without submitting a definition, must not become a no-op when latest differs. Report the conflict and exact alternatives.
+- On update, accept a redundant collection name matching the heading or exact matching name and revision. Reject conflicting names/revisions or a parameter revision absent from the heading. Create accepts a redundant matching bare name, not a base revision. Removal-only update still needs pinned collection. Shape acceptance alone does not prove agreement.
+- Rule example:
+
+```markdown
+## Rule: require-pkce
+Schema: default-v1
+Severity: required
+Condition: Public OAuth2 clients
+
+Use PKCE.
+```
+
+Decode to {"condition":"Public OAuth2 clients","directive":"Use PKCE.","severity":"required"}, validate against default-v1, and measure compact validated JSON. Equivalent JSON and readable forms round-trip unchanged. Multiline conditions, boundary whitespace and directives that cannot be represented unambiguously use fenced JSON; reject missing/duplicate projection fields or mixed JSON and projection labels. Custom schemas remain JSON.
+- max_bytes omitted defaults to 16,384; 1,024 and 65,536 are accepted boundaries, 1,023 and 65,537 are invalid. A complete response exceeding the effective budget returns RESPONSE_LIMIT with alternatives.
+- Guide version is independent of specification version; unchanged guide bodies keep their version and consultation validity.
 
 The fixtures are acceptance criteria only. No server or parser exists yet; no behavioural test has run.
