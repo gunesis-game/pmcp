@@ -121,3 +121,40 @@ test("reverse usage discovery finds historical inherited pins without unrelated 
   },undefined,"read");
  }finally{db.close();}
 });
+
+test("actual candidate SQL uses existing reverse indexes and exact payload identity lookups",async()=>{
+ const {db,search,created}=await fixture();
+ try{
+  const context=created.changed.find(p=>p.kind==="context");
+  await search.write(identity,{operation:"create",markdown:"# Collection: rules\n\n## Rule: policy\nSchema: default-v1\nSeverity: required\nCondition: Login\n\nReview.\n\n## Context: framing\nRules: policy\n\nFrame.\n\n## Section: login\nContexts: framing\nRules: policy\n\nLogin.\n"});
+  const adapter=new SqliteKnowledgeDatabase(db);
+  await adapter.transaction(async tx=>{
+   const plans=[];
+   const rows=new KnowledgeSearchRows({
+    async query(sql,args){
+     const plan=await tx.query("EXPLAIN QUERY PLAN "+sql,args);
+     plans.push({sql,details:plan.map(row=>String(row.detail))});
+     return tx.query(sql,args);
+    },
+    execute:(sql,args)=>tx.execute(sql,args)
+   });
+   const contexts=await rows.candidates({where_used:"auth#context/oauth@"+context.revision,kinds:["section"]},undefined,10);
+   assert.equal(contexts.length,2);
+   assert.ok(plans[0].details.some(detail=>/SEARCH .*section_context_usage/.test(detail)),plans[0].details.join("\n"));
+   plans.length=0;
+   const rules=await rows.candidates({where_used:"rules#rule/policy",kinds:["section","context"]},undefined,10);
+   assert.equal(rules.length,2);
+   for(const index of ["section_rule_usage","context_rule_usage","section_context_usage"])
+    assert.ok(plans[0].details.some(detail=>detail.includes("SEARCH ")&&detail.includes(index)),plans[0].details.join("\n"));
+   plans.length=0;
+   const page=await rows.candidates({scope:["auth"],kinds:["section"]},undefined,10);
+   assert.equal(page.length,2);
+   const identities=plans.find(plan=>!plan.sql.startsWith("WITH requested"));
+   const payloads=plans.find(plan=>plan.sql.startsWith("WITH requested"));
+   assert.ok(identities.details.some(detail=>/SEARCH m USING INDEX|SEARCH m USING COVERING INDEX/.test(detail)),identities.details.join("\n"));
+   for(const alias of ["r","e","c"])
+    assert.ok(payloads.details.some(detail=>new RegExp("SEARCH "+alias+" USING (?:COVERING )?INDEX").test(detail)),payloads.details.join("\n"));
+   assert.ok(payloads.details.every(detail=>!/^SCAN (r|e|c)(?: |$)/.test(detail)),payloads.details.join("\n"));
+  },undefined,"read");
+ }finally{db.close();}
+});
