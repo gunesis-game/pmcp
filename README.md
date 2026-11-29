@@ -1,7 +1,7 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
-**Version:** 1.8.0  
-**Status:** Draft — public contract requirements and canonical Markdown direction  
+**Version:** 1.9.0  
+**Status:** Draft — public signatures, canonical Markdown specification and guide fixtures  
 **Target infrastructure:** Cloudflare / TypeScript (persistence and deployment design pending)
 
 ## 1. Purpose
@@ -13,6 +13,8 @@ PMCP is not a document management system. Consumers create and name knowledge co
 Knowledge is independent of the document in which it appears. Documents compose deliberately framed information, grounded in context and associated with explicit rules.
 
 **Simplicity first.** Expose meaning and capabilities; hide implementation mechanics.
+
+The public contract is further specified in [Canonical Markdown](spec/canonical-markdown.md). The draft [search guide](guides/search-guide.md) and [writing guide](guides/write-guide.md) are the consumer-facing guidance. [Contract acceptance fixtures](tests/fixtures/contract-cases.md) describe expected behavior before implementation.
 
 Markdown is the public interchange format. The internal relational model, checksums, storage, indexes and reference resolution are implementation details, not prerequisites for using PMCP.
 
@@ -197,7 +199,7 @@ The MCP and public API expose the same five knowledge and rules operations. Ther
 | `write_guide` | Learn how to author and reuse knowledge and rules | None |
 | `write_knowledge` | Create or selectively update reusable knowledge and rules | Consult the writing guide |
 
-These five knowledge-oriented operation names define the public API and MCP tool boundary. Draft signatures for all five tools are now recorded below. Detailed grammar, guide content, transport semantics and implementation remain to be finalized. New retrieval and authoring capabilities belong within these operations, not additional tools.
+These five knowledge-oriented operation names define the public API and MCP tool boundary. Draft signatures for all five tools are now recorded below. The draft grammar and guide content are recorded in linked files; detailed response contracts, transport semantics and implementation remain to be finalized. New retrieval and authoring capabilities belong within these operations, not additional tools.
 
 The five public signatures are:
 
@@ -237,7 +239,7 @@ The tables and types in this README describe the architecture for implementers; 
 
 Returns a concise, versioned guide describing how to communicate search intent, interpret results and retrieve relevant knowledge.
 
-The guide defines the supported public search language, not how PMCP searches internally. Its syntax, examples and capabilities will be designed alongside search_knowledge.
+The guide defines the supported public search language, not how PMCP searches internally. The [draft search guide](guides/search-guide.md) is 1,540 UTF-8 bytes including its final newline.
 
 ### 6.2 search_knowledge
 
@@ -320,7 +322,7 @@ Returns a concise, versioned guide describing the canonical Markdown authoring f
 
 The guide must contain enough information for a consumer to author valid knowledge and rules without understanding PMCP's internal storage or relationships as database mechanics.
 
-Its exact syntax and examples will be finalized with the canonical Markdown grammar.
+The [draft writing guide](guides/write-guide.md) is 3,937 UTF-8 bytes including its final newline. It includes the draft literal payload and rule schema conventions.
 
 ### 6.5 write_knowledge
 
@@ -342,7 +344,7 @@ The collection names the sole editable target and must agree with the collection
 
 Editable item headings carry item base revisions. Collection composition changes and replacement require a collection base revision, supplied through the heading or base_revision; if both are supplied they must agree. A newly added item has no base revision and must not collide with an existing item. Ordinary independent item edits do not require matching an unrelated collection-wide change. The exact treatment of collection ordering and removals of dependent items will be finalized with the writing grammar.
 
-Association-only updates must preserve unchanged information without requiring its resubmission. The proposed explicit label is `Keep text: true` on an existing item with its base revision. It is update-only, mutually exclusive with a literal payload, Same text as, or a reuse definition. Submitted association lists replace the corresponding lists; omitted association labels preserve those associations for this form. An explicit `Rules: none` clears direct rules; a section must always retain at least one context. These label details are a draft to be tested against the writing guide.
+Association-only updates must preserve unchanged information without requiring its resubmission. The proposed explicit label is `Keep text: true` on an existing item with its base revision. It is update-only, mutually exclusive with a literal payload, Same text as, or a reuse definition. Submitted association lists replace the corresponding lists; omitted association labels preserve those associations for this form. An explicit `Rules: none` clears direct rules; a section must always retain at least one context. The label details are included in the draft writing guide and [canonical Markdown specification](spec/canonical-markdown.md), to be tested by the future parser and serializer.
 
 The initial write boundary is one editable target collection per operation. A submission with multiple editable collections must be rejected clearly, identifying the alternative of one write per collection. Read-only dependency blocks do not count as additional target collections. A batch read is not a multi-collection write input as a whole; its individual selected collections may be submitted separately with their dependencies. Separate writes are not collectively atomic. Multi-collection atomic mutations are deferred.
 
@@ -403,7 +405,7 @@ Content is entirely internal. Public knowledge references and per-item revisions
 
 ### 8.1 Draft heading-and-label grammar
 
-The agreed starting point is ordinary Markdown with reserved headings and short association labels. This is a grammar design draft, not yet an implementation contract. The following examples and refinements define the direction; exact lexical rules and method signatures remain to be finalized.
+The agreed starting point is ordinary Markdown with reserved headings and short association labels. The [canonical Markdown specification](spec/canonical-markdown.md) now details proposed name syntax, reserved headings, metadata, exact literal payloads, whole-section reuse and schema authoring. The examples below summarize the grammar; the linked draft specifies the detailed syntax. No parser or serializer has been implemented.
 
 ```markdown
 # Collection: authentication
@@ -423,7 +425,7 @@ Use Google's authorization endpoint to initiate authorization.
 - Section order within a collection determines composition. Context and rule definitions do not become sections by appearing in the text.
 - `Contexts:` associates one or more contexts with a section. A collection-level `Contexts:` label is shorthand for defaults inherited by sections without an explicit declaration; an explicit section declaration replaces the default rather than adding to it. Defaults expand into ordinary section associations, not a new internal relationship. A default in a partial write cannot change sections outside its selection. `Rules:` optionally associates rules with a section or context. Every section must resolve at least one context; rules are optional.
 - Canonical output places structural labels immediately after the appropriate structural heading, before the blank line that introduces its payload. Input may tolerate one blank line before recognized metadata, structural keyword capitalization and insignificant structural spacing; public names, revision tokens and meaningful payload text are not normalized. The parser must distinguish metadata from literal payload unambiguously; if literal text would match tolerated metadata, use the explicit payload form. `Selection: all` identifies a complete resolved collection; a list of selected section or item references identifies a partial view. New collection authoring need not include a selection label. Existing read output must always identify its selection explicitly. Association labels elsewhere are ordinary payload text. Comma-separated names are the proposed list syntax. References must resolve, and duplicate references are invalid.
-- The minimal form requires no revision for new knowledge. Returned existing knowledge uses public revisions. A name alone must never imply permission to overwrite an existing item.
+- The minimal form requires no revision for new knowledge. Returned existing knowledge uses public revisions. A name alone must never imply permission to overwrite an existing item. The proposed public name syntax is lowercase ASCII kebab-case.
 - Ordinary Markdown prose and code blocks remain available within payloads.
 
 ### 8.2 Public reference convention
@@ -441,7 +443,7 @@ The proposed reference syntax is collection-qualified and type-specific to avoid
 
 Local names may be used in association labels when the expected kind is known and the name is unambiguous within the current collection. Canonical reads should use short names for definitions present in that collection's editable block, and exact collection-qualified revision-pinned references for external dependencies. Names never resolve implicitly across collections in a batch. Ambiguity is rejected.
 
-A revision on an editable collection, section, context or rule heading is its base revision for writing. An unqualified, unpinned local name in an association refers to the local definition in the submission, including any intended edits. A revision-pinned association (local or fully qualified) identifies the exact existing revision and does not follow local edits. A revision on a read-only dependency heading identifies the exact dependency, not an editable base revision. Heading revisions are sufficient for edits represented in Markdown; explicit removals and other operations without headings need equivalent revision protection. Revision tokens must be validated against the complete public identity they describe, never merely against a matching token value. A copied heading revision from another collection must produce a specific error directing the author to define a new item or use an explicit reuse reference. Revision labels are opaque; the examples do not prescribe a revision algorithm. Name character rules and remaining reference resolution details are to be finalized.
+A revision on an editable collection, section, context or rule heading is its base revision for writing. An unqualified, unpinned local name in an association refers to the local definition in the submission, including any intended edits. A revision-pinned association (local or fully qualified) identifies the exact existing revision and does not follow local edits. A revision on a read-only dependency heading identifies the exact dependency, not an editable base revision. Heading revisions are sufficient for edits represented in Markdown; explicit removals and other operations without headings need equivalent revision protection. Revision tokens must be validated against the complete public identity they describe, never merely against a matching token value. A copied heading revision from another collection must produce a specific error directing the author to define a new item or use an explicit reuse reference. Revision labels are opaque; the examples do not prescribe a revision algorithm. The draft name and reference grammar is specified in the linked canonical Markdown specification. Unpinned local names resolve to submitted definitions; omitted or external definitions require exact qualified references.
 
 ```markdown
 # Collection: mobile-authentication
@@ -456,21 +458,11 @@ Reusing a context also preserves its applicable rules. Explicit references reuse
 
 ### 8.3 Rules
 
-A rule heading names a constraint; a short schema label identifies the schema used for authoring and validation. A supported rule schema may have a compact, readable field representation, including its condition, directive, severity, required alternative and enforcement semantics. A generic schema-defined rule needs a lossless representation, for example a fenced JSON payload when no compact field mapping exists. Schema definitions themselves are not ordinarily returned during a read.
+A rule heading names a constraint. The draft generic representation uses a fenced JSON object with readable fields, preserving every schema-defined property. A schema-specific readable projection may be added only if lossless and reversible.
 
-```markdown
-## Context: oauth2
-Rules: require-pkce
+The proposed `Schema:` label accepts an exact existing rule reference to reuse that rule's schema. For a new schema, `Schema: inline` introduces a fenced `pmcp-schema` JSON Schema object followed by the fenced `json` rule payload. Ordinary reads omit the schema body and identify its association through an exact rule revision reference. This requires no separate schema entity or tool. The proposed baseline uses self-contained JSON Schema 2020-12 and deterministic compact JSON for validated rule payloads; see the [rule and schema examples](spec/canonical-markdown.md#5-rules-and-schemas).
 
-OAuth2 enables delegated authorization.
-
-## Rule: require-pkce
-Schema: ai-hard-rule-v1
-
-[Schema-defined rule fields go here.]
-```
-
-The placeholder is illustrative, not valid rule input. Schema naming, versioning, the exact field mapping and validation of newly authored or edited rules remain open. A compact projection may only be used when it preserves the full rule semantics and can be written back losslessly (or the unchanged rule is reused by its exact reference).
+These are draft technical choices, not executed validation. PMCP validates rule structure, never assumes compliance or executes rule content.
 
 ### 8.4 Resolved reads, reuse and batch boundaries
 
@@ -556,7 +548,7 @@ Contexts: architecture
 Same text as: system-design#section/authentication-requirement@r3
 ```
 
-The draft `Same text as:` label reuses only the exact information payload, not the referenced section's contexts, rules or identity. It is mutually exclusive with a literal payload. The source must resolve unambiguously; references must not introduce cycles. Reuse of an entire section instead preserves its associations as well. Retain Same text as because distinct perspectives may deliberately use identical information. The exact authoring notation for whole-section reuse remains open.
+The draft `Same text as:` label reuses only the exact information payload, not the referenced section's contexts, rules or identity. It is mutually exclusive with a literal payload. The source must resolve unambiguously; references must not introduce cycles. Reuse of an entire section instead preserves its associations as well. Retain Same text as because distinct perspectives may deliberately use identical information. The draft whole-section notation is `Reuse: exact-section-ref` on a section heading. It reuses the complete section, without overriding Contexts or Rules or supplying a separate body. See the canonical Markdown specification.
 
 A collection-level default context is ordinary authoring shorthand:
 
@@ -581,7 +573,7 @@ Canonical reads may use the same shorthand when it preserves all associations. O
 
 ### 8.5 Payload boundaries
 
-Only the reserved keywords at their designated heading levels are structural: `# Collection:`, `# Dependencies (read-only)`, `## Section:`, `## Context:` and `## Rule:`. They are not recognized inside ordinary Markdown fenced code blocks. All other headings, including ordinary level-two headings such as `## Notes` and level-three subheadings, belong to the information payload. Metadata labels are recognized only in their designated header position, including the tolerated single blank line before metadata on input; canonical output uses no intervening blank line. Simple payloads can use ordinary prose. An explicit fenced payload form is needed when literal content would otherwise be interpreted as PMCP structure, or when exact whitespace cannot be preserved in the plain form. The fence delimiter and escaping rules must allow arbitrary embedded Markdown, including nested fences and reserved headings, to survive unchanged. Do not silently trim or rewrite content. A concrete delimiter and newline convention will be finalized before parser implementation.
+Only the reserved keywords at their designated heading levels are structural: `# Collection:`, `# Dependencies (read-only)`, `## Section:`, `## Context:` and `## Rule:`. They are not recognized inside ordinary Markdown fenced code blocks. All other headings, including ordinary level-two headings such as `## Notes` and level-three subheadings, belong to the information payload. Metadata labels are recognized only in their designated header position, including the tolerated single blank line before metadata on input; canonical output uses no intervening blank line. Simple payloads can use ordinary prose. An explicit fenced payload form is needed when literal content would otherwise be interpreted as PMCP structure, or when exact whitespace cannot be preserved in the plain form. The fence delimiter and escaping rules must allow arbitrary embedded Markdown, including nested fences and reserved headings, to survive unchanged. Do not silently trim or rewrite content. The draft literal form is a tilde fence with info string `pmcp-payload`, using a fence length greater than leading tilde runs inside the body; the LF preceding its closing fence is a structural delimiter. The exact proposed separator and whitespace rules are recorded in the [canonical Markdown specification](spec/canonical-markdown.md#3-information-payloads).
 
 ### 8.6 Grammar acceptance tests
 
@@ -606,7 +598,7 @@ The first acceptance test is an unchanged resolved read submitted as a write: it
 - Association-only edits preserve unchanged information, and foreign base revisions or invalid already-held stubs receive specific errors.
 - Tolerated structural variations canonicalize without changing names, revisions or payloads.
 
-These are design acceptance criteria, not executed tests. Exact grammar details and request/response interfaces will be finalized with concrete retrieval and authoring examples.
+These are design acceptance criteria, not executed tests. Concrete scenarios and expected outcomes are in [contract acceptance fixtures](tests/fixtures/contract-cases.md). Validate the draft grammar and request/response interfaces against these fixtures before implementation.
 
 ## 9. Validation and persistence
 
@@ -620,14 +612,22 @@ Storage layout, schema files, ingestion from GitHub Markdown, indexing, publicat
 
 ## 10. Next design work
 
-The architectural foundation and draft signatures for all five tools are recorded. The next design phase produces actual compact guides and exercises the contracts with concrete examples, rather than adding more abstract requirements. Remaining lexical details, rule representation and transport semantics must be finalized.
+The architectural foundation, public operation signatures, draft grammar, guide bodies and acceptance scenarios are recorded. The next phase turns the public contracts into machine-validatable definitions and executable tests.
 
-1. Refine the draft canonical Markdown grammar in section 8 against concrete retrieval and writing examples. Finalize payload boundaries, rule representation, selected versus complete collections, reuse and known-knowledge back-references. Make unchanged read-to-write round-trip compatibility the first grammar acceptance test.
-2. Validate the draft get_knowledge contract in section 6.3 against the grammar, including overview, selective, batched and conditional retrieval, per-item revisions, deduplication and strict byte limits.
-3. Draft write_guide against the write_knowledge contract, including atomic add/update/remove, association-only edits, reuse, revisions and validation. Verify the complete guide fits the proposed byte budget.
-4. Draft search_guide against the search_knowledge contract, including plain-language discovery, filters, usage queries, directly usable revisioned references, sizes and continuation. Verify the guide fits the proposed byte budget.
-5. Finalize guide consultation and missing-guide recovery, version compatibility and session enforcement for MCP and stateless API clients, revision retention, reference pinning, numerical size limits and rule conflict handling against the public contracts.
-6. Design the internal parser, serializer, formal schemas, tests, persistence, indexing and deployment against the established public contracts.
+| Artifact | Status |
+| --- | --- |
+| [Canonical Markdown](spec/canonical-markdown.md) | Draft lexical and semantic specification |
+| [Search guide](guides/search-guide.md) | Draft, 1,540 UTF-8 bytes |
+| [Writing guide](guides/write-guide.md) | Draft, 3,937 UTF-8 bytes |
+| [Contract acceptance fixtures](tests/fixtures/contract-cases.md) | Design cases; not executed |
+
+Guide measurements include final newlines and exclude transport metadata. Both fit the proposed 4,096-byte cap.
+
+1. Define public request JSON Schemas for all five operations and validate representative valid and invalid requests.
+2. Define search result, overview, mixed retrieval status, write acknowledgement and error contracts, including stable error categories, bounded sizes and transport mapping.
+3. Finalize guide-delivery scope, revision retention and pinning, schema resource safety, numerical aggregate limits and rule conflict handling.
+4. Implement the parser and serializer with the acceptance fixtures; the first behavioral acceptance test is an unchanged read-to-write no-op.
+5. Design persistence, indexing, authorization and Cloudflare deployment against the established public contracts.
 
 Deferred implementation candidates: opt-in cross-request omission (but not its grammar design), atomic multi-collection writes, explicitly requested partial delivery and nonblocking semantic near-duplicate suggestions. Semantic duplicate detection is not required for initial implementation. Out of scope for the initial design: automatic full matching payloads in search results, temporary rejected-document storage, recursive contexts, implicit session knowledge retention and automatic propagation of shared edits.
 
