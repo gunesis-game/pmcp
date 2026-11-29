@@ -141,3 +141,5 @@ Custom rule schemas pass a conservative bounded admission profile before externa
 Strict rule JSON decoding rejects duplicate decoded keys, lossy numeric values and invalid Unicode. Deterministic compact serialization sorts object keys and preserves array order. Native JSON.parse owns JSON syntax; the safety preflight does not replace the parser. Rule Markdown extraction remains pending.
 
 Initial item lexical decoding uses CollectionReader and CommonMark source offsets, with exact literal payload wrappers, metadata checks and strict default/inline rule decoding. Pinned schema validation, association resolution, full serializer, operation-specific checks and end-to-end writes remain pending.
+
+CollectionWriter serializes one lexical collection with canonical headings and metadata, readable plain information where lossless, literal wrappers otherwise, and canonical rule JSON. It verifies lexical identity by reading its output. This is not yet resolved knowledge assembly or a persisted no-op guarantee. Reference resolution, revision management and content addressing remain pending.

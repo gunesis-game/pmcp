@@ -24,7 +24,7 @@ export class ItemReader {
   readonly #json = new StrictJson();
 
   read(input:string) {
-    if (typeof input !== "string" || new TextEncoder().encode(input).length > 262144) throw new Error("Markdown input limit exceeded.");
+    if (typeof input !== "string" || !input.isWellFormed() || new TextEncoder().encode(input).length > 262144) throw new Error("Markdown input limit exceeded.");
     const structure = this.#reader.read(input);
     if (!local.test(structure.collection.reference)) throw new Error("Invalid collection reference.");
     const collection = structure.collection.reference.split("@")[0]!;

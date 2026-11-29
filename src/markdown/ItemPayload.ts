@@ -12,8 +12,8 @@ export class ItemPayload {
       const match = closing.exec(body);
       if (!match || match.index < opening[0].length - 1) throw new Error("Close the exact pmcp-payload fence.");
       const payload = body.slice(opening[0].length, match.index);
-      for (const line of payload.split("\n")) {
-        if (line.startsWith(marker)) throw new Error("Literal payload fence must exceed every leading tilde run.");
+      for (const line of payload.split(/\r\n|\r|\n/)) {
+        if (new RegExp("^ {0,3}"+marker).test(line)) throw new Error("Literal payload fence must exceed every leading tilde run.");
       }
       return payload;
     }
@@ -35,8 +35,8 @@ export class ItemPayload {
   encode(payload: string): string {
     // Always using the explicit literal representation is legal and lossless.
     let length = 3;
-    for (const line of payload.split("\n")) {
-      const run = /^~+/.exec(line)?.[0].length ?? 0;
+    for (const line of payload.split(/\r\n|\r|\n/)) {
+      const run = /^ {0,3}(~+)/.exec(line)?.[1]?.length ?? 0;
       length = Math.max(length,run+1);
     }
     const marker = "~".repeat(length);
