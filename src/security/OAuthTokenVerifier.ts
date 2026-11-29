@@ -6,15 +6,18 @@ import type { AuthInfo } from "@modelcontextprotocol/server";
 export class OAuthTokenVerifier {
   readonly #issuer: string;
   readonly #resource: string;
+  readonly #maxAge: number;
   readonly #keys: ReturnType<typeof createRemoteJWKSet>;
 
-  constructor(config: { issuer: string; resource: string; jwksUri: string }) {
+  constructor(config: { issuer: string; resource: string; jwksUri: string; maxTokenAgeSeconds?: number }) {
     for (const value of [config.issuer, config.resource, config.jwksUri]) {
       const url = new URL(value);
       if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) {
         throw new Error("OAuth configuration requires trusted HTTPS URLs.");
       }
     }
+    this.#maxAge = config.maxTokenAgeSeconds ?? 900;
+    if (!Number.isSafeInteger(this.#maxAge) || this.#maxAge < 1 || this.#maxAge > 3600) throw new Error("Invalid access token lifetime.");
     this.#issuer = config.issuer;
     this.#resource = config.resource;
     this.#keys = createRemoteJWKSet(new URL(config.jwksUri), {
@@ -29,7 +32,7 @@ export class OAuthTokenVerifier {
     try {
       ({ payload } = await jwtVerify(token, this.#keys, {
         issuer: this.#issuer, audience: this.#resource, algorithms: ["RS256", "ES256"],
-        typ: "at+jwt", requiredClaims: ["exp", "iat", "sub", "client_id", "jti"]
+        typ: "at+jwt", maxTokenAge: this.#maxAge, requiredClaims: ["exp", "iat", "sub", "client_id", "jti"]
       }));
     } catch (error) {
       if (error instanceof errors.JWKSTimeout || !(error instanceof errors.JOSEError)) {
@@ -41,12 +44,12 @@ export class OAuthTokenVerifier {
     if (typeof sub !== "string" || !sub.length || sub.length > 128 ||
         typeof client_id !== "string" || !client_id.length || client_id.length > 128 ||
         typeof jti !== "string" || !jti.length || typeof exp !== "number" ||
-        typeof iat !== "number" || iat > Date.now() / 1000 || exp <= iat ||
-        typeof scope !== "string" || scope.length > 2048) throw invalid();
+        !Number.isSafeInteger(exp) || !Number.isSafeInteger(iat) || iat > Date.now() / 1000 || exp <= iat || exp - iat > this.#maxAge ||
+        typeof scope !== "string" || scope.length > 2048 || !/^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(scope)) throw invalid();
     // Stable issuer/subject identity; refresh or a different client does not reset the principal quota.
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([this.#issuer, sub])));
     const principal = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
     return { token, clientId: client_id, scopes: scope.split(" ").filter(Boolean),
-      expiresAt: exp, resource: new URL(this.#resource), extra: { principal } };
+      expiresAt: exp, resource: new URL(this.#resource), extra: { principal, issuer: this.#issuer, subject: sub, tokenId: jti } };
   }
 }
