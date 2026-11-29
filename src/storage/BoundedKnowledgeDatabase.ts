@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import type { KnowledgeDatabase, KnowledgeTransaction, SqlValue } from "./KnowledgeTransaction.ts";
 
 /** Conservative operation-local resource admission; not provider billing accounting. */
@@ -16,7 +17,7 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
       const check=()=>{
         if(!open||failed||statements>this.#limits.statements||returned>this.#limits.returnedRows||
            affected>this.#limits.affectedRows||bytes>this.#limits.bytes){
-          failed=true;throw new Error("Database operation budget exceeded.");
+          failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Database operation budget exceeded.");
         }
       };
       const admit=(sql:string,args:readonly SqlValue[])=>{
@@ -30,7 +31,7 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
         },
         execute:async(sql,args=[])=>{
           admit(sql,args);
-          if(affected>=this.#limits.affectedRows){failed=true;throw new Error("Database write budget exceeded.");}
+          if(affected>=this.#limits.affectedRows){failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Database write budget exceeded.");}
           const changes=await tx.execute(sql,args);
           if(!Number.isSafeInteger(changes)||changes<0){failed=true;throw new Error("Invalid database write result.");}
           affected+=changes;check();return changes;

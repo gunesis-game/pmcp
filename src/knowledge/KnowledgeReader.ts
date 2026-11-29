@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { CollectionWriter } from "../markdown/CollectionWriter.ts";
 import { ReferenceResolver } from "./ReferenceResolver.ts";
 import type { Kind, Pin, Reference, ResolvedItem } from "./Reference.ts";
@@ -25,14 +26,14 @@ export class KnowledgeReader {
 
   async read(request:Request,signal?:AbortSignal):Promise<string>{
     const max=request.max_bytes??16384;
-    if(!Number.isSafeInteger(max)||max<1024||max>65536)throw new Error("INVALID_REQUEST: Invalid max_bytes.");
+    if(!Number.isSafeInteger(max)||max<1024||max>65536)throw new KnowledgeFailure("INVALID_REQUEST","Invalid max_bytes.");
     if(!Array.isArray(request.references)||!request.references.length||request.references.length>50||
-       (request.known!==undefined&&(!Array.isArray(request.known)||request.known.length>256)))throw new Error("INVALID_REQUEST: Invalid reference count.");
+       (request.known!==undefined&&(!Array.isArray(request.known)||request.known.length>256)))throw new KnowledgeFailure("INVALID_REQUEST","Invalid reference count.");
     const selections=request.references.map(value=>this.#parse(value));
-    if(request.overview&&selections.some(s=>s.kind))throw new Error("INVALID_REQUEST: Overview requires collection references.");
+    if(request.overview&&selections.some(s=>s.kind))throw new KnowledgeFailure("INVALID_REQUEST","Overview requires collection references.");
     const known=new Set((request.known??[]).map(value=>{
       const parsed=this.#parse(value);
-      if(!parsed.revision)throw new Error("INVALID_REQUEST: Known references require revisions.");
+      if(!parsed.revision)throw new KnowledgeFailure("INVALID_REQUEST","Known references require revisions.");
       return value;
     }));
     const snapshots=new Map<string,CollectionSnapshot>();
@@ -41,7 +42,7 @@ export class KnowledgeReader {
     const resolver=new ReferenceResolver({
       lookup:async ref=>{
         signal?.throwIfAborted();
-        if(++lookups>1024)throw new Error("RESOURCE_LIMIT: Retrieval lookup limit exceeded.");
+        if(++lookups>1024)throw new KnowledgeFailure("RESOURCE_LIMIT","Retrieval lookup limit exceeded.");
         return this.#source.lookup(ref);
       }
     });
@@ -51,7 +52,7 @@ export class KnowledgeReader {
       const key=collection+"@"+(revision??"");
       if(!snapshots.has(key)){
         const found=await this.#source.snapshot(collection,revision);
-        if(!found||found.name!==collection||(revision&&found.revision!==revision))throw new Error("NOT_FOUND: Knowledge unavailable.");
+        if(!found||found.name!==collection||(revision&&found.revision!==revision))throw new KnowledgeFailure("NOT_FOUND","Knowledge unavailable.");
         snapshots.set(key,found);
       }
       return snapshots.get(key)!;
@@ -71,7 +72,7 @@ export class KnowledgeReader {
       signal?.throwIfAborted();
       const output=[...(unchanged.size?["# Unchanged\n"+[...unchanged].map(x=>"- "+x).join("\n")]:[]),...blocks].join("\n\n")+"\n";
       const actual=bytes(output);
-      if(actual>max)throw new Error("RESPONSE_LIMIT: Actual: "+actual+" bytes. Limit: "+max+" bytes. Request smaller complete selections.");
+      if(actual>max)throw new KnowledgeFailure("RESPONSE_LIMIT","Actual: "+actual+" bytes. Limit: "+max+" bytes. Request smaller complete selections.");
       return output;
     };
     for(const selection of selections){
@@ -82,10 +83,10 @@ export class KnowledgeReader {
       const visit=async(pin:Pin):Promise<void>=>{
         const key=format(pin);
         if(closure.has(key))return;
-        if(closure.size>=1024)throw new Error("RESOURCE_LIMIT: Retrieval dependency limit exceeded.");
+        if(closure.size>=1024)throw new KnowledgeFailure("RESOURCE_LIMIT","Retrieval dependency limit exceeded.");
         const item=await resolve(pin);
         closure.set(key,item);
-        if(pin.kind==="section"&&!item.contexts.length)throw new Error("Knowledge unavailable.");
+        if(pin.kind==="section"&&!item.contexts.length)throw new KnowledgeFailure("NOT_FOUND","Knowledge unavailable.");
         for(const child of [...item.contexts,...item.rules])await visit(child);
       };
       for(const root of roots)await visit(root);
@@ -135,7 +136,7 @@ export class KnowledgeReader {
 
   #parse(value:string):Selection{
     const match=typeof value==="string"&&value.length<=1024?pattern.exec(value):null;
-    if(!match)throw new Error("INVALID_REQUEST: Use lowercase kebab-case knowledge references.");
+    if(!match)throw new KnowledgeFailure("INVALID_REQUEST","Use lowercase kebab-case knowledge references.");
     return {collection:match[1]!,kind:match[2] as Kind|undefined,name:match[3],revision:match[4]};
   }
 }

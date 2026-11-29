@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { SearchCursor } from "./SearchCursor.ts";
 import type { SearchFilters, SearchPosition } from "./SearchCursor.ts";
 import type { Pin, Reference, ResolvedItem } from "./Reference.ts";
@@ -23,21 +24,21 @@ export class KnowledgeSearch {
     const resumed=cursor?this.#cursors.resume(principal,cursor,provided):undefined;
     const filters=resumed?.filters??{...provided,limit:provided.limit??10,kinds:provided.kinds??["collection","section","context","rule"]};
     const limit=filters.limit??10;
-    if(!Number.isSafeInteger(limit)||limit<1||limit>50|| (filters.query?.length??0)>2048||(filters.scope?.length??0)>50)throw new Error("INVALID_REQUEST: Invalid search limits.");
-    if(filters.query!==undefined&&filters.where_used!==undefined)throw new Error("INVALID_REQUEST: Use query or where_used.");
+    if(!Number.isSafeInteger(limit)||limit<1||limit>50|| (filters.query?.length??0)>2048||(filters.scope?.length??0)>50)throw new KnowledgeFailure("INVALID_REQUEST","Invalid search limits.");
+    if(filters.query!==undefined&&filters.where_used!==undefined)throw new KnowledgeFailure("INVALID_REQUEST","Use query or where_used.");
     const target=filters.where_used?usagePattern.exec(filters.where_used):null;
-    if(filters.where_used&&!target)throw new Error("INVALID_REQUEST: Invalid usage reference.");
+    if(filters.where_used&&!target)throw new KnowledgeFailure("INVALID_REQUEST","Invalid usage reference.");
     const resolver=new ReferenceResolver({lookup:r=>this.#source.lookup(r)});
     const cache=new Map<string,ResolvedItem>();
     let lookups=0;
     const closure=async(pin:Pin,visited:Map<string,ResolvedItem>):Promise<boolean>=>{
       const key=resolver.format(pin);
       if(visited.has(key))return true;
-      if(visited.size>=256)throw new Error("RESOURCE_LIMIT: Search dependency limit exceeded.");
+      if(visited.size>=256)throw new KnowledgeFailure("RESOURCE_LIMIT","Search dependency limit exceeded.");
       signal?.throwIfAborted();
       let item=cache.get(key);
       if(!item){
-        if(++lookups>512)throw new Error("RESOURCE_LIMIT: Search lookup limit exceeded.");
+        if(++lookups>512)throw new KnowledgeFailure("RESOURCE_LIMIT","Search lookup limit exceeded.");
         item=await this.#source.lookup(pin);
         if(!item||resolver.format(item.reference)!==key)return false;
         cache.set(key,item);
@@ -88,7 +89,7 @@ export class KnowledgeSearch {
       }
     }
     const output=[heading,...(blocks.length?blocks:["No results."]),...(more&&position?["Next: "+this.#cursors.issue(principal,filters,position)]:[])].join("\n\n")+"\n";
-    if(new TextEncoder().encode(output).length>65536)throw new Error("RESOURCE_LIMIT: Search response exceeds limit.");
+    if(new TextEncoder().encode(output).length>65536)throw new KnowledgeFailure("RESOURCE_LIMIT","Search response exceeds limit.");
     return output;
   }
 }

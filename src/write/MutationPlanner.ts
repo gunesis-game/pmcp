@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import { randomUUID } from "node:crypto";
 import { ItemReader } from "../markdown/ItemReader.ts";
 import { ReferenceResolver } from "../knowledge/ReferenceResolver.ts";
@@ -22,7 +23,9 @@ export class MutationPlanner {
   constructor(source:Source) { this.#source=source; }
 
   async plan(request:{operation:"create"|"update"|"replace";markdown?:string;collection?:string;remove?:readonly string[]}):Promise<MutationPlan> {
-    const document=request.markdown===undefined?undefined:this.#reader.read(request.markdown);
+    let document:ReturnType<ItemReader["read"]>|undefined;
+    try{document=request.markdown===undefined?undefined:this.#reader.read(request.markdown);}
+    catch{throw new KnowledgeFailure("VALIDATION_FAILED","Invalid knowledge Markdown. Review the writing guide and correct the definition.");}
     const target=document?.collection??request.collection;
     if(!target || !/^[a-z0-9]+(?:-[a-z0-9]+)*(?:@[A-Za-z0-9_-]+)?$/.test(target)) throw new Error("Invalid collection.");
     const [name,revision]=target.split("@");
@@ -30,19 +33,19 @@ export class MutationPlanner {
     if(!["create","update","replace"].includes(request.operation)) throw new Error("Invalid operation.");
     const current=await this.#source.snapshot(name!);
     const create=request.operation==="create",replace=request.operation==="replace";
-    if(create ? Boolean(current)||Boolean(revision)||!document : !current) throw new Error("CONFLICT: Collection state changed.");
+    if(create ? Boolean(current)||Boolean(revision)||!document : !current) throw new KnowledgeFailure("CONFLICT","Collection state changed.");
     const remove=request.remove??[];
     if(!document && (request.operation!=="update" || !remove.length)) throw new Error("Markdown required.");
     if(create && remove.length) throw new Error("Create cannot remove sections.");
-    if((replace||remove.length) && revision!==current?.revision) throw new Error("CONFLICT: Current collection revision required.");
+    if((replace||remove.length) && revision!==current?.revision) throw new KnowledgeFailure("CONFLICT","Current collection revision required.");
     if(replace && document?.metadata.selection!=="all") throw new Error("Replacement requires Selection: all.");
     const items=document?.items??[];
-    if(items.length>256 || remove.length>256) throw new Error("Mutation item limit exceeded.");
+    if(items.length>256 || remove.length>256) throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation item limit exceeded.");
     // Shared knowledge; write scope is checked by the store.
     let lookups=0;
     const resolver=new ReferenceResolver({
       lookup:async ref=>{
-        if(++lookups>4096) throw new Error("Mutation lookup limit exceeded.");
+        if(++lookups>4096) throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation lookup limit exceeded.");
         return this.#source.lookup(ref);
       }
     });
@@ -61,17 +64,17 @@ export class MutationPlanner {
         const ref=resolver.parse(item.reference,name!,kind);
         const head=existing.get(key(ref));
         if(create && ref.revision) throw new Error("Create cannot supply base revisions.");
-        if(!ref.revision && head) throw new Error("CONFLICT: Existing item requires base revision.");
+        if(!ref.revision && head) throw new KnowledgeFailure("CONFLICT","Existing item requires base revision.");
         const base=ref.revision?await resolver.resolve(ref):undefined;
-        if(ref.revision && !head) throw new Error("CONFLICT: Item is not current.");
+        if(ref.revision && !head) throw new KnowledgeFailure("CONFLICT","Item is not current.");
         const candidate=await this.#definition(item,ref,base,resolver,submitted,document?.metadata.contexts,request.operation);
         if(base && same(base,candidate)) {
           const stale=head?.revision!==base.reference.revision;
-          if(stale && replace) throw new Error("CONFLICT: Replacement requires current item revision.");
+          if(stale && replace) throw new KnowledgeFailure("CONFLICT","Replacement requires current item revision.");
           submitted.set(key(ref),{reference:base.reference,unchangedStale:stale});
           continue;
         }
-        if(base && head?.revision!==base.reference.revision) throw new Error("CONFLICT: Edited item revision changed.");
+        if(base && head?.revision!==base.reference.revision) throw new KnowledgeFailure("CONFLICT","Edited item revision changed.");
         const pin={...ref,revision:randomUUID()};
         const resolved={...candidate,reference:pin};
         additions.push(resolved);planned.set(format(pin),resolved);
@@ -114,7 +117,7 @@ export class MutationPlanner {
     const verify=async(pin:Pin):Promise<void>=>{
       const id=format(pin);
       if(visited.has(id))return;
-      if(visited.size>=4096)throw new Error("Mutation dependency limit exceeded.");
+      if(visited.size>=4096)throw new KnowledgeFailure("RESOURCE_LIMIT","Mutation dependency limit exceeded.");
       visited.add(id);
       const value=planned.get(id)??await resolver.resolve(pin);
       if(value.reference.kind==="section" && !value.contexts.length)throw new Error("Section requires at least one context.");
@@ -156,7 +159,7 @@ export class MutationPlanner {
       if(item.kind==="section")contexts=await resolver.associations({collection,kind:"context",explicit:m.contexts,previous:base?.contexts,defaults,submitted});
       rules=await resolver.associations({collection,kind:"rule",explicit:m.rules,previous:base?.rules,submitted});
     }
-    if(new TextEncoder().encode(payload).length>(item.kind==="context"?4096:2048))throw new Error("Payload limit exceeded.");
+    if(new TextEncoder().encode(payload).length>(item.kind==="context"?4096:2048))throw new KnowledgeFailure("RESOURCE_LIMIT","Payload limit exceeded.");
     const result={reference,payload,contexts,rules,...(schemaJson!==undefined?{schemaJson}:{})};
     if(m["already held"] && base && (payload!==base.payload||schemaJson!==base.schemaJson||
       contexts.map(p=>resolver.format(p)).join(",")!==base.contexts.map(p=>resolver.format(p)).join(",")||

@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import type { KnowledgeDatabase, KnowledgeTransaction, SqlRow, SqlValue } from "./KnowledgeTransaction.ts";
 
 type Result = {rows:readonly SqlRow[];rowsAffected:number};
@@ -46,12 +47,14 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
       open=false;committing=true;
       await remote.commit();
       return result;
-    }catch{
+    }catch(error){
       open=false;
       if(pending)await Promise.allSettled([pending]);
+      let rolledBack=false;
       if(remote) {
-        try{await remote.rollback();}catch{/* Remote state is uncertain; close below. */}
+        try{await remote.rollback();rolledBack=true;}catch{/* Remote state is uncertain; close below. */}
       }
+      if(!committing&&rolledBack&&(error instanceof KnowledgeFailure||error instanceof DOMException&&(error.name==="AbortError"||error.name==="TimeoutError")))throw error;
       throw new Error(committing?"Database publication outcome uncertain; verify current knowledge before retrying.":"Database transaction unavailable.");
     }finally{
       open=false;

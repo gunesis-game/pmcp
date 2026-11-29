@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import { randomBytes } from "node:crypto";
 
 export type SearchFilters={query?:string;where_used?:string;kinds?:readonly string[];scope?:readonly string[];limit?:number};
@@ -16,14 +17,14 @@ export class SearchCursor {
   issue(principal:string,filters:SearchFilters,position:SearchPosition):string{
     const now=this.#clock();
     for(const [key,state] of this.#entries)if(state.expires<=now)this.#entries.delete(key);
-    if(this.#entries.size>=this.#capacity)throw new Error("RESOURCE_LIMIT: Search continuation capacity reached.");
+    if(this.#entries.size>=this.#capacity)throw new KnowledgeFailure("RESOURCE_LIMIT","Search continuation capacity reached.");
     const token=randomBytes(24).toString("base64url");
     this.#entries.set(token,{principal,filters:structuredClone(filters),position:{...position},expires:now+300000});
     return token;
   }
   resume(principal:string,token:string,provided:SearchFilters):{filters:SearchFilters;position:SearchPosition}{
     const state=this.#entries.get(token);
-    const invalid=()=>new Error("INVALID_REQUEST: Invalid or expired cursor. Restart search.");
+    const invalid=()=>new KnowledgeFailure("INVALID_REQUEST","Invalid or expired cursor. Restart search.");
     if(!state||state.principal!==principal||state.expires<=this.#clock())throw invalid();
     for(const key of ["query","where_used","kinds","scope","limit"] as const){
       const value=provided[key];

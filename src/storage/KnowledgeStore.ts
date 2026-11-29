@@ -26,7 +26,7 @@ export class KnowledgeStore {
       signal?.throwIfAborted();
       // Do not expose resolved payloads or dependency details to write-only callers.
       return {collection:plan.snapshot.name,revision:plan.snapshot.revision,unchanged:plan.unchanged,
-        changed:plan.additions.map(item=>item.reference),removed:plan.removed};
+        changed:plan.additions.map(item=>({...item.reference,bytes:new TextEncoder().encode(item.payload).length})),removed:plan.removed};
     });
   }
 }

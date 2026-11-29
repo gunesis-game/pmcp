@@ -1,3 +1,4 @@
+import { KnowledgeFailure } from "./KnowledgeFailure.ts";
 import type { Kind, Reference, Pin, ResolvedItem } from "./Reference.ts";
 
 const name = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -41,7 +42,7 @@ export class ReferenceResolver {
     if (!result || !result.reference.revision || result.reference.collection!==reference.collection ||
         result.reference.kind!==reference.kind || result.reference.name!==reference.name ||
         (reference.revision!==undefined && result.reference.revision!==reference.revision)) {
-      throw new Error("Referenced knowledge unavailable.");
+      throw new KnowledgeFailure("NOT_FOUND","Referenced knowledge unavailable.");
     }
     return result;
   }
@@ -75,14 +76,14 @@ export class ReferenceResolver {
         if(this.format({...submitted.reference,revision:undefined})!==key || !submitted.reference.revision) throw new Error("Invalid submitted definition.");
         pin=submitted.reference;
         if(submitted.unchangedStale && !previous.some(p=>this.format(p)===this.format(pin))) {
-          throw new Error("CONFLICT: Explicit historical reference required: "+this.format(pin));
+          throw new KnowledgeFailure("CONFLICT","Explicit historical reference required: "+this.format(pin));
         }
         // Submitted pins are transaction-planned definitions, not yet stored.
         // The planner validates publication and dependencies.
       } else {
         pin=(await this.resolve(reference)).reference;
         if(reference.revision===undefined && previous.some(p=>p.revision!==pin.revision)) {
-          throw new Error("CONFLICT: Choose exact reference: "+previous.map(p=>this.format(p)).join(", ")+" or "+this.format(pin));
+          throw new KnowledgeFailure("CONFLICT","Choose exact reference: "+previous.map(p=>this.format(p)).join(", ")+" or "+this.format(pin));
         }
       }
       const exact=this.format(pin);
