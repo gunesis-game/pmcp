@@ -20,8 +20,9 @@ type Config={
 export class PmcpApplication {
   readonly #endpoint:McpEndpoint;
   readonly #resource:URL;
-  #active=0;
+  readonly #pending=new Set<Promise<Response>>();
   #closed=false;
+  #shutdown?:Promise<void>;
   static readonly #construction=Symbol("verified application");
 
   static async create(config:Config,signal?:AbortSignal):Promise<PmcpApplication>{
@@ -74,14 +75,18 @@ export class PmcpApplication {
     if(url.origin!==this.#resource.origin||![this.#resource.pathname,"/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)){
       return new Response("Not found.",{status:404,headers:{"Cache-Control":"no-store"}});
     }
-    this.#active++;
-    try{return await this.#endpoint.fetch(request,trustedPeer);}
-    finally{this.#active--;}
+    const work=this.#endpoint.fetch(request,trustedPeer);
+    this.#pending.add(work);
+    try{return await work;}
+    finally{this.#pending.delete(work);}
   }
 
-  async close(){
-    if(this.#active)throw new Error("Active requests must settle before shutdown.");
-    if(this.#closed)return;
+  close():Promise<void>{
+    if(this.#shutdown)return this.#shutdown;
     this.#closed=true;
+    this.#shutdown=(async()=>{
+      while(this.#pending.size)await Promise.allSettled([...this.#pending]);
+    })();
+    return this.#shutdown;
   }
 }
