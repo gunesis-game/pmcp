@@ -162,7 +162,7 @@ test("actual candidate SQL uses existing reverse indexes and exact payload ident
 test("filtered search continuation preserves order across collections and kinds",async()=>{
  const {db,search}=await fixture();
  try{
-  const expected=["auth#section/login","auth#section/signup","private#context/secret"];
+  const expected=["auth#context/oauth","auth#section/login","auth#section/signup","private#context/secret"];
   const actual=[];
   let request={query:"OAuth",limit:1};
   for(let i=0;i<8;i++){
