@@ -1,33 +1,30 @@
-import type { ConcurrencyStore } from "./ConcurrencyStore.ts";
-
-/** One shared instance per deployment; keys are established by trusted adapters. */
+/** Atomic single-process admission. Active work never expires or gets evicted. */
 export class ConcurrencyLimiter {
-  readonly #store: ConcurrencyStore;
-  readonly #global: number;
-  readonly #principal: number;
-  readonly #ingress: number;
-
-  constructor(store: ConcurrencyStore, limits = { global: 128, principal: 4, ingress: 256 }) {
-    if (Object.values(limits).some(n => !Number.isSafeInteger(n) || n < 1)) {
-      throw new Error("Invalid concurrency limits.");
-    }
-    this.#store = store;
-    this.#global = limits.global;
-    this.#principal = limits.principal;
-    this.#ingress = limits.ingress;
+  readonly #limits:{global:number;principal:number;ingress:number};
+  readonly #principals=new Map<string,number>();
+  #ingress=0;
+  #active=0;
+  constructor(limits={global:128,principal:4,ingress:256}){
+    if([limits.global,limits.principal,limits.ingress].some(n=>!Number.isSafeInteger(n)||n<1))throw new Error("Invalid concurrency limits.");
+    this.#limits={...limits};
   }
-
-  ingress() {
-    return this.#store.acquire([{ key: "concurrency:ingress", limit: this.#ingress }]);
+  async ingress(){
+    if(this.#ingress>=this.#limits.ingress)return undefined;
+    this.#ingress++;
+    let released=false;
+    return async()=>{if(!released){released=true;this.#ingress--;}};
   }
-
-  principal(identity: string) {
-    if (typeof identity !== "string" || !identity.length || identity.length > 256) {
-      throw new Error("Invalid trusted identity.");
-    }
-    return this.#store.acquire([
-      { key: "concurrency:authenticated", limit: this.#global },
-      { key: JSON.stringify(["concurrency:principal", identity]), limit: this.#principal }
-    ]);
+  async principal(identity:string){
+    if(typeof identity!=="string"||!identity.length||identity.length>256)throw new Error("Invalid trusted identity.");
+    const count=this.#principals.get(identity)??0;
+    if(this.#active>=this.#limits.global||count>=this.#limits.principal)return undefined;
+    this.#active++;this.#principals.set(identity,count+1);
+    let released=false;
+    return async()=>{
+      if(released)return;
+      released=true;this.#active--;
+      const remaining=this.#principals.get(identity)!-1;
+      if(remaining)this.#principals.set(identity,remaining);else this.#principals.delete(identity);
+    };
   }
 }

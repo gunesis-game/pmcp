@@ -6,7 +6,6 @@ import { RateLimiter } from "../src/security/RateLimiter.ts";
 import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
-import { MemoryConcurrencyStore } from "../src/security/MemoryConcurrencyStore.ts";
 
 test("cooperative deadline waits for actual settlement, including ignored cancellation", async () => {
   let finish, cancelled;
@@ -43,7 +42,7 @@ test("MCP retains concurrency slot until timed-out handler settles", async () =>
   const pending = new Promise(resolve=>{finish=resolve;});
   const endpoint = new McpEndpoint({
     limiter:new RateLimiter(new MemoryRateLimitStore()),
-    concurrency:new ConcurrencyLimiter(new MemoryConcurrencyStore(),{global:2,principal:1,ingress:4}),
+    concurrency:new ConcurrencyLimiter({global:2,principal:1,ingress:4}),
     executionDeadlineMs:100, hosts:["pmcp.example"],origins:[],metadata:()=>undefined,
     authenticate:async()=>({principal:"alice",scopes:["pmcp:read"]}),
     handlersFor:()=>new Map([["get_knowledge",async (args,signal)=>{

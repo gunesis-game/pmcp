@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
-import { IngressGate } from "../src/security/IngressGate.ts";
+import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
+import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
+const ingress=limiter=>{const endpoint=new McpEndpoint({limiter,concurrency:new ConcurrencyLimiter(),hosts:["pmcp.example"],origins:[],metadata:()=>undefined,authenticate:async()=>undefined,handlersFor:()=>new Map()});return {check:async peer=>{const r=await endpoint.fetch(new Request("https://pmcp.example/mcp",{headers:{Host:"pmcp.example"}}),peer);return r.status===401?undefined:r;}};};
 import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
 
 const policy = { ingressPerMinute: 2, ingressGlobalPerMinute: 3, principalPerMinute: 3,
@@ -23,7 +25,7 @@ test("rate limits isolate principals, enforce operation and total quotas, and ex
 });
 
 test("ingress limits run across peers and return Markdown 429 with Retry-After", async () => {
-  const gate = new IngressGate(new RateLimiter(new MemoryRateLimitStore(), policy));
+  const gate = ingress(new RateLimiter(new MemoryRateLimitStore(), policy));
   assert.equal(await gate.check("peer-a"), undefined);
   assert.equal(await gate.check("peer-a"), undefined);
   const rejection = await gate.check("peer-a");
@@ -68,7 +70,7 @@ test("tool quota is charged before validation and handler dispatch across reques
 
 test("store failure denies ingress and tool execution", async () => {
   const limiter = new RateLimiter({ async consume() { throw new Error("private backend detail"); } }, policy);
-  const gate = new IngressGate(limiter);
+  const gate = ingress(limiter);
   assert.equal((await gate.check("peer")).status, 503);
   const boundary = new ToolBoundary(new Map([["get_knowledge", () => { throw new Error("must not run"); }]]),
     { limiter, principal: "alice", scopes: ["pmcp:read", "pmcp:write"] });

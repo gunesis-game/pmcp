@@ -1,5 +1,4 @@
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
-import { MemoryConcurrencyStore } from "../src/security/MemoryConcurrencyStore.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
@@ -21,7 +20,7 @@ test("mandatory security configuration cannot be omitted", () => {
 
 test("ingress limits apply before authentication and SDK processing", async () => {
   let auth = 0;
-  const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore()), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
+  const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
     metadata: () => undefined, hosts: ["pmcp.example"], origins: [],
     authenticate: async () => { auth++; return undefined; },
     handlersFor: () => { throw new Error("must not execute"); } });
@@ -33,7 +32,7 @@ test("ingress limits apply before authentication and SDK processing", async () =
 });
 
 test("host and origin checks reject before authentication", async () => {
-  const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore()), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
+  const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
     metadata: () => undefined, hosts: ["pmcp.example"], origins: ["https://trusted.example"],
     authenticate: async () => { throw new Error("must not authenticate"); },
     handlersFor: () => { throw new Error("must not execute"); } });
@@ -43,7 +42,7 @@ test("host and origin checks reject before authentication", async () => {
 
 test("verified principal quota survives different ingress peers", async () => {
   let writes = 0;
-  const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore()), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
+  const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
     metadata: () => undefined, hosts: ["pmcp.example"], origins: [], authenticate: async () => ({ principal: "alice", scopes: ["pmcp:read", "pmcp:write"] }),
     handlersFor: () => new Map([["write_knowledge", () => { writes++; return { markdown: "written" }; }]]) });
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {

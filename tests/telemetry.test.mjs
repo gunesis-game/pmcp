@@ -10,7 +10,6 @@ import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
 import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
-import { MemoryConcurrencyStore } from "../src/security/MemoryConcurrencyStore.ts";
 
 test("telemetry retains newest bounded events and never persists arbitrary input", async () => {
   const dir = mkdtempSync(join(tmpdir(),"pmcp-telemetry-"));
@@ -45,7 +44,7 @@ test("MCP ingress and tool denials record only fixed event categories", async ()
   const db = new DatabaseSync(path);
   const limiter = new RateLimiter(new MemoryRateLimitStore(),{ingressPerMinute:2,ingressGlobalPerMinute:100,principalPerMinute:10,operations:{write_knowledge:5}});
   try {
-    const endpoint = new McpEndpoint({limiter,telemetry:logs,concurrency:new ConcurrencyLimiter(new MemoryConcurrencyStore()),
+    const endpoint = new McpEndpoint({limiter,telemetry:logs,concurrency:new ConcurrencyLimiter(),
       hosts:["pmcp.example"],origins:[],metadata:()=>undefined,authenticate:async()=>undefined,handlersFor:()=>new Map()});
     const request = host=>new Request("https://pmcp.example/mcp",{method:"POST",headers:{Host:host,Authorization:"Bearer secret-token"},body:"{}"});
     assert.equal((await endpoint.fetch(request("evil.example"),"private-peer")).status,403);

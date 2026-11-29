@@ -11,7 +11,6 @@ import { SqliteGuideDeliveryStore } from "../security/SqliteGuideDeliveryStore.t
 import { SqliteTelemetryStore } from "../security/SqliteTelemetryStore.ts";
 import { RateLimiter } from "../security/RateLimiter.ts";
 import { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
-import { MemoryConcurrencyStore } from "../security/MemoryConcurrencyStore.ts";
 import { GuideConsultation } from "../security/GuideConsultation.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
 
@@ -67,7 +66,7 @@ export class PmcpApplication {
       delivery=new SqliteGuideDeliveryStore(security);
       telemetry=new SqliteTelemetryStore(telemetryPath);
       this.#endpoint=new McpEndpoint({
-        limiter:new RateLimiter(rate),concurrency:new ConcurrencyLimiter(new MemoryConcurrencyStore()),
+        limiter:new RateLimiter(rate),concurrency:new ConcurrencyLimiter(),
         telemetry,hosts:[resource.host],origins,
         authenticate:request=>gate.authenticate(request),metadata:request=>gate.metadata(request),
         handlersFor:identity=>tools.handlersFor(identity),

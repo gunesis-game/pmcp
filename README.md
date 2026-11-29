@@ -1,7 +1,7 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
 **Version:** 1.14.0  
-**Status:** Contract baseline; first TypeScript implementation slice committed  
+**Status:** Implementation in progress; not deployed  
 **Target:** Single-instance Node.js runtime / TypeScript ESM, Node.js 26.13.1 LTS, pnpm 12.24.0.
 
 ## Purpose
@@ -81,7 +81,6 @@ Search is optional-guide, compact and revision-aware. Reads are self-contained b
 | Consumer-facing guidance | [Search guide](guides/search-guide.md), [writing guide](guides/write-guide.md) |
 | Verification | [Acceptance fixtures](tests/fixtures/contract-cases.md), [request/rule tests](tests/schema-validation.test.mjs) |
 
-The native v1.14 request/rule suite passed 82 request cases and six default-rule cases in CI. Guide versions are independent of the specification. The 1.14 guides are v1.1, 1,668 and 4,031 UTF-8 bytes respectively, both below 4,096.
 
 ## Engineering
 
@@ -110,66 +109,43 @@ The following engineering rules are mandatory, not optional preferences:
 
 Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST); preserve raw payload bytes via source positions. PMCP defines only its domain syntax, not a new Markdown parser.
 
-## Implementation status
+## Current implementation
 
-PMCP is one ESM application, named `pmcp`, with one root manifest, one pnpm workspace and one committed lockfile. Source modules live under [src/](src/) and tests under [tests/](tests/); modules are not separate packages. The first slice contains MarkdownSource, CollectionReader and ReplacementGuard. Native Node tests cover these boundaries and enforce class and static-import architecture conventions. These are initial components, not a complete parser or transaction engine.
+The single application composition root is `PmcpApplication`, with `NodeHttpListener` and one stateless `McpEndpoint`. The official SDK owns MCP protocol handling. The five tool definitions and request validators are shared. OAuth read/write scopes govern the entire repository; there are no item or collection permissions.
 
-Use only pnpm for dependency management and script execution. Never use other package managers or their bootstrap commands. CI installs the official pinned native pnpm binary with a verified SHA-256 digest, requires the committed lockfile and runs frozen installation, audit and native Node tests. The dedicated dependency update workflow generates and audits the lockfile before committing it to main. Normal CI never generates or repairs a lockfile. Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. The native-only baseline and schema-validation integration passed CI. The official SDK adapter uses the SDK's low-level Server and createMcpHandler to preserve PMCP's exact registered JSON Schemas and actionable Markdown errors without duplicating validation. The SDK handles protocol and transport. The adapter is not a deployed service; deployment authentication configuration, consultation state, durable persistence and direct HTTP routes remain to be implemented. Architecture checks cover runtime exports and observed internal runtime imports, not static type checking or a complete method call DAG.
+Knowledge parsing, exact reference resolution, immutable mutation planning, transactional publication, retrieval, bounded search and all five tool handlers are implemented and tested locally. The durable schema is [knowledge-v1.sql](src/storage/knowledge-v1.sql). The local SQLite knowledge adapter is test-only; the remote transaction adapter still requires the official Turso client appropriate to the selected engine. No production executable or live database is configured.
 
-## Implementation sequence
+Security uses a local SQLite rate-limit store and credential-bound guide delivery, a single in-process concurrency limiter, and a separate bounded local telemetry file. No security data in Turso. Guide proof is not authorization. The SDK request handler tracks pending work through teardown.
 
-Internet-facing security must be completed before deployment. The portable rate limiter, bounded in-memory counter store, ingress gate and mandatory MCP ingress and principal/operation quotas, host/origin checks and a 256 KiB SDK request limit are implemented; portable concurrency admission, standard OAuth discovery, JWT verification, mandatory online token introspection and independent read/write scope gates are implemented. Provider integration, trusted peer extraction, direct HTTP integration, deployment wiring and production deadlines remain pending. SqliteRateLimitStore provides atomic local file-backed quotas; MemoryConcurrencyStore tracks live work in the sole process. No separate security database service. SqliteGuideDeliveryStore and GuideConsultation implement temporary writing-guide proof and fail-closed delivery policy. ToolBoundary requires a verified consultation scope for both write tools and owns guide delivery. OAuthGate identifies credentials by a verified access-token fingerprint, not client ID. One stateless SDK handler supports both read and write operations; guide proof is bound to the verified credential, not a protocol session. Production wiring remains pending.
+Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify exported classes and observed runtime import cycles, not static typing or a complete method call graph.
 
-1. Workspace, CI and Markdown structural reader; executable parser and replacement-safety tests.
-2. Complete lexical decoding and lossless serialization; implement fixtures 12–14 first (selective updates, stale copies and safe replacement).
-3. Revision-aware resolution, atomic write planning, content addressing and in-memory integration tests.
-4. Durable Turso Free-tier persistence, authorization, provenance, guide delivery and deployment on a Node runtime with writable ephemeral local disk.
-5. Connect the five operations and test end-to-end.
+## Deployment
 
-No production server yet. Initial implementation does not establish full contract compliance. Unreferenced history retention, aggregate input/control caps, authorization/provenance details and schema resource safeguards remain open. Empty-collection policy remains open. Deferred: atomic multi-collection writes, partial delivery, cross-request payload omission, semantic near-duplicate detection. No rejected-draft lifecycle or implicit session memory.
+The listener binds IPv4 loopback only, behind a trusted HTTPS reverse proxy preserving the configured public Host header. Forwarded identity headers are ignored; all proxy traffic shares the socket peer ingress quota. Require a private local directory and process umask 077.
 
-Five tools. Five internal entities. Four public concepts. One canonical format.
+Required environment configuration:
+
+- PMCP_RESOURCE_URL (HTTPS, /mcp)
+- PMCP_OAUTH_ISSUER, PMCP_OAUTH_JWKS_URL
+- PMCP_OAUTH_INTROSPECTION_URL, PMCP_OAUTH_INTROSPECTION_CLIENT_ID, PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET
+- PMCP_DATA_DIRECTORY
+- TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
+- PMCP_FREE_TIER_VERIFIED=true only after checking actual provider limits and billing settings
+- Optional PMCP_ALLOWED_ORIGINS (comma-separated HTTPS origins)
+
+Use one dedicated remote Turso database named pmcp. Local security.sqlite and telemetry.sqlite are ephemeral and separate. Never log or commit credentials. The verification flag is not proof of provider billing enforcement. No provisioning or paid changes without explicit approval.
+
+## Remaining work
+
+- Official Turso SDK selection, migrations, startup executable, process signals, provider/network timeouts, actual quota verification and live OAuth/MCP deployment tests.
+- Complete response contracts: exact resolved sizes, response-limit alternatives, batch deduplication, usage queries, fork acknowledgements and validation feedback.
+- Improve bounded SQL execution and resource accounting; current local budgets are not provider billing limits.
+- Resolve empty collection and retention policies. Preserve all reachable published revisions.
+- Verify aggregate response and request protection and trusted proxy identity before internet exposure.
+
+The direct HTTP knowledge API described in the contract is not implemented. No additional transport or compatibility path should be introduced without explicit approval.
 
 ## Dependency workflow credentials
 
 Create a fine-grained personal access token restricted to `gunesis-game/pmcp` with repository Contents: Read and write (Metadata: Read is implicit). Add it under Settings → Secrets and variables → Actions as `PMCP_LOCKFILE_TOKEN`. Use a short expiry and rotate it. A GitHub App installation token can replace the PAT with appropriate integration changes. The default GITHUB_TOKEN cannot trigger normal push-based CI. Do not paste tokens into repository files or chat. Main branch protection must permit the authorized token to push without force; do not weaken other protection rules. To retry after a failed audit or concurrent main update, use Actions → PMCP dependency update → Run workflow on main. Dependency changes are not accepted for deployment until the audited lockfile commit passes normal CI.
 
-## Temporary telemetry
-
-Store security diagnostics in a separate ephemeral local SQLite file, `data/telemetry.sqlite`, using native node:sqlite. Keep the newest 10,000 events by default; prune on insert. No secrets, request bodies, knowledge or identifying network/session data. No scheduled cleanup, external export or observation interface. Telemetry is best effort and must never weaken security enforcement. Configure SqliteTelemetryStore at deployment; disk loss may erase logs. Durable audit history is not promised.
-
-Tool execution uses a configurable cooperative 10-second deadline and request cancellation signal. Concurrency remains occupied until work settles; late results are suppressed. Hard CPU preemption, full ingress deadlines and cancellation-safe knowledge transactions remain pending.
-
-Custom rule schemas pass a conservative bounded admission profile before external validation. No remote/dynamic references, recursion, user regular expressions or unsupported keywords. The initial supported subset is documented in spec/security.md; full dialect support and hard CPU isolation are not claimed.
-
-Strict rule JSON decoding rejects duplicate decoded keys, lossy numeric values and invalid Unicode. Deterministic compact serialization sorts object keys and preserves array order. Native JSON.parse owns JSON syntax; the safety preflight does not replace the parser. Rule Markdown extraction remains pending.
-
-Initial item lexical decoding uses CollectionReader and CommonMark source offsets, with exact literal payload wrappers, metadata checks and strict default/inline rule decoding. Pinned schema validation, association resolution, full serializer, operation-specific checks and end-to-end writes remain pending.
-
-CollectionWriter serializes one lexical collection with canonical headings and metadata, readable plain information where lossless, literal wrappers otherwise, and canonical rule JSON. It verifies lexical identity by reading its output. This is not yet resolved knowledge assembly or a persisted no-op guarantee. Reference resolution, revision management and content addressing remain pending.
-
-## Approved durable knowledge storage
-
-Use one remote Turso Cloud database `pmcp` as the authoritative store for Content, Rule, Context, Frame, Document, revision history and associations only. Security state (`data/security.sqlite`) and telemetry (`data/telemetry.sqlite`) remain separate native SQLite files on ephemeral local disk; neither consumes Turso quota. Live concurrency remains in process memory. Use the official Turso client compatible with the actual provisioned engine, parameterized SQL, explicit atomic transactions and deployment secrets `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Never commit or log credentials. SDK selection, publication-age verification, dependency audit, schema design, quota budgets, migrations and production wiring are pending. Do not provision or upgrade anything automatically. The free account's actual current limits and remaining shared capacity must be checked before deployment; no guarantee of free operation from software alone. See [operational contract](spec/operational-contract.md).
-
-Core storage implementation begins with the five readonly logical entity interfaces, native SHA-256 ContentAddress, and the initial [durable SQL schema](src/storage/knowledge-v1.sql). Public revisions and exact association pins remain distinct from shared internal entities. Local native SQLite tests exercise the schema without contacting Turso. Migration/client integration, atomic mutation planning, authorization enforcement and production quota budgets remain pending; the SQL schema alone does not enforce all domain invariants.
-
-ReferenceResolver implements authorized exact/current public reference lookup, omission-preserving associations, explicit drift conflicts and planned forward-reference selection. It uses transaction-bound callbacks; classification of unchanged revisions, copy-on-write mutation planning and real durable lookup are pending. No Turso usage in unit tests.
-
-MutationPlanner now produces proposed immutable changes and collection composition without storage writes. Unchanged definitions retain existing revisions, omitted associations preserve exact pins, and explicit removals/replacements are checked. Publication, durable transactional rechecks, provenance, usage acknowledgements and quota accounting remain pending.
-
-KnowledgeStore now integrates mutation planning and immutable SQL publication in one transaction, with repository-wide OAuth scope checks, exact content deduplication and compare-and-set head updates. Local in-memory SQLite integration tests verify rollback and zero SQL row writes for unchanged submissions. The local adapter is test-only; remote Turso integration remains pending. Any authenticated writer may create a collection atomically. No account or remote database changes.
-
-TursoKnowledgeDatabase provides the initial remote interactive transaction adapter boundary; BoundedKnowledgeDatabase provides operation-local statement, returned/affected row and serialized byte limits. Tests use fake remote clients and local SQLite. Concrete SDK selection awaits the database engine; production wiring, actual Turso compatibility, quota enforcement and account-wide budget verification remain pending. These local budgets are not a guarantee of free billing.
-
-KnowledgeReadStore and KnowledgeReader implement authorized exact/current retrieval and canonical Markdown assembly, including transitive dependency resolution, explicit known declarations, historical collection snapshots, overview and successful-response byte limits. Local integration tests exercise persisted read-to-write no-op and repository-wide scope enforcement. Public tool wiring, search, batch-wide deduplication and remote optimization remain pending.
-
-KnowledgeSearchStore adds bounded scope-gated current discovery, literal substring matching, exact/current usage matching, authorized association snippets and ephemeral principal-bound cursors. Indexed membership queries are implemented; full-text indexing, direct reverse-index usage queries, collection usage results, exact resolved sizes and public tool wiring remain pending. Tests run locally without Turso consumption.
-
-KnowledgeTools connects all five public operations through ToolBoundary and GuideConsultation, with one bounded database adapter and shared ephemeral search cursor store. Integration tests exercise guide consultation, creation, discovery, retrieval and unchanged writes across independent repository-wide OAuth scopes. Public error mapping is initial; production listener, actual Turso SDK, fork acknowledgements and remaining contract details are pending.
-
-## Application composition and deployment configuration
-
-`PmcpApplication` composes the real five-tool handlers, OAuth gate, online introspection, shared rate/concurrency policy, credential-bound guide consultation, and separate ephemeral SQLite security and telemetry files. It accepts a trusted host-supplied peer identity and a knowledge database adapter. It is not a public listener. `DeploymentConfig` reads explicit environment configuration: `PMCP_RESOURCE_URL` (HTTPS, /mcp), `PMCP_OAUTH_ISSUER`, `PMCP_OAUTH_JWKS_URL`, `PMCP_OAUTH_INTROSPECTION_URL`, `PMCP_OAUTH_INTROSPECTION_CLIENT_ID`, `PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET`, `PMCP_DATA_DIRECTORY`, optional comma-separated `PMCP_ALLOWED_ORIGINS`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `PMCP_FREE_TIER_VERIFIED=true` only after actual provider limits and billing settings are verified. Do not store secrets in source. Require process umask 077 and a private local directory. The operator flag is an explicit prerequisite, not proof of provider billing enforcement. The concrete official client, host listener, live MCP compatibility and direct HTTP and live deployment verification remain pending. No local knowledge fallback; the in-memory adapter is test-only. Turso remains exclusively knowledge storage.
-
-`NodeHttpListener` is the native HTTP host adapter. It binds IPv4 loopback only, behind an explicitly trusted HTTPS reverse proxy; never expose it directly to the internet. Preserve the configured public Host header. Forwarded peer headers are discarded, so all proxied requests share the actual socket peer ingress quota; client-specific trusted proxy identity is not yet implemented. Bounds: 16 KiB headers, 256 KiB body, 256 concurrent exchanges/connections, 1 MiB buffered response, five-second header and ten-second inbound body deadlines. Close stops admission and waits for dispatched operations and SDK request teardown before closing local stores. No automatic process signals or forced transaction termination yet. A real production executable still requires the selected official Turso SDK, account verification and host configuration. No local knowledge fallback.

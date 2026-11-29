@@ -4,7 +4,6 @@ import {McpEndpoint} from "../src/transport/McpEndpoint.ts";
 import {RateLimiter} from "../src/security/RateLimiter.ts";
 import {MemoryRateLimitStore} from "../src/security/MemoryRateLimitStore.ts";
 import {ConcurrencyLimiter} from "../src/security/ConcurrencyLimiter.ts";
-import {MemoryConcurrencyStore} from "../src/security/MemoryConcurrencyStore.ts";
 import {SqliteGuideDeliveryStore} from "../src/security/SqliteGuideDeliveryStore.ts";
 import {GuideConsultation} from "../src/security/GuideConsultation.ts";
 
@@ -12,7 +11,7 @@ test("one stateless SDK path permits consulted writes using verified credentials
  const store=new SqliteGuideDeliveryStore(":memory:");
  let writes=0,id=0;
  const endpoint=new McpEndpoint({
- limiter:new RateLimiter(new MemoryRateLimitStore()),concurrency:new ConcurrencyLimiter(new MemoryConcurrencyStore()),
+ limiter:new RateLimiter(new MemoryRateLimitStore()),concurrency:new ConcurrencyLimiter(),
  hosts:["pmcp.example"],origins:[],metadata:()=>undefined,
  authenticate:async req=>({principal:"alice",credentialId:req.headers.get("X-Test-Credential")??"a",scopes:["pmcp:read","pmcp:write"]}),
  handlersFor:()=>new Map([["write_knowledge",()=>{writes++;return {markdown:"written"};}]]),

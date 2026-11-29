@@ -14,8 +14,8 @@ type Consultation = Readonly<{ policy: GuideConsultation; scope: GuideScope }>;
 
 /** Transport-neutral MCP tool list/call boundary. Handlers are supplied by the application. */
 export class ToolBoundary {
-  readonly #catalog = new ToolCatalog();
-  readonly #validator = new RequestValidator(this.#catalog);
+  static readonly #catalog = new ToolCatalog();
+  static readonly #validator = new RequestValidator(ToolBoundary.#catalog);
   readonly #feedback = new RequestFeedback();
   readonly #handlers: ReadonlyMap<string, Handler>;
 
@@ -38,7 +38,7 @@ export class ToolBoundary {
   }
 
   listTools() {
-    return { tools: this.#catalog.list() };
+    return { tools: ToolBoundary.#catalog.list() };
   }
 
   async callTool(name: string, args: unknown = {}, parent?: AbortSignal) {
@@ -71,7 +71,7 @@ export class ToolBoundary {
       }
     }
     signal.throwIfAborted();
-    const tool = this.#catalog.get(name);
+    const tool = ToolBoundary.#catalog.get(name);
     if (tool) {
       const required = name.startsWith("write_") ? "pmcp:write" : "pmcp:read";
       if (!this.#quota.scopes.includes(required)) {
@@ -79,7 +79,7 @@ export class ToolBoundary {
         return { content: [{ type: "text", text: "# Error: FORBIDDEN\n\nProblem: Insufficient permission for this operation.\n" }], isError: true };
       }
     }
-    const result = this.#validator.validate(name, args);
+    const result = ToolBoundary.#validator.validate(name, args);
     if (!result.valid) {
       this.#telemetry?.record("request_invalid", name);
       return { content: [{ type: "text", text: this.#feedback.format(name, result.errors, result.unknownTool) }], isError: true };

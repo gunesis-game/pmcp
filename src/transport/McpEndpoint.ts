@@ -2,7 +2,6 @@ import { Server, createMcpHandler, hostHeaderValidationResponse, originValidatio
 import type { McpHandlerRequestOptions, McpRequestContext } from "@modelcontextprotocol/server";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { ToolBoundary } from "../tools/ToolBoundary.ts";
-import { IngressGate } from "../security/IngressGate.ts";
 import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import { ExecutionDeadline } from "../security/ExecutionDeadline.ts";
@@ -18,7 +17,6 @@ export class McpEndpoint {
   readonly #limiter: RateLimiter;
   readonly #deadline: ExecutionDeadline;
   readonly #telemetry?: SqliteTelemetryStore;
-  readonly #ingress: IngressGate;
   readonly #concurrency: ConcurrencyLimiter;
   readonly #feedback = new RateLimitFeedback();
   readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
@@ -47,7 +45,6 @@ export class McpEndpoint {
     this.#deadline = new ExecutionDeadline(config.executionDeadlineMs);
     this.#telemetry = config.telemetry;
     this.#concurrency = config.concurrency;
-    this.#ingress = new IngressGate(config.limiter);
     this.#authenticate = config.authenticate;
     this.#metadata = config.metadata;
     this.#handlersFor = config.handlersFor;
@@ -57,10 +54,12 @@ export class McpEndpoint {
   }
 
   async fetch(request: Request, trustedPeer: string): Promise<Response> {
-    const limited = await this.#ingress.check(trustedPeer);
-    if (limited) {
-      this.#telemetry?.record(limited.status === 429 ? "ingress_limited" : "protection_unavailable");
-      return limited;
+    try{
+      const decision=await this.#limiter.ingress(trustedPeer);
+      if(!decision.allowed){this.#telemetry?.record("ingress_limited");return this.#feedback.response(decision.retryAfterSeconds);}
+    }catch{
+      this.#telemetry?.record("protection_unavailable");
+      return new Response("# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n",{status:503,headers:{"Content-Type":"text/markdown; charset=utf-8","Cache-Control":"no-store"}});
     }
     return this.#withSlot(() => this.#concurrency.ingress(), () => this.#authenticated(request));
   }
@@ -128,8 +127,8 @@ export class McpEndpoint {
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
       );
       server.setRequestHandler("tools/list", () => boundary.listTools());
-      server.setRequestHandler("tools/call", request => {
-        const work = boundary.callTool(request.params.name, request.params.arguments ?? {}, request.signal);
+      server.setRequestHandler("tools/call", call => {
+        const work = boundary.callTool(call.params.name, call.params.arguments ?? {}, request.signal);
         pending.add(work);
         void work.then(() => pending.delete(work), () => pending.delete(work));
         return work;
