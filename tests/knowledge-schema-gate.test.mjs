@@ -4,15 +4,15 @@ import {DatabaseSync} from "node:sqlite";
 import {KnowledgeSchema} from "../src/storage/KnowledgeSchema.ts";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
 
-test("initial schema initialization is atomic, versioned and repeatable",async()=>{
+test("schema initialization is atomic, versioned and repeatable",async()=>{
   const db=new DatabaseSync(":memory:");
   try{
     const adapter=new SqliteKnowledgeDatabase(db);
-    const schema initialization=new KnowledgeSchema();
-    await schema initialization.initialize(adapter);
+    const schema=new KnowledgeSchema();
+    await schema.initialize(adapter);
     assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
     db.exec("INSERT INTO collections VALUES ('preserved')");
-    await schema initialization.initialize(adapter);
+    await schema.initialize(adapter);
     assert.equal(db.prepare("SELECT name FROM collections").get().name,"preserved");
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
   }finally{db.close();}
