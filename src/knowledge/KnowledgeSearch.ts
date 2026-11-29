@@ -60,10 +60,12 @@ export class KnowledgeSearch {
     let position=resumed?.position,more=false;
     for(const [index,candidate] of candidates.entries()){
       signal?.throwIfAborted();
-      if(index>=128||blocks.length>=limit){more=true;break;}
-      position={collection:candidate.collection,kind:candidate.kind,name:candidate.name};
+      if(index>=128){more=true;break;}
       const reference=candidate.kind==="collection"?candidate.collection:candidate.collection+"#"+candidate.kind+"/"+candidate.name;
-      if(query&&!((reference+" "+candidate.payload).toLowerCase().includes(query)))continue;
+      const matching=!query||(reference+" "+candidate.payload).toLowerCase().includes(query);
+      if(blocks.length>=limit&&matching){more=true;break;}
+      position={collection:candidate.collection,kind:candidate.kind,name:candidate.name};
+      if(!matching)continue;
       if(candidate.kind==="collection"){
         if(!target){
           let size:string|number="unknown",description="";

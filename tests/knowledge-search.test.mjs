@@ -187,3 +187,12 @@ test("search excerpt includes a payload match beyond the initial excerpt window"
   assert.ok([...excerpt].length<=160);
  }finally{db.close();}
 });
+
+test("final filtered page omits continuation when remaining candidates do not match",async()=>{
+ const {db,search}=await fixture();
+ try{
+  const result=await search.search(identity,{query:"OAuth login.",limit:1});
+  assert.match(result,/## Result: auth#section\/login/);
+  assert.doesNotMatch(result,/^Next:/m);
+ }finally{db.close();}
+});
