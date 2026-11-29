@@ -1,12 +1,10 @@
+import { KnowledgeTables } from "./KnowledgeTables.ts";
+import { KnowledgeFailure } from "../knowledge/KnowledgeFailure.ts";
 import type { Kind, Pin, Reference, ResolvedItem } from "../knowledge/Reference.ts";
 import type { CollectionSnapshot } from "../write/MutationPlan.ts";
 import type { KnowledgeTransaction, SqlRow } from "./KnowledgeTransaction.ts";
 
-const tables={
-  section:{revision:"section_revisions",membership:"collection_sections",entity:"frames",id:"frame_id"},
-  context:{revision:"context_revisions",membership:"collection_contexts",entity:"contexts",id:"context_id"},
-  rule:{revision:"rule_revisions",membership:"collection_rules",entity:"rules",id:"rule_id"}
-} as const;
+const tables=KnowledgeTables.items;
 
 /** Indexed reads against a single database transaction. Not a public authorization boundary. */
 export class KnowledgeRows {
@@ -23,7 +21,7 @@ export class KnowledgeRows {
     const membership=async(kind:Kind)=>{
       const rows=await this.#tx.query("SELECT name,revision FROM "+tables[kind].membership+
         " WHERE collection=? AND collection_revision=? ORDER BY "+(kind==="section"?"position":"name")+" LIMIT 4097",[collection,revision]);
-      if(rows.length>4096)throw new Error("Collection membership limit exceeded.");
+      if(rows.length>4096)throw new KnowledgeFailure("RESOURCE_LIMIT","Collection membership limit exceeded.");
       return rows.map(row=>({collection,kind,name:String(row.name),revision:String(row.revision)}));
     };
     return {name:collection,revision,sections:await membership("section"),contexts:await membership("context"),rules:await membership("rule")};
@@ -47,14 +45,14 @@ export class KnowledgeRows {
     const rule=ref.kind==="rule";
     const row=(await this.#tx.query("SELECT c.content AS payload"+(rule?",s.content AS schema_json":"")+
       " FROM "+table.revision+" r JOIN "+table.entity+" e ON e.id=r."+table.id+
-      " JOIN content c ON c.id=e."+(rule?"rule_content_id":"content_id")+
+      " JOIN content c ON c.id=e."+table.content+
       (rule?" JOIN content s ON s.id=e.rule_schema_content_id":"")+
       " WHERE r.collection=? AND r.name=? AND r.revision=?",args))[0];
     if(!row)return undefined;
     const pins=async(table:string,kind:Kind):Promise<Pin[]>=>{
       const rows=await this.#tx.query("SELECT target_collection,target_name,target_revision FROM "+table+
         " WHERE collection=? AND name=? AND revision=? ORDER BY position LIMIT 129",args);
-      if(rows.length>128)throw new Error("Stored association limit exceeded.");
+      if(rows.length>128)throw new KnowledgeFailure("RESOURCE_LIMIT","Stored association limit exceeded.");
       return rows.map((r:SqlRow)=>({collection:String(r.target_collection),name:String(r.target_name),revision:String(r.target_revision),kind}));
     };
     const resolved:ResolvedItem={reference:{...ref,revision},payload:String(row.payload),

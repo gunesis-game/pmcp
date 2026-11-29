@@ -1,12 +1,9 @@
+import { KnowledgeTables } from "./KnowledgeTables.ts";
 import type { KnowledgeTransaction, SqlValue } from "./KnowledgeTransaction.ts";
 import type { SearchFilters, SearchPosition } from "../knowledge/SearchCursor.ts";
 
 const kinds=["collection","context","rule","section"] as const;
-const itemTables={
-  context:["collection_contexts","context_revisions","contexts","context_id","content_id"],
-  rule:["collection_rules","rule_revisions","rules","rule_id","rule_content_id"],
-  section:["collection_sections","section_revisions","frames","frame_id","content_id"]
-} as const;
+const itemTables=KnowledgeTables.items;
 type Candidate=SearchPosition & {revision:string;payload:string};
 
 /** Page current identities before fetching any immutable payloads. */
@@ -33,7 +30,7 @@ export class KnowledgeSearchRows {
         else{conditions.push("(h.collection,m.name)>(?,?)");args.push(after.collection,after.name);}
       }
       const sql="SELECT h.collection,"+name+" AS name,"+(collection?"h.revision":"m.revision")+" AS revision FROM collection_heads h"+
-        (collection?"":" JOIN "+itemTables[kind][0]+" m ON m.collection=h.collection AND m.collection_revision=h.revision")+
+        (collection?"":" JOIN "+itemTables[kind].membership+" m ON m.collection=h.collection AND m.collection_revision=h.revision")+
         (conditions.length?" WHERE "+conditions.join(" AND "):"")+" ORDER BY h.collection"+(collection?"":",m.name")+" LIMIT ?";
       const rows=await this.#tx.query(sql,[...args,limit]);
       for(const row of rows)candidates.push({collection:String(row.collection),kind,name:String(row.name),revision:String(row.revision),payload:""});
@@ -46,7 +43,7 @@ export class KnowledgeSearchRows {
     for(const kind of ["context","rule","section"] as const){
       const batch=page.filter(candidate=>candidate.kind===kind);
       if(!batch.length)continue;
-      const [,revisions,entities,id,content]=itemTables[kind];
+      const {revision:revisions,entity:entities,id,content}=itemTables[kind];
       const args:SqlValue[]=batch.flatMap(candidate=>[candidate.collection,candidate.name,candidate.revision]);
       const rows=await this.#tx.query("WITH requested(collection,name,revision) AS (VALUES "+
         batch.map(()=>"(?,?,?)").join(",")+") SELECT q.collection,q.name,q.revision,c.content AS payload FROM requested q JOIN "+
@@ -79,7 +76,7 @@ export class KnowledgeSearchRows {
       direct("section_rule_pins")+" UNION SELECT s.collection,s.name,s.revision FROM context_rule_pins p JOIN section_context_pins s ON s.target_collection=p.collection AND s.target_name=p.name AND s.target_revision=p.revision WHERE "+predicate("p");
     const ctes=[...(context?["used_contexts AS ("+context+")"]:[]),"used_sections AS ("+sections+")"];
     const branches:string[]=[];
-    const membership=(kind:"section"|"context")=>"SELECT h.collection,'"+kind+"' AS kind,m.name,m.revision FROM used_"+kind+"s u JOIN collection_heads h ON h.collection=u.collection JOIN "+itemTables[kind][0]+" m ON m.collection=h.collection AND m.collection_revision=h.revision AND m.name=u.name AND m.revision=u.revision";
+    const membership=(kind:"section"|"context")=>"SELECT h.collection,'"+kind+"' AS kind,m.name,m.revision FROM used_"+kind+"s u JOIN collection_heads h ON h.collection=u.collection JOIN "+itemTables[kind].membership+" m ON m.collection=h.collection AND m.collection_revision=h.revision AND m.name=u.name AND m.revision=u.revision";
     if(selected.includes("section"))branches.push(membership("section"));
     if(context&&selected.includes("context"))branches.push(membership("context"));
     if(selected.includes("collection")){
