@@ -49,3 +49,15 @@ test("submitted forward definitions win; stale unchanged copies cannot establish
   await assert.rejects(resolver.associations({...base,previous:[current],submitted}),/CONFLICT/);
   assert.deepEqual(await resolver.associations({...base,explicit:"oauth@r1",submitted}),[old]);
 });
+
+test("association conflict alternatives preserve every other submitted entry",async()=>{
+ const {resolver}=fixture();
+ const config={collection:"auth",kind:"context",previous:[old,external],explicit:"other#context/oauth@r1, oauth, future",submitted:new Map([["auth#context/future",{reference:pin("auth","future","unpublished")} ]])};
+ await assert.rejects(resolver.associations(config),error=>{
+  assert.equal(error.code,"CONFLICT");
+  assert.ok(error.problem.includes("Retain: Contexts: other#context/oauth@r1, auth#context/oauth@r1, future"));
+  assert.ok(error.problem.includes("Adopt: Contexts: other#context/oauth@r1, auth#context/oauth@r2, future"));
+  assert.ok(!error.problem.includes("unpublished"));
+  return true;
+ });
+});

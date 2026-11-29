@@ -66,7 +66,7 @@ export class ReferenceResolver {
     if(values.length>128) throw new KnowledgeFailure("RESOURCE_LIMIT","Association limit exceeded.");
     const result:Pin[]=[];
     const seen=new Set<string>();
-    for(const raw of values) {
+    for(const [index,raw] of values.entries()) {
       const reference=this.parse(raw,config.collection,config.kind);
       let pin:Pin;
       const key=this.format({...reference,revision:undefined});
@@ -83,7 +83,18 @@ export class ReferenceResolver {
       } else {
         pin=(await this.resolve(reference)).reference;
         if(reference.revision===undefined && previous.some(p=>p.revision!==pin.revision)) {
-          throw new KnowledgeFailure("CONFLICT","Choose exact reference: "+previous.map(p=>this.format(p)).join(", ")+" or "+this.format(pin));
+          const label=config.kind==="context"?"Contexts: ":"Rules: ";
+          const choice=(replacement:string)=>label+values.map((value,i)=>i===index?replacement:value).join(", ");
+          const prior=previous.map(p=>this.format(p));
+          const adopt=choice(this.format(pin));
+          // Preserve every other submitted entry, including forward definitions.
+          // Other unpinned entries may still require independent resolution.
+          const alternatives=prior.length===1
+            ?"Retain: "+choice(prior[0]!)+"\nAdopt: "+adopt
+            :"Multiple former revisions; choose an exact former pin or the current pin.";
+          const detail="Choose exact reference: "+prior.join(", ")+" or "+this.format(pin)+".";
+          const feedback=detail+"\n"+alternatives+"\nOther submitted entries are unchanged; review any remaining unpinned references.";
+          throw new KnowledgeFailure("CONFLICT",new TextEncoder().encode(feedback).length<=4096?feedback:"Association revision conflict. Retrieve the current item and its complete association list before retrying.");
         }
       }
       const exact=this.format(pin);
