@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "write_knowledge",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "collection": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "operation": {
+      "enum": [
+        "create",
+        "replace",
+        "update"
+      ]
+    },
+    "markdown": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "remove": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*#(?:section|context|rule)/[a-z0-9]+(?:-[a-z0-9]+)*@[A-Za-z0-9_-]+(?![\\s\\S])"
+      }
+    },
+    "base_revision": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    }
+  },
+  "required": [
+    "collection",
+    "operation"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "create"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "markdown"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "remove"
+              ]
+            },
+            {
+              "required": [
+                "base_revision"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "replace"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "markdown"
+        ],
+        "not": {
+          "required": [
+            "remove"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "update"
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "required": [
+              "markdown"
+            ]
+          },
+          {
+            "required": [
+              "remove"
+            ]
+          }
+        ],
+        "if": {
+          "required": [
+            "remove"
+          ],
+          "not": {
+            "required": [
+              "markdown"
+            ]
+          }
+        },
+        "then": {
+          "required": [
+            "base_revision"
+          ]
+        }
+      }
+    }
+  ]
+}
