@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
-import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
+import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
 
 test("concurrency admission is atomic and release is idempotent", async () => {
@@ -36,7 +36,7 @@ test("MCP endpoint holds principal slot until work settles and rejects parallel 
   const work = new Promise(resolve => { finish = resolve; });
   let calls = 0;
   const endpoint = new McpEndpoint({
-    limiter: new RateLimiter(new MemoryRateLimitStore()),
+    limiter: new RateLimiter(new SqliteRateLimitStore(":memory:")),
     concurrency: new ConcurrencyLimiter({ global: 2, principal: 1, ingress: 4 }),
     metadata: () => undefined, hosts: ["pmcp.example"], origins: [],
     authenticate: async () => ({ principal: "alice", scopes: ["pmcp:read", "pmcp:write"] }),

@@ -122,18 +122,18 @@ export class McpEndpoint {
       const consultation=this.#guide&&verified.credentialId?{policy:this.#guide,scope:{principal:verified.principal,credentialId:verified.credentialId}}:undefined;
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
         { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, consultation, this.#telemetry, this.#deadline);
-      const server = new Server(
+      const mcpServer = new Server(
         { name: "pmcp", version: "0.1.0" },
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
       );
-      server.setRequestHandler("tools/list", () => boundary.listTools());
-      server.setRequestHandler("tools/call", call => {
+      mcpServer.setRequestHandler("tools/list", () => boundary.listTools());
+      mcpServer.setRequestHandler("tools/call", call => {
         const work = boundary.callTool(call.params.name, call.params.arguments ?? {}, request.signal);
         pending.add(work);
         void work.then(() => pending.delete(work), () => pending.delete(work));
         return work;
       });
-      return server;
+      return mcpServer;
     }, { responseMode: "json", maxRequestBodySize: 262144 });
     try {
       const response = await handler.fetch(request, { authInfo: verified.authInfo });

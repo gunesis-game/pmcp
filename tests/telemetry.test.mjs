@@ -8,7 +8,7 @@ import { SqliteTelemetryStore } from "../src/security/SqliteTelemetryStore.ts";
 import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
-import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
+import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 
 test("telemetry retains newest bounded events and never persists arbitrary input", async () => {
@@ -42,7 +42,7 @@ test("MCP ingress and tool denials record only fixed event categories", async ()
   const path = join(dir,"telemetry.sqlite");
   const logs = new SqliteTelemetryStore(path);
   const db = new DatabaseSync(path);
-  const limiter = new RateLimiter(new MemoryRateLimitStore(),{ingressPerMinute:2,ingressGlobalPerMinute:100,principalPerMinute:10,operations:{write_knowledge:5}});
+  const limiter = new RateLimiter(new SqliteRateLimitStore(":memory:"),{ingressPerMinute:2,ingressGlobalPerMinute:100,principalPerMinute:10,operations:{write_knowledge:5}});
   try {
     const endpoint = new McpEndpoint({limiter,telemetry:logs,concurrency:new ConcurrencyLimiter(),
       hosts:["pmcp.example"],origins:[],metadata:()=>undefined,authenticate:async()=>undefined,handlersFor:()=>new Map()});

@@ -4,7 +4,6 @@ import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
 import {KnowledgeStore} from "../src/storage/KnowledgeStore.ts";
-import {KnowledgeSearchStore} from "../src/storage/KnowledgeSearchStore.ts";
 import {SearchCursor} from "../src/knowledge/SearchCursor.ts";
 const schema=readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8");
 const identity={principal:"owner",scopes:["pmcp:read","pmcp:write"]};
@@ -14,7 +13,7 @@ async function fixture(){
  const writer=new KnowledgeStore(adapter);
  const created=await writer.write(identity,{operation:"create",markdown:"# Collection: auth\nContexts: oauth\n\n## Section: login\n\nOAuth login.\n\n## Section: signup\n\nOAuth signup.\n\n## Context: oauth\n\nBackground.\n"});
  await writer.write(identity,{operation:"create",markdown:"# Collection: private\n\n## Context: secret\n\nOAuth secret.\n"});
- return {db,search:new KnowledgeSearchStore(adapter),created};
+ return {db,search:new KnowledgeStore(adapter),created};
 }
 test("shared discovery, cursor filters and independent scope gates",async()=>{
  const {db,search}=await fixture();

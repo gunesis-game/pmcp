@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
+import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
@@ -12,7 +12,7 @@ const policy = { ingressPerMinute: 2, ingressGlobalPerMinute: 3, principalPerMin
 
 test("rate limits isolate principals, enforce operation and total quotas, and expire", async () => {
   let now = 0;
-  const limiter = new RateLimiter(new MemoryRateLimitStore(100, () => now), policy);
+  const limiter = new RateLimiter(new SqliteRateLimitStore(":memory:", 100, () => now), policy);
   assert.equal((await limiter.operation("alice", "write_knowledge")).allowed, true);
   assert.equal((await limiter.operation("alice", "write_knowledge")).allowed, false);
   assert.equal((await limiter.operation("bob", "write_knowledge")).allowed, true);
@@ -25,7 +25,7 @@ test("rate limits isolate principals, enforce operation and total quotas, and ex
 });
 
 test("ingress limits run across peers and return Markdown 429 with Retry-After", async () => {
-  const gate = ingress(new RateLimiter(new MemoryRateLimitStore(), policy));
+  const gate = ingress(new RateLimiter(new SqliteRateLimitStore(":memory:"), policy));
   assert.equal(await gate.check("peer-a"), undefined);
   assert.equal(await gate.check("peer-a"), undefined);
   const rejection = await gate.check("peer-a");
@@ -38,7 +38,7 @@ test("ingress limits run across peers and return Markdown 429 with Retry-After",
 
 test("bounded counter storage never evicts active quotas", async () => {
   let now = 0;
-  const store = new MemoryRateLimitStore(1, () => now);
+  const store = new SqliteRateLimitStore(":memory:", 1, () => now);
   const bucket = key => [{ key, limit: 1, windowMs: 60000 }];
   assert.equal((await store.consume(bucket("a"))).allowed, true);
   assert.equal((await store.consume(bucket("b"))).allowed, false);
@@ -48,13 +48,13 @@ test("bounded counter storage never evicts active quotas", async () => {
 });
 
 test("parallel calls cannot overspend process-local quota", async () => {
-  const limiter = new RateLimiter(new MemoryRateLimitStore(), policy);
+  const limiter = new RateLimiter(new SqliteRateLimitStore(":memory:"), policy);
   const results = await Promise.all(Array.from({ length: 20 }, () => limiter.operation("alice", "write_knowledge")));
   assert.equal(results.filter(result => result.allowed).length, 1);
 });
 
 test("tool quota is charged before validation and handler dispatch across request instances", async () => {
-  const limiter = new RateLimiter(new MemoryRateLimitStore(), policy);
+  const limiter = new RateLimiter(new SqliteRateLimitStore(":memory:"), policy);
   let calls = 0;
   const boundary = () => new ToolBoundary(new Map([["write_knowledge", () => {
     calls++;

@@ -1,3 +1,7 @@
+import { KnowledgeReader } from "../knowledge/KnowledgeReader.ts";
+import { KnowledgeSearch } from "../knowledge/KnowledgeSearch.ts";
+import { SearchCursor } from "../knowledge/SearchCursor.ts";
+import { KnowledgeSearchRows } from "./KnowledgeSearchRows.ts";
 import { MutationPlanner } from "../write/MutationPlanner.ts";
 import { KnowledgeRows } from "./KnowledgeRows.ts";
 import { KnowledgePublisher } from "./KnowledgePublisher.ts";
@@ -6,9 +10,10 @@ import type { KnowledgeDatabase } from "./KnowledgeTransaction.ts";
 type Identity={principal:string;scopes:readonly string[]};
 type Request=Parameters<MutationPlanner["plan"]>[0];
 
-/** The plan cannot escape its scope-gated write transaction before publication. */
+/** One shared knowledge repository; every operation owns its transaction and scope check. */
 export class KnowledgeStore {
   readonly #database:KnowledgeDatabase;
+  readonly #cursors=new SearchCursor();
   constructor(database:KnowledgeDatabase){this.#database=database;}
 
   async write(identity:Identity,request:Request,signal?:AbortSignal){
@@ -27,6 +32,29 @@ export class KnowledgeStore {
       // Do not expose resolved payloads or dependency details to write-only callers.
       return {collection:plan.snapshot.name,revision:plan.snapshot.revision,unchanged:plan.unchanged,
         changed:plan.additions.map(item=>({...item.reference,bytes:new TextEncoder().encode(item.payload).length})),removed:plan.removed};
+    });
+  }
+
+  async read(identity:{principal:string;scopes:readonly string[]},request:Parameters<KnowledgeReader["read"]>[0],signal?:AbortSignal){
+    if(!identity.principal||!identity.scopes.includes("pmcp:read"))throw new Error("NOT_FOUND: Knowledge unavailable.");
+    return this.#database.transaction(async tx=>{
+      const rows=new KnowledgeRows(tx);
+      const reader=new KnowledgeReader({
+        snapshot:(collection,revision)=>rows.snapshot(collection,revision),
+        lookup:ref=>rows.lookup(ref)
+      });
+      return reader.read(request,signal);
+    });
+  }
+
+  async search(identity:{principal:string;scopes:readonly string[]},request:Parameters<KnowledgeSearch["search"]>[1],signal?:AbortSignal){
+    if(!identity.principal||!identity.scopes.includes("pmcp:read"))throw new Error("NOT_FOUND: Knowledge unavailable.");
+    return this.#database.transaction(async tx=>{
+      const rows=new KnowledgeRows(tx),searchRows=new KnowledgeSearchRows(tx);
+      return new KnowledgeSearch({
+        candidates:(filters,after,limit)=>searchRows.candidates(filters,after,limit),
+        lookup:ref=>rows.lookup(ref)
+      },this.#cursors).search(identity.principal,request,signal);
     });
   }
 }

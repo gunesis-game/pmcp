@@ -5,13 +5,13 @@ import { ToolBoundary } from "../src/tools/ToolBoundary.ts";
 import { GuideConsultation } from "../src/security/GuideConsultation.ts";
 import { SqliteGuideDeliveryStore } from "../src/security/SqliteGuideDeliveryStore.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
-import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
+import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 
 const guide = readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
 const markdown = "# Collection: authentication\r\n\r\n## Section: login\r\n\r\nUse **PKCE** — café.\n";
 const args = {operation:"create",markdown};
 const scope = {principal:"alice",credentialId:"credential-a"};
-const quota = () => ({limiter:new RateLimiter(new MemoryRateLimitStore()),principal:"alice",scopes:["pmcp:write"]});
+const quota = () => ({limiter:new RateLimiter(new SqliteRateLimitStore(":memory:")),principal:"alice",scopes:["pmcp:write"]});
 const content = result => result.content[0].text;
 
 test("write dispatch requires proof and preserves exact Markdown after consultation", async () => {

@@ -113,9 +113,9 @@ Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST)
 
 The single application composition root is `PmcpApplication`, with `NodeHttpListener` and one stateless `McpEndpoint`. The official SDK owns MCP protocol handling. The five tool definitions and request validators are shared. OAuth read/write scopes govern the entire repository; there are no item or collection permissions.
 
-Knowledge parsing, exact reference resolution, immutable mutation planning, transactional publication, retrieval, bounded search and all five tool handlers are implemented and tested locally. The durable schema is [knowledge-v1.sql](src/storage/knowledge-v1.sql). The local SQLite knowledge adapter is test-only; the remote transaction adapter still requires the official Turso client appropriate to the selected engine. No production executable or live database is configured.
+One KnowledgeStore owns reading, searching and writing. Knowledge parsing, exact reference resolution, immutable mutation planning, transactional publication, retrieval, bounded search and all five tool handlers are implemented and tested locally. The durable schema is [knowledge-v1.sql](src/storage/knowledge-v1.sql). The local SQLite knowledge adapter is test-only; the remote transaction adapter still requires the official Turso client appropriate to the selected engine. No production executable or live database is configured.
 
-Security uses a local SQLite rate-limit store and credential-bound guide delivery, a single in-process concurrency limiter, and a separate bounded local telemetry file. No security data in Turso. Guide proof is not authorization. The SDK request handler tracks pending work through teardown.
+Security uses one SQLite rate-limit implementation (also used in tests with :memory:) and credential-bound guide delivery, a single in-process concurrency limiter, and a separate bounded local telemetry file. No security data in Turso. Guide proof is not authorization. The SDK request handler tracks pending work through teardown.
 
 Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify exported classes and observed runtime import cycles, not static typing or a complete method call graph.
 

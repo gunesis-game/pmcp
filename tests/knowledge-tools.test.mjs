@@ -8,7 +8,7 @@ import {ToolBoundary} from "../src/tools/ToolBoundary.ts";
 import {GuideConsultation} from "../src/security/GuideConsultation.ts";
 import {SqliteGuideDeliveryStore} from "../src/security/SqliteGuideDeliveryStore.ts";
 import {RateLimiter} from "../src/security/RateLimiter.ts";
-import {MemoryRateLimitStore} from "../src/security/MemoryRateLimitStore.ts";
+import {SqliteRateLimitStore} from "../src/security/SqliteRateLimitStore.ts";
 
 test("five public operations share the same scope, consultation and knowledge boundary",async()=>{
  const db=new DatabaseSync(":memory:");
@@ -19,7 +19,7 @@ test("five public operations share the same scope, consultation and knowledge bo
   const tools=new KnowledgeTools(adapter);
   const guide=readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
   const policy=new GuideConsultation(guideStore,guide,"1.1");
-  const limiter=new RateLimiter(new MemoryRateLimitStore());
+  const limiter=new RateLimiter(new SqliteRateLimitStore(":memory:"));
   const scope={principal:"writer",credentialId:"credential"};
   const writer={principal:"writer",scopes:["pmcp:write"]};
   const reader={principal:"other",scopes:["pmcp:read"]};

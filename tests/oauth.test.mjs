@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { OAuthGate } from "../src/security/OAuthGate.ts";
 import { OAuthTokenVerifier } from "../src/security/OAuthTokenVerifier.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
-import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
+import { SqliteRateLimitStore } from "../src/security/SqliteRateLimitStore.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
@@ -22,7 +22,7 @@ test("standard OAuth discovery and bearer challenges; protected reads and writes
   } });
   let reads = 0, writes = 0;
   const endpoint = new McpEndpoint({
-    limiter: new RateLimiter(new MemoryRateLimitStore()),
+    limiter: new RateLimiter(new SqliteRateLimitStore(":memory:")),
     concurrency: new ConcurrencyLimiter(),
     metadata: request => gate.metadata(request), authenticate: request => gate.authenticate(request),
     hosts: ["pmcp.example"], origins: [],

@@ -4,7 +4,6 @@ import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
 import {KnowledgeStore} from "../src/storage/KnowledgeStore.ts";
-import {KnowledgeReadStore} from "../src/storage/KnowledgeReadStore.ts";
 import {ItemReader} from "../src/markdown/ItemReader.ts";
 
 const schema=readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8");
@@ -13,7 +12,7 @@ async function fixture(){
  const db=new DatabaseSync(":memory:");
  const adapter=new SqliteKnowledgeDatabase(db);
  db.exec(schema);
- const write=new KnowledgeStore(adapter),read=new KnowledgeReadStore(adapter);
+ const write=new KnowledgeStore(adapter),read=new KnowledgeStore(adapter);
  const ext=await write.write(identity,{operation:"create",markdown:"# Collection: external\n\n## Context: shared\n\nBackground.\n"});
  const context=ext.changed[0];
  const created=await write.write(identity,{operation:"create",markdown:"# Collection: auth\n\n## Section: login\nContexts: external#context/shared@"+context.revision+"\nRules: pkce\n\nUse OAuth.\n\n## Rule: pkce\nSchema: default-v1\nSeverity: required\nCondition: Public clients\n\nUse PKCE.\n"});
