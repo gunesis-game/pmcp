@@ -1,0 +1,52 @@
+import { createRemoteJWKSet, jwtVerify, errors } from "jose";
+import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
+import type { AuthInfo } from "@modelcontextprotocol/server";
+
+/** Resource-bound RFC 9068 JWT access tokens from one explicitly trusted issuer. */
+export class OAuthTokenVerifier {
+  readonly #issuer: string;
+  readonly #resource: string;
+  readonly #keys: ReturnType<typeof createRemoteJWKSet>;
+
+  constructor(config: { issuer: string; resource: string; jwksUri: string }) {
+    for (const value of [config.issuer, config.resource, config.jwksUri]) {
+      const url = new URL(value);
+      if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) {
+        throw new Error("OAuth configuration requires trusted HTTPS URLs.");
+      }
+    }
+    this.#issuer = config.issuer;
+    this.#resource = config.resource;
+    this.#keys = createRemoteJWKSet(new URL(config.jwksUri), {
+      timeoutDuration: 3000, cooldownDuration: 30000, cacheMaxAge: 300000
+    });
+  }
+
+  async verifyAccessToken(token: string): Promise<AuthInfo> {
+    const invalid = () => new OAuthError(OAuthErrorCode.InvalidToken, "Invalid access token");
+    if (typeof token !== "string" || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw invalid();
+    let payload;
+    try {
+      ({ payload } = await jwtVerify(token, this.#keys, {
+        issuer: this.#issuer, audience: this.#resource, algorithms: ["RS256", "ES256"],
+        typ: "at+jwt", requiredClaims: ["exp", "iat", "sub", "client_id", "jti"]
+      }));
+    } catch (error) {
+      if (error instanceof errors.JWKSTimeout || !(error instanceof errors.JOSEError)) {
+        throw new OAuthError(OAuthErrorCode.ServerError, "Token verification unavailable");
+      }
+      throw invalid();
+    }
+    const { sub, client_id, exp, scope, iat, jti } = payload;
+    if (typeof sub !== "string" || !sub.length || sub.length > 128 ||
+        typeof client_id !== "string" || !client_id.length || client_id.length > 128 ||
+        typeof jti !== "string" || !jti.length || typeof exp !== "number" ||
+        typeof iat !== "number" || iat > Date.now() / 1000 || exp <= iat ||
+        typeof scope !== "string" || scope.length > 2048) throw invalid();
+    // Stable issuer/subject identity; refresh or a different client does not reset the principal quota.
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([this.#issuer, sub])));
+    const principal = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    return { token, clientId: client_id, scopes: scope.split(" ").filter(Boolean),
+      expiresAt: exp, resource: new URL(this.#resource), extra: { principal } };
+  }
+}

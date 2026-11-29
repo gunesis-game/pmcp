@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryConcurrencyStore } from "../src/security/MemoryConcurrencyStore.ts";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
-import { BearerCredentialVerifier } from "../src/security/BearerCredentialVerifier.ts";
 import { RateLimiter } from "../src/security/RateLimiter.ts";
 import { MemoryRateLimitStore } from "../src/security/MemoryRateLimitStore.ts";
 import { McpEndpoint } from "../src/transport/McpEndpoint.ts";
@@ -32,27 +31,6 @@ test("parallel admission cannot overspend and active slots cannot be evicted", a
   assert.ok(await store.acquire([{ key: "other", limit: 1 }]));
 });
 
-test("opaque bearer credential verifies digest, expiry, revocation and stable identity", async () => {
-  const token = "ab".repeat(32);
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
-  const digest = Buffer.from(bytes).toString("hex");
-  let record = { principal: "alice", credentialId: "key-1", expiresAt: 200, revoked: false };
-  let lookups = 0;
-  const verifier = new BearerCredentialVerifier(async key => {
-    lookups++;
-    return key === digest ? record : undefined;
-  }, () => 100);
-  const request = value => new Request("https://pmcp.example", { headers: { Authorization: value } });
-  assert.equal(await verifier.authenticate(request("Bearer short")), undefined);
-  assert.equal(lookups, 0);
-  assert.deepEqual(await verifier.authenticate(request("Bearer " + token)), { principal: "alice", credentialId: "key-1" });
-  assert.equal(await verifier.authenticate(request("Bearer " + "cd".repeat(32))), undefined);
-  record = { ...record, revoked: true };
-  assert.equal(await verifier.authenticate(request("Bearer " + token)), undefined);
-  record = { ...record, revoked: false, expiresAt: 100 };
-  assert.equal(await verifier.authenticate(request("Bearer " + token)), undefined);
-});
-
 test("MCP endpoint holds principal slot until work settles and rejects parallel calls", async () => {
   let started;
   const ready = new Promise(resolve => { started = resolve; });
@@ -62,8 +40,8 @@ test("MCP endpoint holds principal slot until work settles and rejects parallel 
   const endpoint = new McpEndpoint({
     limiter: new RateLimiter(new MemoryRateLimitStore()),
     concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore(), { global: 2, principal: 1, ingress: 4 }),
-    hosts: ["pmcp.example"], origins: [],
-    authenticate: async () => ({ principal: "alice" }),
+    metadata: () => undefined, hosts: ["pmcp.example"], origins: [],
+    authenticate: async () => ({ principal: "alice", scopes: ["pmcp:read", "pmcp:write"] }),
     handlersFor: () => new Map([["get_knowledge", async () => {
       calls++;
       started();

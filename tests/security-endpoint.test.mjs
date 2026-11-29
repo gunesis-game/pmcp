@@ -22,7 +22,7 @@ test("mandatory security configuration cannot be omitted", () => {
 test("ingress limits apply before authentication and SDK processing", async () => {
   let auth = 0;
   const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore()), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
-    hosts: ["pmcp.example"], origins: [],
+    metadata: () => undefined, hosts: ["pmcp.example"], origins: [],
     authenticate: async () => { auth++; return undefined; },
     handlersFor: () => { throw new Error("must not execute"); } });
   for (let i = 0; i < 3; i++) assert.equal((await endpoint.fetch(request(), "peer")).status, 401);
@@ -34,7 +34,7 @@ test("ingress limits apply before authentication and SDK processing", async () =
 
 test("host and origin checks reject before authentication", async () => {
   const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore()), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
-    hosts: ["pmcp.example"], origins: ["https://trusted.example"],
+    metadata: () => undefined, hosts: ["pmcp.example"], origins: ["https://trusted.example"],
     authenticate: async () => { throw new Error("must not authenticate"); },
     handlersFor: () => { throw new Error("must not execute"); } });
   assert.equal((await endpoint.fetch(request({ Host: "evil.example" }), "peer")).status, 403);
@@ -44,7 +44,7 @@ test("host and origin checks reject before authentication", async () => {
 test("verified principal quota survives different ingress peers", async () => {
   let writes = 0;
   const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore()), limiter: new RateLimiter(new MemoryRateLimitStore(), policy),
-    hosts: ["pmcp.example"], origins: [], authenticate: async () => ({ principal: "alice" }),
+    metadata: () => undefined, hosts: ["pmcp.example"], origins: [], authenticate: async () => ({ principal: "alice", scopes: ["pmcp:read", "pmcp:write"] }),
     handlersFor: () => new Map([["write_knowledge", () => { writes++; return { markdown: "written" }; }]]) });
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
     name: "write_knowledge", arguments: { operation: "create", markdown: "# Collection: a" }

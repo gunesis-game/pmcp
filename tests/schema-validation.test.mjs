@@ -70,7 +70,7 @@ test("the external validator evaluates a trusted custom 2020-12 schema and local
 
 test("MCP-shaped tool boundary rejects invalid requests before calling a handler", async () => {
   let calls = 0;
-  const boundary = new ToolBoundary(new Map([["get_knowledge", () => { calls++; return { markdown: "# Collection: authentication" }; }]]), { limiter: new RateLimiter(new MemoryRateLimitStore()), principal: "test" });
+  const boundary = new ToolBoundary(new Map([["get_knowledge", () => { calls++; return { markdown: "# Collection: authentication" }; }]]), { limiter: new RateLimiter(new MemoryRateLimitStore()), principal: "test", scopes: ["pmcp:read", "pmcp:write"] });
   assert.equal(boundary.listTools().tools.length, 5);
   const failure = await boundary.callTool("get_knowledge", { references: "authentication" });
   assert.equal(failure.isError, true);

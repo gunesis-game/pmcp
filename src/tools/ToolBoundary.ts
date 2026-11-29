@@ -17,9 +17,9 @@ export class ToolBoundary {
   readonly #quota;
   readonly #rateFeedback = new RateLimitFeedback();
 
-  constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string }) {
-    if (!quota?.limiter || !quota.principal) throw new Error("Authenticated operation quota is required.");
-    this.#quota = quota;
+  constructor(handlers: ReadonlyMap<string, Handler>, quota: { limiter: RateLimiter; principal: string; scopes: readonly string[] }) {
+    if (!quota?.limiter || !quota.principal || !Array.isArray(quota.scopes)) throw new Error("Authenticated operation quota is required.");
+    this.#quota = { ...quota, scopes: [...quota.scopes] };
     this.#handlers = new Map(handlers);
   }
 
@@ -35,6 +35,11 @@ export class ToolBoundary {
       } catch {
         return { content: [{ type: "text", text: "# Error: UNAVAILABLE\n\nProblem: Request protection is unavailable.\n" }], isError: true };
       }
+    }
+    const tool = this.#catalog.get(name);
+    if (tool) {
+      const required = name.startsWith("write_") ? "pmcp:write" : "pmcp:read";
+      if (!this.#quota.scopes.includes(required)) return { content: [{ type: "text", text: "# Error: FORBIDDEN\n\nProblem: Insufficient permission for this operation.\n" }], isError: true };
     }
     const result = this.#validator.validate(name, args);
     if (!result.valid) {

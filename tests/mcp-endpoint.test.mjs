@@ -12,8 +12,8 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
   let writes = 0;
   const endpoint = new McpEndpoint({ concurrency: new ConcurrencyLimiter(new MemoryConcurrencyStore()),
     limiter: new RateLimiter(new MemoryRateLimitStore()),
-    hosts: ["pmcp.example"], origins: [],
-    authenticate: async () => ({ principal: "alice" }),
+    metadata: () => undefined, hosts: ["pmcp.example"], origins: [],
+    authenticate: async () => ({ principal: "alice", scopes: ["pmcp:read", "pmcp:write"] }),
     handlersFor: () => new Map([
     ["write_knowledge", args => {
       writes++;

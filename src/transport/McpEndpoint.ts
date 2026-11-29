@@ -7,7 +7,7 @@ import { RateLimitFeedback } from "../security/RateLimitFeedback.ts";
 import type { ConcurrencyLimiter } from "../security/ConcurrencyLimiter.ts";
 import type { RateLimiter } from "../security/RateLimiter.ts";
 
-type Identity = { principal: string; credentialId?: string; authInfo?: McpHandlerRequestOptions["authInfo"] };
+type Identity = { principal: string; credentialId?: string; scopes: readonly string[]; authInfo?: McpHandlerRequestOptions["authInfo"] };
 type Handlers = ConstructorParameters<typeof ToolBoundary>[0];
 
 /** The host supplies verified network identity and an authentication implementation, not client headers. */
@@ -16,26 +16,29 @@ export class McpEndpoint {
   readonly #ingress: IngressGate;
   readonly #concurrency: ConcurrencyLimiter;
   readonly #feedback = new RateLimitFeedback();
-  readonly #authenticate: (request: Request) => Promise<Identity | undefined>;
+  readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
+  readonly #metadata: (request: Request) => Response | undefined;
   readonly #hosts: string[];
   readonly #origins: string[];
 
   constructor(config: {
     limiter: RateLimiter;
     concurrency: ConcurrencyLimiter;
-    authenticate: (request: Request) => Promise<Identity | undefined>;
+    authenticate: (request: Request) => Promise<Identity | Response | undefined>;
     handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
+    metadata: (request: Request) => Response | undefined;
     hosts: string[];
     origins: string[];
   }) {
     if (!config.limiter || !config.concurrency || typeof config.authenticate !== "function" ||
-        typeof config.handlersFor !== "function" || !config.hosts?.length ||
+        typeof config.metadata !== "function" || typeof config.handlersFor !== "function" || !config.hosts?.length ||
         !Array.isArray(config.origins)) throw new Error("Explicit security configuration is required.");
     this.#limiter = config.limiter;
     this.#concurrency = config.concurrency;
     this.#ingress = new IngressGate(config.limiter);
     this.#authenticate = config.authenticate;
+    this.#metadata = config.metadata;
     this.#handlersFor = config.handlersFor;
     this.#hosts = [...config.hosts];
     this.#origins = [...config.origins];
@@ -65,10 +68,13 @@ export class McpEndpoint {
   }
 
   async #authenticated(request: Request): Promise<Response> {
-    const rejected = hostHeaderValidationResponse(request, this.#hosts) ??
-      originValidationResponse(request, this.#origins);
+    const hostRejected = hostHeaderValidationResponse(request, this.#hosts);
+    if (hostRejected) return hostRejected;
+    const metadata = this.#metadata(request);
+    if (metadata) return metadata;
+    const rejected = originValidationResponse(request, this.#origins);
     if (rejected) return rejected;
-    let identity: Identity | undefined;
+    let identity: Identity | Response | undefined;
     try {
       identity = await this.#authenticate(request);
     } catch {
@@ -76,7 +82,8 @@ export class McpEndpoint {
         status: 503, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" }
       });
     }
-    if (!identity || typeof identity.principal !== "string" || !identity.principal.length ||
+    if (identity instanceof Response) return identity;
+    if (!identity || !Array.isArray(identity.scopes) || typeof identity.principal !== "string" || !identity.principal.length ||
         identity.principal.length > 256) {
       return new Response("# Error: FORBIDDEN\n\nProblem: Authentication required.\n", {
         status: 401, headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", "WWW-Authenticate": "Bearer" }
@@ -89,7 +96,7 @@ export class McpEndpoint {
   async #serve(request: Request, verified: Identity): Promise<Response> {
     const handler = createMcpHandler(async context => {
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
-        { limiter: this.#limiter, principal: verified.principal });
+        { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes });
       const server = new Server(
         { name: "pmcp", version: "0.1.0" },
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
@@ -100,7 +107,10 @@ export class McpEndpoint {
       return server;
     }, { responseMode: "json", maxRequestBodySize: 262144 });
     try {
-      return await handler.fetch(request, { authInfo: verified.authInfo });
+      const response = await handler.fetch(request, { authInfo: verified.authInfo });
+      const headers = new Headers(response.headers);
+      headers.set("Cache-Control", "no-store");
+      return new Response(response.body, { status: response.status, headers });
     } finally {
       await handler.close();
     }

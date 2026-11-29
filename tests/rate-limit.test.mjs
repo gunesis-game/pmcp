@@ -57,7 +57,7 @@ test("tool quota is charged before validation and handler dispatch across reques
   const boundary = () => new ToolBoundary(new Map([["write_knowledge", () => {
     calls++;
     return { markdown: "written" };
-  }]]), { limiter, principal: "alice" });
+  }]]), { limiter, principal: "alice", scopes: ["pmcp:read", "pmcp:write"] });
   const invalid = await boundary().callTool("write_knowledge", { operation: "create" });
   assert.match(invalid.content[0].text, /^# Error: INVALID_REQUEST/);
   const rejected = await boundary().callTool("write_knowledge", { operation: "create", markdown: "# Collection: a" });
@@ -71,7 +71,7 @@ test("store failure denies ingress and tool execution", async () => {
   const gate = new IngressGate(limiter);
   assert.equal((await gate.check("peer")).status, 503);
   const boundary = new ToolBoundary(new Map([["get_knowledge", () => { throw new Error("must not run"); }]]),
-    { limiter, principal: "alice" });
+    { limiter, principal: "alice", scopes: ["pmcp:read", "pmcp:write"] });
   const result = await boundary.callTool("get_knowledge", { references: ["a"] });
   assert.match(result.content[0].text, /^# Error: UNAVAILABLE/);
   assert.doesNotMatch(result.content[0].text, /private backend/);
