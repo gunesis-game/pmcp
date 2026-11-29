@@ -15,6 +15,7 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
     signal?.throwIfAborted();
     return this.#database.transaction(async tx=>{
       let statements=0,returned=0,affected=0,bytes=0,failed=false,open=true;
+      let pending:Promise<unknown>|undefined;
       const size=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
       const check=()=>{
         if(!open||failed||statements>this.#limits.statements||returned>this.#limits.returnedRows||
@@ -26,22 +27,40 @@ export class BoundedKnowledgeDatabase implements KnowledgeDatabase {
         signal?.throwIfAborted();
         statements++;bytes+=size(sql)+size(args);check();
       };
+      const run=async<T>(work:()=>Promise<T>):Promise<T>=>{
+        check();
+        if(pending){failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Parallel database statements are unsupported.");}
+        const task=Promise.resolve().then(work);
+        pending=task;
+        try{return await task;}
+        catch(error){failed=true;throw error;}
+        finally{pending=undefined;}
+      };
       const bounded:KnowledgeTransaction={
-        query:async(sql,args=[])=>{
+        query:(sql,args=[])=>run(async()=>{
           admit(sql,args);
           const rows=await tx.query(sql,args);
+          signal?.throwIfAborted();
           returned+=rows.length;bytes+=size(rows);check();return rows;
-        },
-        execute:async(sql,args=[])=>{
+        }),
+        execute:(sql,args=[])=>run(async()=>{
           admit(sql,args);
           if(mode==="read"){failed=true;throw new Error("Read-only transaction.");}
           if(affected>=this.#limits.affectedRows){failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Database write budget exceeded.");}
           const changes=await tx.execute(sql,args);
           if(!Number.isSafeInteger(changes)||changes<0){failed=true;throw new Error("Invalid database write result.");}
+          signal?.throwIfAborted();
           affected+=changes;check();return changes;
-        }
+        })
       };
-      try{const result=await work(bounded);signal?.throwIfAborted();check();return result;}finally{open=false;}
+      try{
+        const result=await work(bounded);
+        if(pending){failed=true;throw new KnowledgeFailure("RESOURCE_LIMIT","Unsettled database statement.");}
+        signal?.throwIfAborted();check();return result;
+      }finally{
+        open=false;
+        if(pending)await Promise.allSettled([pending]);
+      }
     },signal,mode);
   }
 }

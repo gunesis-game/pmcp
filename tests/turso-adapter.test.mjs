@@ -152,3 +152,54 @@ test("SQLite read transaction blocks SQL mutations and restores write mode",asyn
     assert.deepEqual(db.prepare("SELECT value FROM data").all().map(row=>row.value),["c"]);
   }finally{db.close();}
 });
+
+test("bounded adapter prevents additional provider work after any caught SQL failure",async()=>{
+ const calls=[];
+ const database=new BoundedKnowledgeDatabase({async transaction(work){
+  try{const result=await work({async query(sql){calls.push(sql);throw new Error("provider failure");},async execute(sql){calls.push(sql);return 1;}});calls.push("commit");return result;}
+  catch(error){calls.push("rollback");throw error;}
+ }});
+ await assert.rejects(database.transaction(async tx=>{
+  await assert.rejects(tx.query("first"),/provider failure/);
+  await assert.rejects(tx.execute("second"),/budget exceeded/);
+ }),/budget exceeded/);
+ assert.deepEqual(calls,["first","rollback"]);
+});
+test("bounded adapter drains an unsettled statement and refuses parallel dispatch",async()=>{
+ let finish,start;
+ const entered=new Promise(resolve=>{start=resolve;});
+ const blocked=new Promise(resolve=>{finish=resolve;});
+ const calls=[];
+ const database=new BoundedKnowledgeDatabase({async transaction(work){
+  try{const result=await work({async query(sql){calls.push(sql);start();await blocked;return [];},async execute(sql){calls.push(sql);return 1;}});calls.push("commit");return result;}
+  catch(error){calls.push("rollback");throw error;}
+ }});
+ let first;
+ const operation=database.transaction(async tx=>{
+  first=tx.query("first");
+  void first.catch(()=>{});
+  await entered;
+  await assert.rejects(tx.execute("second"),/Parallel database/);
+ });
+ const rejected=assert.rejects(operation,/Unsettled database statement/);
+ await entered;
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(calls,["first"]);
+ finish();
+ await rejected;
+ await assert.rejects(first,/budget exceeded/);
+ assert.deepEqual(calls,["first","rollback"]);
+});
+test("bounded adapter enforces exact statement and returned row limits before subsequent dispatch",async()=>{
+ const calls=[];
+ const database=new BoundedKnowledgeDatabase({async transaction(work){
+  try{const result=await work({async query(sql){calls.push(sql);return [{value:1},{value:2}];},async execute(sql){calls.push(sql);return 1;}});calls.push("commit");return result;}
+  catch(error){calls.push("rollback");throw error;}
+ }},{statements:2,returnedRows:2,affectedRows:2,bytes:1024});
+ await assert.rejects(database.transaction(async tx=>{
+  assert.equal((await tx.query("first")).length,2);
+  await assert.rejects(tx.query("second"),/budget exceeded/);
+  await assert.rejects(tx.query("third"),/budget exceeded/);
+ }),/budget exceeded/);
+ assert.deepEqual(calls,["first","second","rollback"]);
+});
