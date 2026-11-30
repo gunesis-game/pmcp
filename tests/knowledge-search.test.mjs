@@ -208,3 +208,17 @@ test("search excerpt prioritizes a long matching term over preceding context",as
   assert.ok([...excerpt].length<=160);
  }finally{db.close();}
 });
+
+test("search advertises exact UTF-8 bytes of canonical standalone retrieval",async()=>{
+ const {db,search}=await fixture();
+ try{
+  await search.write(identity,{operation:"create",markdown:"# Collection: unicode\nContexts: framing\n\n## Section: detail\n\n日本語 café 😀\n\n## Context: framing\n\n背景 café.\n"});
+  for(const [kind,reference] of [["collection","unicode"],["section","unicode#section/detail"],["context","unicode#context/framing"]]){
+   const result=await search.search(identity,{scope:["unicode"],kinds:[kind]});
+   const advertised=/^Bytes: (\d+)$/m.exec(result);
+   assert.ok(advertised,result);
+   const actual=await search.read(identity,{references:[reference]});
+   assert.equal(Number(advertised[1]),Buffer.byteLength(actual,"utf8"),reference);
+  }
+ }finally{db.close();}
+});
