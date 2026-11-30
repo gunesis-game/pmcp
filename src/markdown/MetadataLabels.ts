@@ -8,7 +8,7 @@ export class MetadataLabels {
     dependencies:[]
   } as const;
   static forKind(kind:"collection"|"section"|"context"|"rule"|"dependencies"):readonly string[]{
-    return MetadataLabels.#allowed[kind];
+    return [...MetadataLabels.#allowed[kind]];
   }
   static known(label:string):boolean{
     return Object.values(MetadataLabels.#allowed).some(labels=>(labels as readonly string[]).includes(label));
