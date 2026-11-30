@@ -14,7 +14,7 @@ export class WorkerApplication {
   static async create(env:Readonly<Record<string,string|undefined>>,signal?:AbortSignal){
     signal?.throwIfAborted();
     if(env.PMCP_FREE_TIER_VERIFIED!=="true")throw new Error("Free-tier verification required.");
-    const {turso,...application}=new DeploymentConfig().read(env);
+    const {turso,...application}=new DeploymentConfig().readWorker(env);
     const consumption=new DeploymentBudget().read(env);
     const outbound=new WorkerOutboundBudget();
     const database=new TursoKnowledgeDatabase(new TursoSessionClient(turso,undefined,undefined,outbound));
@@ -22,7 +22,7 @@ export class WorkerApplication {
     signal?.throwIfAborted();
     const transport=new WorkerFetchTransport(app,application.resource);
     return {
-      fetch:(request:Request,trustedPeer:string)=>outbound.run(()=>transport.fetch(request,trustedPeer)),
+      fetch:(request:Request,trustedPeer:string,edgeAudience?:unknown)=>outbound.run(()=>transport.fetch(request,trustedPeer,edgeAudience)),
       close:()=>app.close()
     };
   }

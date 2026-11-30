@@ -1,4 +1,4 @@
-type Application={fetch(request:Request,peer:string):Promise<Response>;close():Promise<void>};
+type Application={fetch(request:Request,peer:string,edgeAudience?:unknown):Promise<Response>;close():Promise<void>};
 type Environment=Readonly<Record<string,string|undefined>>;
 
 /** One completed application per runtime instance. Never share startup I/O across requests. */
@@ -7,7 +7,7 @@ export class WorkerInstance {
   #application?:Application;
   #starting=false;
   constructor(create:(env:Environment,signal:AbortSignal)=>Promise<Application>){this.#create=create;}
-  async fetch(request:Request,env:Environment,peer:string):Promise<Response>{
+  async fetch(request:Request,env:Environment,peer:string,edgeAudience?:unknown):Promise<Response>{
     const unavailable=()=>new Response("Service unavailable.",{status:503,headers:{"Cache-Control":"no-store"}});
     if(request.signal.aborted)return unavailable();
     if(!this.#application){
@@ -20,7 +20,7 @@ export class WorkerInstance {
       }catch{return unavailable();}
       finally{this.#starting=false;}
     }
-    try{return await this.#application.fetch(request,peer);}
+    try{return await this.#application.fetch(request,peer,edgeAudience);}
     catch{return unavailable();}
   }
 }

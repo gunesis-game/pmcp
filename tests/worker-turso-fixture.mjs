@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {PublicationFixture} from "./worker-publication-fixture.mjs";
 import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import worker from "../worker.ts";
+import {TrustedJwt} from "../src/security/TrustedJwt.ts";
 import {BundledGuides} from "../src/tools/BundledGuides.ts";
 import {TursoSessionClient} from "../src/storage/TursoSessionClient.ts";
 import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
@@ -22,19 +23,13 @@ export async function tursoAcceptance(integrated=false){
  const sessions=new Map(),events=[];
  const publication=new PublicationFixture();
  let serial=0,unexpected=0,failCommit=false;
- let jwk,token,writer,checks=0,keys=0,revoked=false;
+ let jwk,token,writer,keys=0,edgeDenied=false;
  const wire=[];
  const ok=(type,extra={})=>({type:"ok",response:{type,...extra}});
  const provider=async(url,options)=>{
   try{
    const target=new URL(String(url));
-   if(integrated&&target.href==="https://auth.example/keys"){keys++;return Response.json({keys:[jwk]});}
-   if(integrated&&target.href==="https://auth.example/introspect"){
-    checks++;assert.equal(options.method,"POST");
-    assert.equal(new Headers(options.headers).get("authorization"),"Basic "+btoa("fixture:synthetic"));
-    assert.ok([token,writer].includes(options.body.get("token")));
-    return Response.json({active:!revoked});
-   }
+   if(integrated&&target.href==="https://fixture.cloudflareaccess.com/cdn-cgi/access/certs"){keys++;return Response.json({keys:[jwk]});}
    assert.equal(target.origin,"https://db.example");
    assert.equal(options.method,"POST");
    const auth=new Headers(options.headers).get("authorization");
@@ -100,16 +95,16 @@ export async function tursoAcceptance(integrated=false){
  };
  try{
   if(integrated){
-   const resource="https://pmcp.example/mcp",issuer="https://auth.example";
-   const {publicKey,privateKey}=await generateKeyPair("ES256");
-   jwk={...await exportJWK(publicKey),kid:"integrated",alg:"ES256",use:"sig"};
+   const resource="https://pmcp.example/mcp",issuer="https://fixture.cloudflareaccess.com",audience="a".repeat(64);
+   const {publicKey,privateKey}=await generateKeyPair("RS256");
+   jwk={...await exportJWK(publicKey),kid:"integrated",alg:"RS256",use:"sig"};
    const now=Math.floor(Date.now()/1000);
-   token=await new SignJWT({iss:issuer,aud:resource,sub:"fixture",client_id:"fixture",jti:"integrated",scope:"pmcp:read",iat:now,exp:now+300})
-    .setProtectedHeader({alg:"ES256",kid:"integrated",typ:"at+jwt"}).sign(privateKey);
-   writer=await new SignJWT({iss:issuer,aud:resource,sub:"fixture-writer",client_id:"fixture",jti:"writer",scope:"pmcp:write",iat:now,exp:now+300})
-    .setProtectedHeader({alg:"ES256",kid:"integrated",typ:"at+jwt"}).sign(privateKey);
-   const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource,PMCP_OAUTH_ISSUER:issuer,PMCP_OAUTH_JWKS_URL:issuer+"/keys",
-    PMCP_OAUTH_INTROSPECTION_URL:issuer+"/introspect",PMCP_OAUTH_INTROSPECTION_CLIENT_ID:"fixture",PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET:"synthetic",
+   token=await new SignJWT({iss:issuer,aud:[audience],sub:"fixture",type:"app",iat:now,exp:now+300})
+    .setProtectedHeader({alg:"RS256",kid:"integrated"}).sign(privateKey);
+   writer=await new SignJWT({iss:issuer,aud:[audience],sub:"fixture-writer",type:"app",iat:now,exp:now+300})
+    .setProtectedHeader({alg:"RS256",kid:"integrated"}).sign(privateKey);
+   const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource,PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,
+    PMCP_READ_PRINCIPALS:await TrustedJwt.principal(issuer,"fixture"),PMCP_WRITE_PRINCIPALS:await TrustedJwt.principal(issuer,"fixture-writer"),
     TURSO_DATABASE_URL:"turso://db.example",TURSO_AUTH_TOKEN:rw,TURSO_READ_ONLY_AUTH_TOKEN:ro,
     PMCP_DB_MAX_TRANSACTIONS:"5",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
    let id=0;
@@ -117,9 +112,9 @@ export async function tursoAcceptance(integrated=false){
    const send=async(method,params,authorized=true)=>{
     const start=wire.length;
     const started=performance.now();
-    const request=new Request(resource,{method:"POST",headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(authorized?{Authorization:"Bearer "+(authorized==="writer"?writer:token)}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method,...(params?{params}:{})})});
+    const request=new Request(resource,{method:"POST",headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(authorized?{"Cf-Access-Jwt-Assertion":authorized==="writer"?writer:token}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method,...(params?{params}:{})})});
     Object.defineProperty(request,"cf",{value:{}});
-    const response=await worker.fetch(request,env);
+    const response=await worker.fetch(request,env,authorized&&!edgeDenied?{access:{aud:audience}}:undefined);
     assert.equal(response.headers.get("cache-control"),"no-store");
     const body=await response.text();
     const calls=wire.slice(start);
@@ -133,9 +128,9 @@ export async function tursoAcceptance(integrated=false){
    };
    const metadata=new Request("https://pmcp.example/.well-known/oauth-protected-resource/mcp",{headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1"}});
    Object.defineProperty(metadata,"cf",{value:{}});
-   const discovered=await worker.fetch(metadata,env);assert.equal(discovered.status,200);await discovered.text();
+   const discovered=await worker.fetch(metadata,env);assert.equal(discovered.status,401);await discovered.text();
    assert.equal((await send("tools/list",undefined,false)).status,401);
-   assert.deepEqual([events.length,keys,checks],[0,0,0]);
+   assert.deepEqual([events.length,keys],[0,0]);
    const listed=await send("tools/list");assert.equal(listed.status,200);
    assert.deepEqual(listed.result.tools.map(t=>t.name).sort(),["get_knowledge","search_guide","search_knowledge","write_guide","write_knowledge"]);
    assert.deepEqual(events.map(e=>e[1]),["BEGIN","SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL OR name NOT GLOB 'sqlite_autoindex_*' ORDER BY type,name LIMIT 128","SELECT version FROM pmcp_schema LIMIT 2","COMMIT","close"]);
@@ -186,11 +181,11 @@ export async function tursoAcceptance(integrated=false){
    assert.ok(events.slice(beforeRead).every(e=>e[0]==="ro"));
    const exhausted=await missing();assert.equal(exhausted.result.isError,true);assert.match(exhausted.result.content[0].text,/^# Error: RESOURCE_LIMIT/);
    assert.equal(events.length,finalCount);
-   revoked=true;assert.equal((await send("tools/list")).status,401);
-   assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(checks,11);assert.equal(unexpected,0);
+   edgeDenied=true;assert.equal((await send("tools/list")).status,401);
+   assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(unexpected,0);
    assert.ok(events.slice(0,9).every(e=>e[0]==="ro"));
    // These are scenario-specific request counts, not provider billing meters.
-   assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[2,5],[1,0],[1,0],[1,4],[1,0],[1,limitedEvents.length],[1,events.slice(afterExhaustion,beforeRead).length],[1,0],[1,events.slice(beforeRead).length],[1,0],[1,0]]);
+   assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[1,5],[0,0],[0,0],[0,4],[0,0],[0,limitedEvents.length],[0,events.slice(afterExhaustion,beforeRead).length],[0,0],[0,events.slice(beforeRead).length],[0,0],[0,0]]);
    for(const metric of metrics){
     assert.ok(metric.oauth+metric.database<=50,"Fixture operation exceeds conservative subrequest comparison threshold.");
     assert.ok(metric.mcpResponseBytes<=1048576);

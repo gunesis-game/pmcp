@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { BoundedResponse } from "../security/BoundedResponse.ts";
 import { TransportLimits } from "./TransportLimits.ts";
 
-type Application={fetch(request:Request,trustedPeer:string,prepare:(request:Request)=>Promise<Request|Response>):Promise<Response>};
+type Application={fetch(request:Request,trustedPeer:string,prepare:(request:Request)=>Promise<Request|Response>,edgeAudience?:unknown):Promise<Response>};
 
 /** Fetch transport boundary. Only the deployment host may supply the verified peer.
  * This adapter does not establish Cloudflare header provenance or global admission.
@@ -15,7 +15,7 @@ export class WorkerFetchTransport {
     if(url.protocol!=="https:"||url.pathname!=="/mcp"||url.username||url.password||url.search||url.hash)throw new Error("Invalid HTTPS resource.");
     this.#app=app;this.#origin=url.origin;
   }
-  async fetch(request:Request,trustedPeer:string):Promise<Response>{
+  async fetch(request:Request,trustedPeer:string,edgeAudience?:unknown):Promise<Response>{
     const reject=(status:number)=>new Response("Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
     try{
       if(typeof trustedPeer!=="string"||!isIP(trustedPeer)||trustedPeer.includes("%"))return reject(503);
@@ -30,7 +30,7 @@ export class WorkerFetchTransport {
         if(headerBytes>16384)return reject(400);
         if(name==="forwarded"||name.startsWith("x-forwarded-")||name==="x-real-ip"||name==="cf-connecting-ip")headers.delete(name);
       }
-      for(const name of ["host","authorization","content-length","content-type","transfer-encoding","mcp-session-id","mcp-protocol-version","origin"]){
+      for(const name of ["host","authorization","cf-access-jwt-assertion","content-length","content-type","transfer-encoding","mcp-session-id","mcp-protocol-version","origin"]){
         if(headers.get(name)?.includes(","))return reject(400);
       }
       const declared=headers.get("content-length");
@@ -47,7 +47,7 @@ export class WorkerFetchTransport {
       if(request.method==="GET"&&bytes.length)return reject(400);
       return new Request(url,{method:admitted.method,headers,signal:admitted.signal,...(bytes.length?{body:bytes}:{})});
         }catch{return reject(503);}
-      });
+      },edgeAudience);
       const body=response.body?await BoundedResponse.bytes(response.body,TransportLimits.responseBytes):null;
       if(body===undefined)return reject(503);
       const output=new Headers(response.headers);

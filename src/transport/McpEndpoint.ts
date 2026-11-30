@@ -20,7 +20,7 @@ export class McpEndpoint {
   readonly #deadline: ExecutionDeadline;
   readonly #telemetry?: SecurityLog;
   readonly #concurrency: ConcurrencyLimiter;
-  readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
+  readonly #authenticate: (request: Request, edgeAudience?:unknown) => Promise<Identity | Response | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
   readonly #ready?: (signal:AbortSignal)=>Promise<boolean>;
   readonly #metadata: (request: Request) => Response | undefined;
@@ -33,7 +33,7 @@ export class McpEndpoint {
     executionDeadlineMs?: number;
     ready?: (signal:AbortSignal)=>Promise<boolean>;
     concurrency: ConcurrencyLimiter;
-    authenticate: (request: Request) => Promise<Identity | Response | undefined>;
+    authenticate: (request: Request, edgeAudience?:unknown) => Promise<Identity | Response | undefined>;
     handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
     metadata: (request: Request) => Response | undefined;
     hosts: string[];
@@ -54,7 +54,7 @@ export class McpEndpoint {
     this.#origins = [...config.origins];
   }
 
-  async fetch(request: Request, trustedPeer: string, prepare?: (request: Request) => Promise<Request | Response>): Promise<Response> {
+  async fetch(request: Request, trustedPeer: string, prepare?: (request: Request) => Promise<Request | Response>,edgeAudience?:unknown): Promise<Response> {
     try{
       const decision=await this.#limiter.ingress(trustedPeer);
       if(!decision.allowed){this.#telemetry?.record("ingress_limited");return RateLimitFeedback.response(decision.retryAfterSeconds);}
@@ -67,7 +67,7 @@ export class McpEndpoint {
         if(prepared instanceof Response)return prepared;
         request=prepared;
       }
-      return this.#authenticated(request);
+      return this.#authenticated(request,edgeAudience);
     });
   }
 
@@ -94,7 +94,7 @@ export class McpEndpoint {
     }
   }
 
-  async #authenticated(request: Request): Promise<Response> {
+  async #authenticated(request: Request,edgeAudience?:unknown): Promise<Response> {
     const hostRejected = hostHeaderValidationResponse(request, this.#hosts);
     if (hostRejected) { this.#telemetry?.record("host_denied"); return hostRejected; }
     const metadata = this.#metadata(request);
@@ -110,7 +110,7 @@ export class McpEndpoint {
         return RateLimitFeedback.response(1);
       }
       if(request.signal.aborted)return new Response("Request cancelled.",{status:503,headers:{"Cache-Control":"no-store"}});
-      identity = await this.#authenticate(request);
+      identity = await this.#authenticate(request,edgeAudience);
     } catch {
       this.#telemetry?.record("authentication_unavailable");
       return new Response("# Error: UNAVAILABLE\n\nProblem: Authentication unavailable.\n", {

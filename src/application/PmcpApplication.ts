@@ -2,6 +2,9 @@ import { DatabaseConsumptionBudget } from "../storage/DatabaseConsumptionBudget.
 import { BoundedKnowledgeDatabase } from "../storage/BoundedKnowledgeDatabase.ts";
 import { KnowledgeTools } from "../tools/KnowledgeTools.ts";
 import { McpEndpoint } from "../transport/McpEndpoint.ts";
+import { CloudflareAssertionVerifier } from "../security/CloudflareAssertionVerifier.ts";
+import { IdentityPermissions } from "../security/IdentityPermissions.ts";
+import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 import { OAuthGate } from "../security/OAuthGate.ts";
 import { OAuthTokenVerifier } from "../security/OAuthTokenVerifier.ts";
 import { TokenIntrospection } from "../security/TokenIntrospection.ts";
@@ -12,11 +15,9 @@ import { KnowledgeSchema } from "../storage/KnowledgeSchema.ts";
 import { NodeHttpListener } from "../transport/NodeHttpListener.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
 
-type Config={
-  database:KnowledgeDatabase;consumption?:DatabaseConsumptionBudget;resource:string;issuer:string;jwksUri:string;
-  introspection:{endpoint:string;clientId:string;clientSecret:string};
-  origins:string[];
-};
+type BaseConfig={database:KnowledgeDatabase;consumption?:DatabaseConsumptionBudget;resource:string;origins:string[]};
+type Config=BaseConfig & {issuer:string;jwksUri:string;introspection:{endpoint:string;clientId:string;clientSecret:string}};
+type CloudflareConfig=BaseConfig & {cloudflare:{issuer:string;audience:string;read:string[];write:string[]}};
 
 /** Application composition root. Hosting and remote client construction are external. */
 export class PmcpApplication {
@@ -38,7 +39,7 @@ export class PmcpApplication {
 
   /** Worker construction has no network I/O; protected dispatch is gated by
    * read-only schema verification after admission and authentication. */
-  static forWorker(config:Config):PmcpApplication{
+  static forWorker(config:Config|CloudflareConfig):PmcpApplication{
     const consumption=config.consumption??new DatabaseConsumptionBudget();
     const schemaDatabase=new BoundedKnowledgeDatabase(config.database,undefined,consumption);
     let verified=false,checking=false;
@@ -68,7 +69,7 @@ export class PmcpApplication {
     }catch(error){await listener.close();throw error;}
   }
 
-  private constructor(config:Config,construction:symbol,ready?:(signal:AbortSignal)=>Promise<boolean>){
+  private constructor(config:Config|CloudflareConfig,construction:symbol,ready?:(signal:AbortSignal)=>Promise<boolean>){
     if(construction!==PmcpApplication.#construction)throw new Error("Use verified application startup.");
     if(typeof config.database?.transaction!=="function" || !Array.isArray(config.origins))throw new Error("Explicit application configuration required.");
     const resource=new URL(config.resource);
@@ -79,25 +80,37 @@ export class PmcpApplication {
       if(url.protocol!=="https:"||value!==url.origin)throw new Error("Explicit HTTPS origins required.");
       return value;
     });
-    const verifier=new OAuthTokenVerifier({issuer:config.issuer,resource:resource.href,jwksUri:config.jwksUri,
-      introspection:new TokenIntrospection(config.introspection)});
-    const gate=new OAuthGate({resourceServerUrl:resource,oauthMetadata:{issuer:config.issuer}},verifier);
+    const gate="cloudflare" in config?undefined:new OAuthGate({resourceServerUrl:resource,oauthMetadata:{issuer:config.issuer}},
+      new OAuthTokenVerifier({issuer:config.issuer,resource:resource.href,jwksUri:config.jwksUri,
+        introspection:new TokenIntrospection(config.introspection)}));
+    const access="cloudflare" in config?new CloudflareAssertionVerifier({...config.cloudflare,
+      permissions:new IdentityPermissions(config.cloudflare.read,config.cloudflare.write)}):undefined;
     const tools=new KnowledgeTools(config.database,config.consumption);
     this.#endpoint=new McpEndpoint({
       limiter:new RateLimiter(),concurrency:new ConcurrencyLimiter(),
       telemetry:new SecurityLog(),hosts:[resource.host],origins,
-      authenticate:request=>gate.authenticate(request),metadata:request=>gate.metadata(request),
+      authenticate:async(request,edgeAudience)=>{
+        if(gate)return gate.authenticate(request);
+        if(!access)throw new Error("Authentication unavailable.");
+        try{
+          return await access.verify(request.headers.get("cf-access-jwt-assertion")??"",edgeAudience);
+        }catch(error){
+          if(error instanceof OAuthError&&error.code===OAuthErrorCode.InvalidToken)
+            return new Response("Access denied.",{status:401,headers:{"Cache-Control":"no-store"}});
+          throw error;
+        }
+      },metadata:request=>gate?gate.metadata(request):undefined,
       handlersFor:identity=>tools.handlersFor(identity),ready
     });
   }
 
-  async fetch(request:Request,trustedPeer:string,prepare?:(request:Request)=>Promise<Request|Response>):Promise<Response>{
+  async fetch(request:Request,trustedPeer:string,prepare?:(request:Request)=>Promise<Request|Response>,edgeAudience?:unknown):Promise<Response>{
     if(this.#closed)return new Response("Service unavailable.",{status:503,headers:{"Cache-Control":"no-store"}});
     const url=new URL(request.url);
     if(url.origin!==this.#resource.origin||![this.#resource.pathname,"/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)){
       return new Response("Not found.",{status:404,headers:{"Cache-Control":"no-store"}});
     }
-    const work=this.#endpoint.fetch(request,trustedPeer,prepare);
+    const work=this.#endpoint.fetch(request,trustedPeer,prepare,edgeAudience);
     this.#pending.add(work);
     try{return await work;}
     finally{this.#pending.delete(work);}

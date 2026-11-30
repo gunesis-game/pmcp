@@ -29,3 +29,11 @@ test("Cloudflare ingress uses edge peer and groups marked Worker subrequests",as
   for(const ip of ["192.0.2.4","192.0.2.5"])assert.equal((await ingress.fetch(edge(resource,{"cf-connecting-ip":ip,"cf-worker":"example.org"}),env)).status,200);
   assert.deepEqual(peers,["192.0.2.1","2001:db8::1","2a06:98c0:3600::103","2a06:98c0:3600::103"]);
 });
+
+test("native Access audience is passed per invocation, never derived from request headers",async()=>{
+  const observed=[];
+  const ingress=new CloudflareIngress({async fetch(request,config,peer,audience){observed.push(audience);return new Response("ok");}});
+  const request=()=>edge(resource,{"cf-connecting-ip":"192.0.2.1","cf-access-jwt-assertion":"synthetic","cf-access-aud":"spoof"});
+  await Promise.all([ingress.fetch(request(),env,"a"),ingress.fetch(request(),env,"b"),ingress.fetch(request(),env)]);
+  assert.deepEqual(observed,["a","b",undefined]);
+});

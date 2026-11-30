@@ -10,7 +10,7 @@ type EdgeRequest=Request & {readonly cf?:unknown};
 export class CloudflareIngress {
   readonly #instance:Pick<WorkerInstance,"fetch">;
   constructor(instance:Pick<WorkerInstance,"fetch">){this.#instance=instance;}
-  async fetch(request:EdgeRequest,env:Environment):Promise<Response>{
+  async fetch(request:EdgeRequest,env:Environment,edgeAudience?:unknown):Promise<Response>{
     const reject=(status:number)=>new Response("Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
     try{
       if(request.signal.aborted||env.PMCP_FREE_TIER_VERIFIED!=="true")return reject(503);
@@ -28,7 +28,7 @@ export class CloudflareIngress {
       const peer=request.headers.has("cf-worker")||request.headers.has("x-real-ip")
         ?"2a06:98c0:3600::103"
         :isIP(ip)===6?new URL("http://["+ip+"]/").hostname.slice(1,-1):ip;
-      return await this.#instance.fetch(request,env,peer);
+      return await this.#instance.fetch(request,env,peer,edgeAudience);
     }catch{return reject(503);}
   }
 }
