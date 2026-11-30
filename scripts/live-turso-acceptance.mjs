@@ -27,8 +27,40 @@ try{
    assert.ok([0,1].includes(rows[0].user_version));
   },signal,"read");
  });
- await step("strict schema initialization or verification",()=>new KnowledgeSchema().initialize(database,signal));
- await step("repeat schema verification",()=>new KnowledgeSchema().initialize(database,signal));
+ // Report only fixed operation labels and numeric catalog facts, never provider
+ // errors, SQL text, credentials, or existing database object names.
+ const verifySchema=async()=>{
+  let operation="acquire write transaction / verify foreign keys",ordinal=0;
+  const diagnosticDatabase={
+   transaction:(work,abort,mode)=>database.transaction(async tx=>{
+    operation="schema validation";
+    const result=await work({
+     query:async(sql,args)=>{
+      operation=sql==="PRAGMA user_version"?"read schema version":"read schema catalog";
+      const rows=await tx.query(sql,args);
+      if(sql==="PRAGMA user_version"){
+       const version=rows[0]?.user_version;
+       console.log("Schema version: "+(version===0||version===1?version:"unexpected"));
+      }else console.log("Schema catalog object count: "+rows.length);
+      operation="validate "+operation;
+      return rows;
+     },
+     execute:async(sql,args)=>{
+      operation=sql==="PRAGMA user_version=1"?"set schema version":"create bundled schema object "+(++ordinal);
+      const result=await tx.execute(sql,args);
+      operation="completed "+operation;
+      return result;
+     }
+    });
+    operation="commit schema transaction";
+    return result;
+   },abort,mode)
+  };
+  try{await new KnowledgeSchema().initialize(diagnosticDatabase,signal);}
+  catch(error){console.error("Schema acceptance operation: "+operation);throw error;}
+ };
+ await step("strict schema initialization or verification",verifySchema);
+ await step("repeat schema verification",verifySchema);
  await step("restricted credential rejects DML",async()=>{
   const session=new Session({url,authToken:readOnlyAuthToken,defaultQueryTimeout:5000});
   const name="acceptance-"+randomUUID();
