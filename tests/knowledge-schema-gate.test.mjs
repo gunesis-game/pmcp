@@ -10,7 +10,7 @@ test("schema initialization is atomic, versioned and repeatable",async()=>{
     const adapter=new SqliteKnowledgeDatabase(db);
     const schema=new KnowledgeSchema();
     await schema.initialize(adapter);
-    assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
+    assert.equal(db.prepare("SELECT version FROM pmcp_schema").get().version,1);
     db.exec("INSERT INTO collections VALUES ('preserved')");
     await schema.initialize(adapter);
     assert.equal(db.prepare("SELECT name FROM collections").get().name,"preserved");
@@ -21,18 +21,17 @@ test("schema initialization is atomic, versioned and repeatable",async()=>{
 test("schema initialization refuses existing unversioned, unknown version and incomplete versioned databases",async()=>{
   for(const [setup,error] of [
     ["CREATE TABLE unrelated (id INTEGER)",/nonempty unversioned/],
-    ["PRAGMA user_version=2",/Unsupported/],
-    ["PRAGMA user_version=1",/Database schema structure differs/]
+    ["CREATE TABLE pmcp_schema (version INTEGER)",/Database schema structure differs/]
   ]){
     const db=new DatabaseSync(":memory:");
     try{
       const adapter=new SqliteKnowledgeDatabase(db);
       db.exec(setup);
       const before=db.prepare("SELECT type,name FROM sqlite_schema").all();
-      const version=db.prepare("PRAGMA user_version").get().user_version;
+      const version=db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='pmcp_schema'").get().n;
       await assert.rejects(new KnowledgeSchema().initialize(adapter),error);
       assert.deepEqual(db.prepare("SELECT type,name FROM sqlite_schema").all(),before);
-      assert.equal(db.prepare("PRAGMA user_version").get().user_version,version);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='pmcp_schema'").get().n,version);
     }finally{db.close();}
   }
 });
@@ -44,12 +43,12 @@ test("schema initialization rolls back schema and version on injected failure",a
     const failing={transaction(work,signal,mode){
       return adapter.transaction(tx=>work({query:tx.query,async execute(sql,args){
         const result=await tx.execute(sql,args);
-        if(sql==="PRAGMA user_version=1")throw new Error("injected failure");
+        if(sql==="INSERT INTO pmcp_schema(version) VALUES (1)")throw new Error("injected failure");
         return result;
       }}),signal,mode);
     }};
     await assert.rejects(new KnowledgeSchema().initialize(failing),/injected failure/);
-    assert.equal(db.prepare("PRAGMA user_version").get().user_version,0);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='pmcp_schema'").get().n,0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema").get().n,0);
     await new KnowledgeSchema().initialize(adapter);
   }finally{db.close();}
@@ -73,7 +72,7 @@ test("schema gate rejects changed definitions even when object names and version
       await assert.rejects(schema.initialize(adapter),/structure differs/);
       assert.deepEqual(db.prepare("SELECT type,name,sql FROM sqlite_schema ORDER BY type,name").all(),before);
       assert.equal(db.prepare("SELECT name FROM collections").get().name,"preserved");
-      assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
+      assert.equal(db.prepare("SELECT version FROM pmcp_schema").get().version,1);
     }finally{db.close();}
   }
 });
@@ -87,7 +86,7 @@ test("schema gate preserves exact Turso MVCC metadata during initialization and 
     const schema=new KnowledgeSchema();
     await schema.initialize(adapter);
     await schema.initialize(adapter);
-    assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
+    assert.equal(db.prepare("SELECT version FROM pmcp_schema").get().version,1);
     assert.equal(db.prepare("SELECT v FROM __turso_internal_mvcc_meta").get().v,42);
     db.exec("CREATE TABLE __turso_unexpected (id INTEGER)");
     await assert.rejects(schema.initialize(adapter),/structure differs/);
@@ -103,7 +102,22 @@ test("schema gate refuses altered MVCC metadata and unrelated tables",async()=>{
     try{
       db.exec(setup);
       await assert.rejects(new KnowledgeSchema().initialize(new SqliteKnowledgeDatabase(db)),/nonempty unversioned/);
-      assert.equal(db.prepare("PRAGMA user_version").get().user_version,0);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='pmcp_schema'").get().n,0);
+    }finally{db.close();}
+  }
+});
+
+test("schema gate rejects missing or unsupported version records without repair",async()=>{
+  for(const change of ["DELETE FROM pmcp_schema","PRAGMA ignore_check_constraints=ON; UPDATE pmcp_schema SET version=2"]){
+    const db=new DatabaseSync(":memory:");
+    try{
+      const adapter=new SqliteKnowledgeDatabase(db);
+      const schema=new KnowledgeSchema();
+      await schema.initialize(adapter);
+      db.exec(change);
+      const before=db.prepare("SELECT version FROM pmcp_schema").all();
+      await assert.rejects(schema.initialize(adapter),/Unsupported database schema version/);
+      assert.deepEqual(db.prepare("SELECT version FROM pmcp_schema").all(),before);
     }finally{db.close();}
   }
 });

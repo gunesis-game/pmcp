@@ -29,7 +29,7 @@ test("termination during startup waits for database work and removes signal hand
    assert.equal(settled,false);
    release();
    await running;
-   assert.equal(db.prepare("PRAGMA user_version").get().user_version,0);
+   assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='pmcp_schema'").get().n,0);
    assert.deepEqual(["SIGINT","SIGTERM"].map(signal=>process.listenerCount(signal)),counts);
  }finally{release();await running.catch(()=>{});db.close();}
 });

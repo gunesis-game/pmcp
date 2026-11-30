@@ -53,7 +53,7 @@ test("verified startup initializes an empty database before accepting HTTP and r
   assert.throws(()=>new PmcpApplication(config),/verified application startup/);
   const started=await PmcpApplication.listen(config,0);
   listener=started.listener;
-  assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
+  assert.equal(db.prepare("SELECT version FROM pmcp_schema").get().version,1);
   // Native HTTP preserves the public Host header as the trusted TLS proxy would.
   const metadataStatus=host=>new Promise((resolve,reject)=>{
     const request=get({hostname:"127.0.0.1",port:started.port,path:"/.well-known/oauth-protected-resource/mcp",headers:{Host:host}},response=>{
@@ -83,7 +83,7 @@ test("cancelled verified startup cannot initialize or listen",async()=>{
  try{
   const controller=new AbortController();controller.abort();
   await assert.rejects(PmcpApplication.listen(config,0,controller.signal),{name:"AbortError"});
-  assert.equal(db.prepare("PRAGMA user_version").get().user_version,0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='pmcp_schema'").get().n,0);
   assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema").get().n,0);
  }finally{db.close();}
 });

@@ -15,10 +15,6 @@ export class KnowledgeSchema {
       return JSON.stringify([match[1]!.toLowerCase(),match[2],sql]);
     }).sort();
     await database.transaction(async tx=>{
-      const version=await tx.query("PRAGMA user_version");
-      if(version.length!==1)throw new Error("Database schema version unavailable.");
-      const current=version[0]?.user_version;
-      if(current!==0&&current!==1)throw new Error("Unsupported database schema version.");
       const objects=async()=>{
         const rows=await tx.query("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL OR name NOT GLOB 'sqlite_autoindex_*' ORDER BY type,name LIMIT 128");
         // Turso exposes its MVCC bookkeeping table in sqlite_schema. Only the
@@ -28,18 +24,19 @@ export class KnowledgeSchema {
           .map(row=>JSON.stringify([row.type,row.name,row.sql])).sort();
       };
       const existing=await objects();
-      if(current===0){
-        if(existing.length)throw new Error("Refusing to initialize a nonempty unversioned database.");
+      if(!existing.length){
         for(const sql of statements){
           signal?.throwIfAborted();
           await tx.execute(sql);
         }
-        await tx.execute("PRAGMA user_version=1");
-        const updated=await tx.query("PRAGMA user_version");
-        if(updated.length!==1||updated[0]?.user_version!==1)throw new Error("Database schema version not persisted.");
+        await tx.execute("INSERT INTO pmcp_schema(version) VALUES (1)");
+      }else if(!existing.some(object=>JSON.parse(object)[1]==="pmcp_schema")){
+        throw new Error("Refusing to initialize a nonempty unversioned database.");
       }
-      const actual=current===0?await objects():existing;
+      const actual=existing.length?existing:await objects();
       if(JSON.stringify(actual)!==JSON.stringify(expected))throw new Error("Database schema structure differs from the bundled definition. Startup refused.");
+      const version=await tx.query("SELECT version FROM pmcp_schema LIMIT 2");
+      if(version.length!==1||version[0]?.version!==1)throw new Error("Unsupported database schema version.");
       signal?.throwIfAborted();
     },signal,"write");
   }

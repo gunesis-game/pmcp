@@ -38,7 +38,7 @@ test("durable schema supports sharing, ordered snapshots, exact external pins an
     // The five logical entities can be traversed without a second relationship representation.
     const composition=db.prepare("SELECT d.id AS document_id, s.frame_id, c.context_id FROM documents d JOIN collection_revisions cr ON cr.document_id=d.id JOIN collection_sections m ON m.collection=cr.collection AND m.collection_revision=cr.revision JOIN section_revisions s ON s.collection=m.collection AND s.name=m.name AND s.revision=m.revision JOIN section_context_pins p ON p.collection=s.collection AND p.name=s.name AND p.revision=s.revision JOIN context_revisions c ON c.collection=p.target_collection AND c.name=p.target_name AND c.revision=p.target_revision ORDER BY m.position,p.position").get();
     assert.deepEqual({...composition},{document_id:"doc",frame_id:"frame",context_id:"ctx"});
-    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n,17);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n,18);
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
     db.exec("BEGIN");
     db.exec("INSERT INTO collection_revisions VALUES ('a','r2','doc'); UPDATE collection_heads SET revision='r2' WHERE collection='a';");
