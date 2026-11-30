@@ -140,24 +140,9 @@ export class McpEndpoint {
       const declared=request.headers.get("content-length");
       if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))
         return failure(413,-32600,"Request body exceeds limit");
-      const chunks:Uint8Array[]=[];
-      let size=0;
-      const reader=request.body?.getReader();
       try{
-        if(reader){
-          try{
-            while(true){
-              request.signal.throwIfAborted();
-              const {done,value}=await reader.read();
-              request.signal.throwIfAborted();
-              if(done)break;
-              size+=value.byteLength;
-              if(size>limit)return failure(413,-32600,"Request body exceeds limit");
-              chunks.push(value);
-            }
-          }finally{try{await reader.cancel();}finally{reader.releaseLock();}}
-        }
-        const body=Buffer.concat(chunks,size);
+        const body=request.body?await BoundedResponse.bytes(request.body,limit,request.signal):Buffer.alloc(0);
+        if(body===undefined)return failure(413,-32600,"Request body exceeds limit");
         const decoded=new StrictJson().decode(new TextDecoder("utf-8",{fatal:true}).decode(body),limit);
         // PMCP supports individual stateless MCP requests, not JSON-RPC batches.
         if(Array.isArray(decoded))return failure(400,-32600,"JSON-RPC batches are unsupported");
