@@ -12,6 +12,6 @@ test("production Worker configuration is dedicated and fails closed by default",
  assert.equal(config.workers_dev,false);
  assert.equal(config.preview_urls,false);
  assert.deepEqual(config.routes,[{pattern:"pmcp.gunesis.net",custom_domain:true}]);
- assert.deepEqual(config.vars,{PMCP_RESOURCE_URL:"https://pmcp.gunesis.net/mcp",PMCP_ALLOWED_ORIGINS:"",PMCP_FREE_TIER_VERIFIED:"false",PMCP_READ_PRINCIPALS:"",PMCP_WRITE_PRINCIPALS:""});
+ assert.deepEqual(config.vars,{"PMCP_RESOURCE_URL":"https://pmcp.gunesis.net/mcp","PMCP_ALLOWED_ORIGINS":"","PMCP_FREE_TIER_VERIFIED":"false","PMCP_READ_PRINCIPALS":"","PMCP_WRITE_PRINCIPALS":"","PMCP_ACCESS_AUDIENCE":"fc9642664e653cb483db0b6c5dcb4343007d1fcec7a359fc9a7d24b7812b91bc","PMCP_ACCESS_ISSUER":"https://black-surf-581c.cloudflareaccess.com","TURSO_DATABASE_URL":"turso://pmcp-marchuanv.aws-eu-west-1.turso.io"});
  assert.deepEqual(Object.keys(config).sort(),["name","main","compatibility_date","compatibility_flags","workers_dev","preview_urls","routes","vars"].sort());
 });
