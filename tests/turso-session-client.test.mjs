@@ -103,3 +103,45 @@ test("official SDK bounds acquisition against a stalled HTTP endpoint and retire
     await new Promise(resolve=>server.close(resolve));
   }
 });
+
+
+test("official SDK loses transaction on stalled query and prevents commit or reuse",{timeout:5000},async()=>{
+  const calls=[];
+  const server=createServer(async(request,response)=>{
+    let body="";
+    for await(const chunk of request)body+=chunk;
+    const payload=JSON.parse(body);
+    if(request.url.endsWith("/cursor")){
+      calls.push("query");
+      return;
+    }
+    const sql=payload.requests.find(item=>item.type==="sequence")?.sql;
+    calls.push(sql??"unexpected");
+    if(sql!=="BEGIN"){response.writeHead(500).end();return;}
+    response.writeHead(200,{"Content-Type":"application/json"});
+    response.end(JSON.stringify({baton:"test-baton",base_url:null,results:[
+      {type:"ok",response:{type:"sequence"}},
+      {type:"ok",response:{type:"get_autocommit",is_autocommit:false}}
+    ]}));
+  });
+  await new Promise((resolve,reject)=>{
+    server.once("error",reject);
+    server.listen(0,"127.0.0.1",resolve);
+  });
+  try{
+    const client=new TursoSessionClient(config,250,options=>new Session({...options,url:`http://127.0.0.1:${server.address().port}`}));
+    const database=new TursoKnowledgeDatabase(client);
+    let entered=false;
+    await assert.rejects(database.transaction(async tx=>{
+      entered=true;
+      await tx.query("SELECT 1");
+    },undefined,"read"),{message:"Database transaction unavailable."});
+    assert.equal(entered,true);
+    assert.deepEqual(calls,["BEGIN","query"]);
+    await assert.rejects(database.transaction(async()=>assert.fail("unexpected work"),undefined,"read"),{message:"Database transaction unavailable."});
+    assert.deepEqual(calls,["BEGIN","query"]);
+  }finally{
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
