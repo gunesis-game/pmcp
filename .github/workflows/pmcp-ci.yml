@@ -56,6 +56,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Audit all dependencies
         run: pnpm audit --audit-level high
+      - name: Verify official Wrangler CLI starts without install scripts
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm exec wrangler --version
       - name: Test
         run: pnpm test
       - name: Verify dependency files unchanged

@@ -6,7 +6,9 @@ minimumReleaseAgeExclude: []
 trustLockfile: false
 blockExoticSubdeps: true
 strictDepBuilds: true
-allowBuilds: {}
+allowBuilds:
+  'esbuild@0.28.2': false
+  'workerd@1.20261116.1': false
 engineStrict: true
 saveExact: true
 ignoreWorkspaceCycles: false
