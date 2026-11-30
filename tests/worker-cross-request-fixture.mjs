@@ -10,7 +10,7 @@ import {DatabaseConsumptionBudget} from "../src/storage/DatabaseConsumptionBudge
 
 const resource="https://pmcp.example/mcp",issuer="https://auth.example";
 const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource};
-let jwk,token,revoked=false,outage=false,keys=0,checks=0,transactions=0,queries=0,unexpected=0,active=0,peak=0,starts=0,keyActive=0,keyPeak=0,starting=false;
+let jwk,token,revoked=false,outage=false,keys=0,checks=0,transactions=0,queries=0,unexpected=0,active=0,peak=0,starts=0,keyActive=0,keyPeak=0,starting=false,bodyCancelled=0;
 const rows=BundledKnowledgeSchema.source.replace(/^\s*--[^\n]*$/gm,"").split(";").map(sql=>sql.trim()).filter(Boolean).map(sql=>{
  const match=/^CREATE (TABLE|INDEX) ([a-z_][a-z0-9_]*)/.exec(sql);
  assert.ok(match);return {type:match[1].toLowerCase(),name:match[2],sql};
@@ -72,12 +72,25 @@ export async function crossRequest(request){
   return new Response("ready");
  }
  assert.ok(token);
- if(path==="/cross/stats")return Response.json({keys,checks,transactions,queries,unexpected,active,peak,starts,keyActive,keyPeak,starting});
+ if(path==="/cross/stats")return Response.json({keys,checks,transactions,queries,unexpected,active,peak,starts,keyActive,keyPeak,starting,bodyCancelled});
  if(path==="/cross/revoke"){revoked=true;return new Response("revoked");}
  if(path==="/cross/outage"){revoked=false;outage=true;return new Response("outage");}
- assert.ok(["/cross/list","/cross/anonymous","/cross/no-edge"].includes(path));
+ assert.ok(["/cross/list","/cross/anonymous","/cross/no-edge","/cross/oversize","/cross/declared","/cross/abort","/cross/ambiguous"].includes(path));
  const headers={Host:"pmcp.example","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25","CF-Connecting-IP":"192.0.2.1",...(path==="/cross/anonymous"?{}:{Authorization:"Bearer "+token})};
- const synthetic=new Request(resource,{method:"POST",headers,body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})});
+ const controller=new AbortController();
+ let body=JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"});
+ if(path==="/cross/declared")headers["Content-Length"]="262145";
+ if(path==="/cross/ambiguous")body='{"jsonrpc":"2.0","id":1,"id":2,"method":"tools/list"}';
+ if(path==="/cross/oversize"||path==="/cross/abort"){
+  body=new ReadableStream({
+   pull(stream){
+    if(path==="/cross/oversize")stream.enqueue(new Uint8Array(262145));
+    else controller.abort();
+   },
+   cancel(){bodyCancelled++;}
+  });
+ }
+ const synthetic=new Request(resource,{method:"POST",headers,body,signal:controller.signal});
  // Synthetic metadata tests ingress logic, not real edge provenance.
  if(path!=="/cross/no-edge")Object.defineProperty(synthetic,"cf",{value:{}});
  return ingress.fetch(synthetic,env);
