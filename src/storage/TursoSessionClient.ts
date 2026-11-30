@@ -1,3 +1,4 @@
+import type { WorkerOutboundBudget } from "../application/WorkerOutboundBudget.ts";
 import { Session } from "@tursodatabase/serverless";
 import type { SqlValue, SqlRow, TransactionMode } from "./KnowledgeTransaction.ts";
 
@@ -14,7 +15,8 @@ export class TursoSessionClient {
   readonly #options:Options;
   readonly #readToken:string;
   readonly #session:(options:Options)=>NativeSession;
-  constructor(config:{url:string;authToken:string;readOnlyAuthToken:string},timeout=5000,session:(options:Options)=>NativeSession=options=>new Session(options)){
+  readonly #outbound?:WorkerOutboundBudget;
+  constructor(config:{url:string;authToken:string;readOnlyAuthToken:string},timeout=5000,session:(options:Options)=>NativeSession=options=>new Session(options),outbound?:WorkerOutboundBudget){
     const url=new URL(config.url);
     if(!["https:","libsql:","turso:"].includes(url.protocol)||url.username||url.password||url.search||url.hash||!url.hostname||!config.authToken||!config.readOnlyAuthToken||config.authToken===config.readOnlyAuthToken)throw new Error("Remote Turso configuration required.");
     if(!Number.isSafeInteger(timeout)||timeout<1||timeout>30000)throw new Error("Invalid Turso query timeout.");
@@ -31,7 +33,7 @@ export class TursoSessionClient {
     };
     const write=claims(config.authToken),read=claims(config.readOnlyAuthToken);
     if(write?.a!=="rw"||read?.a!=="ro"||typeof write.id!=="string"||!write.id||write.id!==read.id)throw new Error("Distinct database-scoped Turso credentials required.");
-    this.#session=session;
+    this.#session=session;this.#outbound=outbound;
   }
 
   // The SDK's close request has no AbortSignal. Bound the wait, not the
@@ -51,6 +53,8 @@ export class TursoSessionClient {
 
   async transaction(mode:TransactionMode){
     if(mode!=="read"&&mode!=="write")throw new Error("Invalid transaction mode.");
+    // BEGIN, optional foreign-key setup, COMMIT, possible ROLLBACK, close.
+    this.#outbound?.reserve(mode==="write"?5:4);
     const session=this.#session({...this.#options,authToken:mode==="read"?this.#readToken:this.#options.authToken});
     try{
       if(mode==="write")await session.sequence("PRAGMA foreign_keys=ON");
@@ -60,6 +64,7 @@ export class TursoSessionClient {
       return {
         execute:async(statement:{sql:string;args:SqlValue[]})=>{
           active();
+          this.#outbound?.reserve(2);
           const result=await session.execute(statement.sql,statement.args);
           active();
           return result;

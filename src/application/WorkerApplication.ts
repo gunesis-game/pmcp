@@ -1,3 +1,4 @@
+import { WorkerOutboundBudget } from "./WorkerOutboundBudget.ts";
 import { DeploymentConfig } from "./DeploymentConfig.ts";
 import { DeploymentBudget } from "./DeploymentBudget.ts";
 import { PmcpApplication } from "./PmcpApplication.ts";
@@ -15,12 +16,13 @@ export class WorkerApplication {
     if(env.PMCP_FREE_TIER_VERIFIED!=="true")throw new Error("Free-tier verification required.");
     const {turso,...application}=new DeploymentConfig().read(env);
     const consumption=new DeploymentBudget().read(env);
-    const database=new TursoKnowledgeDatabase(new TursoSessionClient(turso));
+    const outbound=new WorkerOutboundBudget();
+    const database=new TursoKnowledgeDatabase(new TursoSessionClient(turso,undefined,undefined,outbound));
     const app=PmcpApplication.forWorker({...application,database,consumption});
     signal?.throwIfAborted();
     const transport=new WorkerFetchTransport(app,application.resource);
     return {
-      fetch:(request:Request,trustedPeer:string)=>transport.fetch(request,trustedPeer),
+      fetch:(request:Request,trustedPeer:string)=>outbound.run(()=>transport.fetch(request,trustedPeer)),
       close:()=>app.close()
     };
   }

@@ -73,6 +73,7 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
       }
       // A rejected acquisition may have created a server-side transaction without
       // returning its handle. Do not admit another transaction on an uncertain client.
+      if(!remote&&error instanceof KnowledgeFailure&&error.code==="RESOURCE_LIMIT")throw error;
       if(!remote||committing)this.#unhealthy=true;
       if(!committing&&rolledBack&&(error instanceof KnowledgeFailure||error instanceof DOMException&&(error.name==="AbortError"||error.name==="TimeoutError")))throw error;
       if(committing&&mode==="write")throw new KnowledgeFailure("UNAVAILABLE","Database publication outcome uncertain; verify current knowledge before retrying.");
