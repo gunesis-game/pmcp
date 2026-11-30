@@ -4,7 +4,9 @@ import {WorkerFetchTransport} from "../src/transport/WorkerFetchTransport.ts";
 import {TransportLimits} from "../src/transport/TransportLimits.ts";
 const url="https://pmcp.example/mcp";
 test("Worker transport preserves explicit peer, sanitizes forwarded headers and bounds output",async()=>{
-  const transport=new WorkerFetchTransport({async fetch(request,peer){
+  const transport=new WorkerFetchTransport({async fetch(request,peer,prepare){
+    request=await prepare(request);
+    assert.ok(request instanceof Request);
     assert.equal(peer,"192.0.2.1");
     for(const name of ["forwarded","x-forwarded-for","x-real-ip","cf-connecting-ip"])assert.equal(request.headers.has(name),false);
     assert.equal(await request.text(),"{}");
@@ -17,7 +19,9 @@ test("Worker transport preserves explicit peer, sanitizes forwarded headers and 
   assert.equal(response.headers.has("set-cookie"),false);
 });
 test("Worker transport rejects malformed or excessive ingress before dispatch",async()=>{
-  const transport=new WorkerFetchTransport({async fetch(){assert.fail("unexpected dispatch");}},url);
+  const transport=new WorkerFetchTransport({async fetch(request,peer,prepare){
+    const result=await prepare(request);assert.ok(result instanceof Response,"unexpected prepared request");return result;
+  }},url);
   for(const [request,peer,status] of [
     [new Request(url),"",503],
     [new Request(url),"fake",503],
@@ -31,9 +35,21 @@ test("Worker transport rejects malformed or excessive ingress before dispatch",a
 });
 test("Worker transport rejects oversized output and cancelled requests",async()=>{
   let calls=0;
-  const transport=new WorkerFetchTransport({async fetch(){calls++;return new Response("x".repeat(TransportLimits.responseBytes+1));}},url);
+  const transport=new WorkerFetchTransport({async fetch(request,peer,prepare){calls++;assert.ok(await prepare(request) instanceof Request);return new Response("x".repeat(TransportLimits.responseBytes+1));}},url);
   assert.equal((await transport.fetch(new Request(url),"2001:db8::1")).status,503);
   const abort=new AbortController();abort.abort();
   assert.equal((await transport.fetch(new Request(url,{signal:abort.signal}),"2001:db8::1")).status,503);
   assert.equal(calls,1);
+});
+
+test("Worker transport does not collect a body when application admission rejects it",async()=>{
+  let pulls=0;
+  const body=new ReadableStream({pull(){pulls++;}},{highWaterMark:0});
+  const request=new Request(url,{method:"POST",body,duplex:"half"});
+  const transport=new WorkerFetchTransport({async fetch(raw,peer,prepare){
+    assert.equal(raw,request);assert.equal(typeof prepare,"function");
+    return new Response("limited",{status:429});
+  }},url);
+  assert.equal((await transport.fetch(request,"192.0.2.1")).status,429);
+  assert.equal(pulls,0);assert.equal(request.bodyUsed,false);
 });

@@ -51,14 +51,21 @@ export class McpEndpoint {
     this.#origins = [...config.origins];
   }
 
-  async fetch(request: Request, trustedPeer: string): Promise<Response> {
+  async fetch(request: Request, trustedPeer: string, prepare?: (request: Request) => Promise<Request | Response>): Promise<Response> {
     try{
       const decision=await this.#limiter.ingress(trustedPeer);
       if(!decision.allowed){this.#telemetry?.record("ingress_limited");return RateLimitFeedback.response(decision.retryAfterSeconds);}
     }catch{
       return this.#protectionUnavailable();
     }
-    return this.#withSlot(() => this.#concurrency.ingress(), () => this.#authenticated(request));
+    return this.#withSlot(() => this.#concurrency.ingress(), async () => {
+      if(prepare){
+        const prepared=await prepare(request);
+        if(prepared instanceof Response)return prepared;
+        request=prepared;
+      }
+      return this.#authenticated(request);
+    });
   }
 
   #protectionUnavailable():Response {

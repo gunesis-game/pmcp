@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { BoundedResponse } from "../security/BoundedResponse.ts";
 import { TransportLimits } from "./TransportLimits.ts";
 
-type Application={fetch(request:Request,trustedPeer:string):Promise<Response>};
+type Application={fetch(request:Request,trustedPeer:string,prepare:(request:Request)=>Promise<Request|Response>):Promise<Response>};
 
 /** Fetch transport boundary. Only the deployment host may supply the verified peer.
  * This adapter does not establish Cloudflare header provenance or global admission.
@@ -36,14 +36,18 @@ export class WorkerFetchTransport {
       const declared=headers.get("content-length");
       if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>TransportLimits.requestBytes))return reject(413);
       if(headers.has("content-encoding")&&headers.get("content-encoding")!=="identity")return reject(415);
-      const inbound=AbortSignal.any([request.signal,AbortSignal.timeout(10000)]);
-      const bytes=request.body?await BoundedResponse.bytes(request.body,TransportLimits.requestBytes,inbound):Buffer.alloc(0);
+      request.signal.throwIfAborted();
+      const response=await this.#app.fetch(request,trustedPeer,async admitted=>{
+        try{
+      const inbound=AbortSignal.any([admitted.signal,AbortSignal.timeout(10000)]);
+      const bytes=admitted.body?await BoundedResponse.bytes(admitted.body,TransportLimits.requestBytes,inbound):Buffer.alloc(0);
       if(bytes===undefined)return reject(413);
       inbound.throwIfAborted();
       if(declared!==null&&Number(declared)!==bytes.length)return reject(400);
       if(request.method==="GET"&&bytes.length)return reject(400);
-      const clean=new Request(url,{method:request.method,headers,signal:request.signal,...(bytes.length?{body:bytes}:{})});
-      const response=await this.#app.fetch(clean,trustedPeer);
+      return new Request(url,{method:admitted.method,headers,signal:admitted.signal,...(bytes.length?{body:bytes}:{})});
+        }catch{return reject(503);}
+      });
       const body=response.body?await BoundedResponse.bytes(response.body,TransportLimits.responseBytes):null;
       if(body===undefined)return reject(503);
       const output=new Headers(response.headers);

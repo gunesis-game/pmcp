@@ -70,13 +70,13 @@ export class PmcpApplication {
     });
   }
 
-  async fetch(request:Request,trustedPeer:string):Promise<Response>{
+  async fetch(request:Request,trustedPeer:string,prepare?:(request:Request)=>Promise<Request|Response>):Promise<Response>{
     if(this.#closed)return new Response("Service unavailable.",{status:503,headers:{"Cache-Control":"no-store"}});
     const url=new URL(request.url);
     if(url.origin!==this.#resource.origin||![this.#resource.pathname,"/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)){
       return new Response("Not found.",{status:404,headers:{"Cache-Control":"no-store"}});
     }
-    const work=this.#endpoint.fetch(request,trustedPeer);
+    const work=this.#endpoint.fetch(request,trustedPeer,prepare);
     this.#pending.add(work);
     try{return await work;}
     finally{this.#pending.delete(work);}
