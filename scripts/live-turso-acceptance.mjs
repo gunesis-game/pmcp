@@ -41,7 +41,16 @@ try{
       if(sql==="PRAGMA user_version"){
        const version=rows[0]?.user_version;
        console.log("Schema version: "+(version===0||version===1?version:"unexpected"));
-      }else console.log("Schema catalog object count: "+rows.length);
+      }else {
+       console.log("Schema catalog object count: "+rows.length);
+       for(const row of rows){
+        const type=["table","index","view","trigger"].includes(row.type)?row.type:"other";
+        const name=typeof row.name==="string"?row.name:"";
+        const identity=["sqlite_sequence","sqlite_stat1","sqlite_stat4","sqlite_schema","sqlite_master","turso_sync_metadata"].includes(name)?name:
+         name.startsWith("sqlite_")?"other SQLite-reserved object":name.startsWith("turso_")?"other Turso-prefixed object":"unrecognized object";
+        console.log("Catalog classification: "+type+" / "+identity+" / SQL "+(row.sql===null?"absent":"present"));
+       }
+      }
       operation="validate "+operation;
       return rows;
      },
