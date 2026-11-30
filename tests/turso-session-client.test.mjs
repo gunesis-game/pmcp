@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {createServer} from "node:http";
+import {Session} from "@tursodatabase/serverless";
 import {TursoSessionClient} from "../src/storage/TursoSessionClient.ts";
 import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
 
@@ -79,4 +81,25 @@ test("native session routes write credential only to write transactions with for
  const {calls,database}=fake();
  await database.transaction(tx=>tx.execute("INSERT INTO data VALUES (?)",["value"]));
  assert.deepEqual(calls,["write credential","PRAGMA foreign_keys=ON","BEGIN IMMEDIATE",["PRAGMA foreign_keys",[]],["INSERT INTO data VALUES (?)",["value"]],"COMMIT","close"]);
+});
+
+
+test("official SDK bounds acquisition against a stalled HTTP endpoint and retires adapter",{timeout:5000},async()=>{
+  let requests=0;
+  const server=createServer((_request,_response)=>{requests++;});
+  await new Promise((resolve,reject)=>{
+    server.once("error",reject);
+    server.listen(0,"127.0.0.1",resolve);
+  });
+  try{
+    const client=new TursoSessionClient(config,250,options=>new Session({...options,url:`http://127.0.0.1:${server.address().port}`}));
+    const database=new TursoKnowledgeDatabase(client);
+    await assert.rejects(database.transaction(async()=>assert.fail("unexpected work"),undefined,"read"),{message:"Database transaction unavailable."});
+    assert.equal(requests,1);
+    await assert.rejects(database.transaction(async()=>assert.fail("unexpected work"),undefined,"read"),{message:"Database transaction unavailable."});
+    assert.equal(requests,1);
+  }finally{
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
 });
