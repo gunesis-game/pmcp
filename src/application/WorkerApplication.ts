@@ -6,7 +6,7 @@ import { TursoSessionClient } from "../storage/TursoSessionClient.ts";
 import { WorkerFetchTransport } from "../transport/WorkerFetchTransport.ts";
 
 /** Portable composition boundary, not a deployable Worker handler.
- * The caller must establish a single application owner and trusted ingress.
+ * The caller must establish one application owner per isolate and trusted ingress.
  * No isolate-local singleton is represented as a global security guarantee.
  */
 export class WorkerApplication {
