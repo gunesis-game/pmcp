@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createServer} from "node:http";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
 import {Session} from "@tursodatabase/serverless";
 import {TursoSessionClient} from "../src/storage/TursoSessionClient.ts";
 import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
@@ -236,6 +238,62 @@ test("official SDK stalled close preserves confirmed commit and retires adapter"
     await assert.rejects(database.transaction(async()=>assert.fail("unexpected work"),undefined,"read"),{message:"Database transaction unavailable."});
     assert.deepEqual(calls,["BEGIN","COMMIT","close"]);
   }finally{
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+
+test("unsettled native SDK close keeps child process alive after adapter work settles",{timeout:10000},async()=>{
+  const calls=[];
+  const server=createServer(async(request,response)=>{
+    let body="";
+    for await(const chunk of request)body+=chunk;
+    const payload=JSON.parse(body);
+    if(payload.requests.some(item=>item.type==="close")){calls.push("close");return;}
+    const sql=payload.requests.find(item=>item.type==="sequence")?.sql;
+    calls.push(sql??"unexpected");
+    if(sql!=="BEGIN"&&sql!=="COMMIT"){response.writeHead(500).end();return;}
+    response.writeHead(200,{"Content-Type":"application/json"});
+    response.end(JSON.stringify({baton:"test-baton",base_url:null,results:[
+      {type:"ok",response:{type:"sequence"}},
+      {type:"ok",response:{type:"get_autocommit",is_autocommit:sql==="COMMIT"}}
+    ]}));
+  });
+  await new Promise((resolve,reject)=>{
+    server.once("error",reject);
+    server.listen(0,"127.0.0.1",resolve);
+  });
+  let child,exited;
+  try{
+    const source=`
+      import {Session} from "@tursodatabase/serverless";
+      import {TursoSessionClient} from ${JSON.stringify(new URL("../src/storage/TursoSessionClient.ts",import.meta.url).href)};
+      import {TursoKnowledgeDatabase} from ${JSON.stringify(new URL("../src/storage/TursoKnowledgeDatabase.ts",import.meta.url).href)};
+      const client=new TursoSessionClient(${JSON.stringify(config)},250,options=>new Session({...options,url:${JSON.stringify("http://127.0.0.1:"+server.address().port)}}));
+      const database=new TursoKnowledgeDatabase(client);
+      const result=await database.transaction(async()=>42,undefined,"read");
+      process.stdout.write("settled:"+result+"\\n");
+    `;
+    child=spawn(process.execPath,["--input-type=module","--eval",source],{
+      cwd:new URL("../",import.meta.url),stdio:["ignore","pipe","pipe"]
+    });
+    exited=once(child,"close");
+    let output="",errors="",timer;
+    child.stderr.on("data",chunk=>{errors+=chunk;});
+    try{
+      await Promise.race([
+        new Promise(resolve=>child.stdout.on("data",chunk=>{output+=chunk;if(output.includes("settled:42"))resolve();})),
+        exited.then(()=>{throw new Error("Child exited before settlement: "+errors);}),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Child did not settle: "+errors)),5000);})
+      ]);
+    }finally{clearTimeout(timer);}
+    assert.deepEqual(calls,["BEGIN","COMMIT","close"]);
+    const result=await Promise.race([exited.then(()=>"exited"),new Promise(resolve=>setTimeout(()=>resolve("alive"),500))]);
+    assert.equal(result,"alive");
+  }finally{
+    if(child&&child.exitCode===null&&child.signalCode===null)child.kill("SIGKILL");
+    await exited?.catch(()=>{});
     server.closeAllConnections();
     await new Promise(resolve=>server.close(resolve));
   }
