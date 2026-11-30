@@ -1,0 +1,16 @@
+{
+  "name": "pmcp-local-authenticated-acceptance",
+  "main": "worker-authenticated-fixture.mjs",
+  "compatibility_date": "2026-11-16",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 18766,
+    "local_protocol": "http"
+  },
+  "vars": {}
+}

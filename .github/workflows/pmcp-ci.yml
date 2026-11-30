@@ -64,6 +64,8 @@ jobs:
         run: pnpm test
       - name: Cloudflare local runtime smoke test
         run: node scripts/worker-local-smoke.mjs
+      - name: Cloudflare local authenticated runtime acceptance
+        run: node scripts/worker-local-authenticated.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   cleanup-git-workflow-history:
