@@ -46,7 +46,7 @@ try{
   await expect("anonymous",503);
   await startup;
   await expect("anonymous",401);
-  assert.deepEqual(await stats(),{keys:0,checks:0,transactions:0,queries:0,unexpected:0,active:0,peak:0,starts:1,keyActive:0,keyPeak:0,starting:false,bodyCancelled:0});
+  assert.deepEqual(await stats(),{keys:0,checks:0,transactions:0,queries:0,unexpected:0,active:0,peak:0,starts:1,keyActive:0,keyPeak:0,starting:false,bodyCancelled:0,abortReads:0});
   console.log("Cloudflare local workerd: concurrent startup rejected without sharing pending initialization.");
   const list=async()=>{
     const {res,body}=await expect("list",200);
@@ -69,13 +69,19 @@ try{
   console.log("Cloudflare local workerd: overlapping cold JWKS retrieval completed independently.");
   await Promise.all([list(),list(),list()]);
   state=await stats();
-  assert.deepEqual({...state,peak:0},{keys:2,checks:5,transactions:1,queries:2,unexpected:0,active:0,peak:0,starts:1,keyActive:0,keyPeak:2,starting:false,bodyCancelled:0});
+  assert.deepEqual({...state,peak:0},{keys:2,checks:5,transactions:1,queries:2,unexpected:0,active:0,peak:0,starts:1,keyActive:0,keyPeak:2,starting:false,bodyCancelled:0,abortReads:0});
   assert.ok(state.peak>=2,"Independent workerd requests must overlap at introspection.");
   // Oversize and cancelled bodies must be rejected before provider access.
   await expect("declared",413);
   await expect("oversize",413);
+  state=await stats();assert.equal(state.bodyCancelled,1);
+  await expect("pre-abort",503);
+  state=await stats();assert.equal(state.bodyCancelled,1);assert.equal(state.abortReads,0);
+  // Zero stream high-water mark prevents eager pull before ingress.
+  // The abort is triggered only when the transport actually reads the body.
   await expect("abort",503);
   state=await stats();
+  assert.equal(state.abortReads,1);
   assert.equal(state.bodyCancelled,2);
   assert.equal(state.checks,5);
   await expect("ambiguous",400);
@@ -89,9 +95,9 @@ try{
   state=await stats();assert.equal(state.checks,9);assert.equal(state.unexpected,0);assert.equal(state.active,0);
   console.log("Cloudflare local workerd: separate and overlapping requests passed; cached schema/JWKS, fresh introspection, synthetic ingress.");
   // Charge anonymous requests against the same established peer bucket.
-  // Stop at first rejection; the fixture must never admit more than 120.
+  // Allow one fixed-window boundary crossing during the bounded test.
   let rejected=false;
-  for(let n=0;n<121;n++){
+  for(let n=0;n<241;n++){
     const res=await cross("anonymous");await res.text();
     if(res.status===429){assert.ok(Number(res.headers.get("retry-after"))>0);rejected=true;break;}
     assert.equal(res.status,401);
