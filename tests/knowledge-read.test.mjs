@@ -102,3 +102,17 @@ test("custom schema rules preserve exact schema identity and payload through can
   assert.equal((await write.write(identity,{operation:"update",markdown:retrieved})).unchanged,true);
  }finally{db.close();}
 });
+
+test("retrieval enforces exact UTF-8 byte boundaries without truncation",async()=>{
+ const {db,write,read}=await fixture();
+ try{
+  await write.write(identity,{operation:"create",markdown:"# Collection: unicode\n\n## Context: detail\n\n"+"日本語 café 😀 ".repeat(100).trimEnd()+"\n"});
+  const references=["unicode#context/detail"];
+  const full=await read.read(identity,{references});
+  const bytes=Buffer.byteLength(full,"utf8");
+  assert.ok(bytes>1024);
+  assert.ok(bytes>full.length);
+  assert.equal(await read.read(identity,{references,max_bytes:bytes}),full);
+  await assert.rejects(read.read(identity,{references,max_bytes:bytes-1}),{code:"RESPONSE_LIMIT"});
+ }finally{db.close();}
+});
