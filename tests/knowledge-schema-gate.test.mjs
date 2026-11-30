@@ -77,3 +77,33 @@ test("schema gate rejects changed definitions even when object names and version
     }finally{db.close();}
   }
 });
+
+test("schema gate preserves exact Turso MVCC metadata during initialization and verification",async()=>{
+  const db=new DatabaseSync(":memory:");
+  try{
+    db.exec("CREATE TABLE __turso_internal_mvcc_meta (k TEXT, v INTEGER NOT NULL)");
+    db.exec("INSERT INTO __turso_internal_mvcc_meta VALUES ('test',42)");
+    const adapter=new SqliteKnowledgeDatabase(db);
+    const schema=new KnowledgeSchema();
+    await schema.initialize(adapter);
+    await schema.initialize(adapter);
+    assert.equal(db.prepare("PRAGMA user_version").get().user_version,1);
+    assert.equal(db.prepare("SELECT v FROM __turso_internal_mvcc_meta").get().v,42);
+    db.exec("CREATE TABLE __turso_unexpected (id INTEGER)");
+    await assert.rejects(schema.initialize(adapter),/structure differs/);
+  }finally{db.close();}
+});
+
+test("schema gate refuses altered MVCC metadata and unrelated tables",async()=>{
+  for(const setup of [
+    "CREATE TABLE __turso_internal_mvcc_meta (k TEXT, v INTEGER)",
+    "CREATE TABLE __turso_internal_mvcc_meta (k TEXT, v INTEGER NOT NULL); CREATE TABLE unrelated (id INTEGER)"
+  ]){
+    const db=new DatabaseSync(":memory:");
+    try{
+      db.exec(setup);
+      await assert.rejects(new KnowledgeSchema().initialize(new SqliteKnowledgeDatabase(db)),/nonempty unversioned/);
+      assert.equal(db.prepare("PRAGMA user_version").get().user_version,0);
+    }finally{db.close();}
+  }
+});
