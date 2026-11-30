@@ -200,3 +200,43 @@ test("official SDK retires write adapter when commit or rollback acknowledgement
     }
   }
 });
+
+
+test("official SDK stalled close preserves confirmed commit and retires adapter",{timeout:5000},async()=>{
+  const calls=[];
+  let closed=false;
+  const server=createServer(async(request,response)=>{
+    let body="";
+    for await(const chunk of request)body+=chunk;
+    const payload=JSON.parse(body);
+    if(payload.requests.some(item=>item.type==="close")){
+      calls.push("close");
+      response.once("close",()=>{closed=true;});
+      return;
+    }
+    const sql=payload.requests.find(item=>item.type==="sequence")?.sql;
+    calls.push(sql??"unexpected");
+    if(sql!=="BEGIN"&&sql!=="COMMIT"){response.writeHead(500).end();return;}
+    response.writeHead(200,{"Content-Type":"application/json"});
+    response.end(JSON.stringify({baton:"test-baton",base_url:null,results:[
+      {type:"ok",response:{type:"sequence"}},
+      {type:"ok",response:{type:"get_autocommit",is_autocommit:sql==="COMMIT"}}
+    ]}));
+  });
+  await new Promise((resolve,reject)=>{
+    server.once("error",reject);
+    server.listen(0,"127.0.0.1",resolve);
+  });
+  try{
+    const client=new TursoSessionClient(config,250,options=>new Session({...options,url:`http://127.0.0.1:${server.address().port}`}));
+    const database=new TursoKnowledgeDatabase(client);
+    assert.equal(await database.transaction(async()=>42,undefined,"read"),42);
+    assert.deepEqual(calls,["BEGIN","COMMIT","close"]);
+    assert.equal(closed,false);
+    await assert.rejects(database.transaction(async()=>assert.fail("unexpected work"),undefined,"read"),{message:"Database transaction unavailable."});
+    assert.deepEqual(calls,["BEGIN","COMMIT","close"]);
+  }finally{
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
