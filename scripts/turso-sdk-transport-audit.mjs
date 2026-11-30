@@ -12,6 +12,16 @@ for(let n=0;n<8;n++){
  directory=dirname(directory);
 }
 assert.equal(manifest?.version,"1.4.1");
+// Inspect the installed public declarations and actual ESM transport call sites,
+// rather than infer package capabilities from a moving upstream branch.
+const declarations=await readFile(join(directory,manifest.types),"utf8");
+const runtime=await readFile(fileURLToPath(import.meta.resolve("@tursodatabase/serverless")),"utf8");
+const sessionConfig=declarations.match(/(?:interface|type)\s+SessionConfig\b[^\{]*\{[\s\S]*?^\}/m)?.[0];
+assert.ok(sessionConfig,"Installed SessionConfig declaration unavailable.");
+console.log("Installed public SessionConfig:\n"+sessionConfig);
+const transportLines=runtime.split("\n").filter(line=>/\bfetch\s*\(|\bfetch\s*:|\.fetch\b|\bredirect\s*:/.test(line));
+assert.ok(transportLines.length,"Installed transport call sites unavailable.");
+console.log("Installed ESM transport call sites:\n"+transportLines.join("\n"));
 const original=globalThis.fetch;
 const calls=[];
 let phase="pipeline";
