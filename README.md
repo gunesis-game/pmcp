@@ -2,7 +2,17 @@
 
 **Version:** 1.14.0  
 **Status:** Local security acceptance passed; live provider verification and deployment pending  
-**Target:** Cloudflare Workers Free, one deployed stateless application with instance-local safeguards. Node.js 26.13.1 and pnpm 12.24.0 remain the pinned development and acceptance toolchain.
+**Target:** Cloudflare Workers Free, Cloudflare-native OAuth (Access Managed OAuth first; compatibility pending), and existing Turso Free; one deployed stateless application with instance-local safeguards. Node.js 26.13.1 and pnpm 12.24.0 remain the pinned development and acceptance toolchain.
+
+## Production OAuth direction — Cloudflare first (mandatory)
+
+**Cloudflare-native OAuth is the approved production authorization direction. Cloudflare Access Managed OAuth is the primary candidate to investigate and validate for PMCP.** Cloudflare Workers Free remains the fixed hosting target and the existing Turso Free database remains the sole durable knowledge store.
+
+- Complete a focused evaluation of Cloudflare Access Managed OAuth before considering any alternative provider. Verify actual MCP client interoperability, audience/resource binding, independent repository-wide `pmcp:read` and `pmcp:write` authorization, token authenticity, online revocation/status enforcement, fail-closed behavior, and enforceable zero-cost operation.
+- The existing RFC 9068 JWT, JWKS and RFC 7662 introspection contract remains binding until an explicitly approved change. If Cloudflare uses a different token profile or verification mechanism, document the concrete incompatibility and assess whether equivalent security guarantees can be achieved using supported Cloudflare capabilities. Obtain explicit user approval before changing the contract or implementation; never silently weaken authorization.
+- Cloudflare Workers OAuth Provider is not an approved self-hosted authorization server. Do not introduce an authorization server, KV, D1, Durable Objects, extra persistence, paid services or additional infrastructure without explicit approval.
+- WorkOS is permanently excluded. Do not resume general provider selection, prioritize a third-party OAuth provider, or integrate an alternative unless the Cloudflare direction has been conclusively assessed and the user explicitly authorizes a change of direction.
+- Cloudflare OAuth is the approved direction, not a claim of completed compatibility, provisioning or live acceptance. No account changes, expenditure or deployment without explicit authorization.
 
 ## Purpose
 
@@ -120,7 +130,7 @@ Before deployment, satisfy all approved functional, protocol, security, data-int
 - **Production blockers:** demonstrable defects, credible material risks, unmet approved requirements and missing mandatory live acceptance evidence. Resolve these before production. Required protection includes authentication and independent scopes, trusted ingress and provider destinations, secret handling, input and output validation, transaction integrity, bounded resource use, fail-closed behavior and enforced zero-cost provider controls.
 - **Additional defensive hardening:** improvements beyond the required secure baseline, speculative failure permutations, exhaustive synthetic scenarios, optional optimizations and future compatibility work. Record these for prioritized work after authorized production deployment; do not let them indefinitely delay a secure, usable release.
 - Do not reopen accepted components without concrete evidence of a material defect, changed requirement or deployment incompatibility. Assess newly discovered concerns against the actual deployment configuration and threat model; distinguish observed behavior from hypothetical risk. A credible material risk does not need a successful exploit to qualify as a blocker.
-- Complete existing material investigations, then prioritize production OAuth compatibility, provider-side Free-tier enforcement, approved live Turso and Cloudflare/MCP acceptance, secure configuration and explicit deployment authorization. Local simulated acceptance is not evidence of live provider guarantees.
+- Complete existing material investigations, then prioritize Cloudflare Access Managed OAuth compatibility, provider-side Free-tier enforcement, approved live Turso and Cloudflare/MCP acceptance, secure configuration and explicit deployment authorization. Local simulated acceptance is not evidence of live provider guarantees.
 - After deployment, prioritize additional hardening using observed production behavior and risk. Fix newly discovered material security or integrity defects promptly; defer neither essential safeguards nor incident response under the label of post-production hardening. Preserve existing safeguards and dependency, infrastructure and expenditure restrictions.
 
 The objective is a secure, reliable, usable PMCP service, not indefinite pre-production testing or theoretical perfection. No speculative redesign, unnecessary infrastructure or weakening of acceptance criteria.
@@ -137,7 +147,7 @@ Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm 
 
 ## Deployment
 
-Cloudflare Workers Free is the deployment target. The existing Node executable and loopback listener remain a local acceptance host, not the Cloudflare production runtime. WorkerApplication prepares the portable composition. Actual Cloudflare runtime, ingress identity, OAuth and free-tier acceptance remain pending; do not deploy yet.
+Cloudflare Workers Free is the deployment target. Cloudflare-native OAuth is the approved authorization direction; evaluate Access Managed OAuth first under the mandatory policy above. The existing Node executable and loopback listener remain a local acceptance host, not the Cloudflare production runtime. WorkerApplication prepares the portable composition. Actual Cloudflare runtime, ingress identity, OAuth and free-tier acceptance remain pending; do not deploy yet.
 
 The listener binds IPv4 loopback only, behind a trusted HTTPS reverse proxy preserving the configured public Host header. Forwarded identity headers are ignored; all proxy traffic shares the socket peer ingress quota.
 
@@ -162,6 +172,7 @@ Before authorizing any live deployment, verify the actual Free plan, organizatio
 
 ## Remaining work
 
+- Resolve Cloudflare Access Managed OAuth compatibility and any explicitly approved contract changes before live OAuth acceptance; do not restart general provider selection.
 - Actual quota verification, live Turso/OAuth/MCP deployment tests, and verification of remote session cleanup and process exit under network failure.
 - Review remaining response-contract edge cases against executable acceptance tests. Exact resolved sizing, response-limit alternatives, held-dependency recognition, usage queries, fork acknowledgements and bounded validation feedback are implemented; coverage is not exhaustive.
 - Improve bounded SQL execution and resource accounting; current local budgets are not provider billing limits.
