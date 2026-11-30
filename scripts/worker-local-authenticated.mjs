@@ -29,6 +29,10 @@ try{
   assert.equal(turso.status,200);
   assert.equal(await turso.text(),"Turso SDK acceptance passed.");
   console.log("Cloudflare local workerd: actual Turso Session SDK; simulated HTTP provider, read/write routing, schema, commit, rollback and uncertain commit rejection.");
+  const integrated=await fetch("http://127.0.0.1:18766/integrated",{signal:AbortSignal.timeout(15000)});
+  assert.equal(integrated.status,200);
+  assert.equal(await integrated.text(),"Integrated production entry acceptance passed.");
+  console.log("Cloudflare local workerd: configured production entry, OAuth, MCP and actual Turso SDK; shared database budget and read-only sessions verified against simulated providers.");
   const cross=path=>fetch("http://127.0.0.1:18766/cross/"+path,{signal:AbortSignal.timeout(10000)});
   const expect=async(path,code)=>{
     const res=await cross(path);const body=await res.text();assert.equal(res.status,code,body);return {res,body};

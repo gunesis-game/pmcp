@@ -91,6 +91,10 @@ async function acceptance(){
 }
 
 export default {async fetch(request){
+ if(new URL(request.url).pathname==="/integrated"){
+  try{await tursoAcceptance(true);return new Response("Integrated production entry acceptance passed.");}
+  catch(error){console.error(error);return new Response("Integrated production entry acceptance failed.",{status:500});}
+ }
  if(new URL(request.url).pathname==="/turso"){
   try{await tursoAcceptance();return new Response("Turso SDK acceptance passed.");}
   catch(error){console.error(error);return new Response("Turso SDK acceptance failed.",{status:500});}
