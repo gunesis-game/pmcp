@@ -60,6 +60,8 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: pnpm exec wrangler --version
+      - name: Inspect pinned Turso SDK transport behaviour
+        run: node scripts/turso-sdk-transport-audit.mjs
       - name: Test
         run: pnpm test
       - name: Cloudflare local runtime smoke test
