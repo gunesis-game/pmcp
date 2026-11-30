@@ -35,6 +35,24 @@ export class PmcpApplication {
     return app;
   }
 
+  /** Worker construction has no network I/O; protected dispatch is gated by
+   * read-only schema verification after admission and authentication. */
+  static forWorker(config:Config):PmcpApplication{
+    let verified=false,checking=false;
+    return new PmcpApplication(config,PmcpApplication.#construction,async signal=>{
+      signal.throwIfAborted();
+      if(verified)return true;
+      if(checking)return false;
+      checking=true;
+      try{
+        await new KnowledgeSchema().verifyExisting(config.database,signal);
+        signal.throwIfAborted();
+        verified=true;return true;
+      }catch{return false;}
+      finally{checking=false;}
+    });
+  }
+
   static async listen(config:Config,port:number,signal?:AbortSignal):Promise<{listener:NodeHttpListener;port:number}>{
     if(!Number.isSafeInteger(port)||port<0||port>65535)throw new Error("Invalid listener configuration.");
     const app=await PmcpApplication.create(config,signal);
@@ -47,7 +65,7 @@ export class PmcpApplication {
     }catch(error){await listener.close();throw error;}
   }
 
-  private constructor(config:Config,construction:symbol){
+  private constructor(config:Config,construction:symbol,ready?:(signal:AbortSignal)=>Promise<boolean>){
     if(construction!==PmcpApplication.#construction)throw new Error("Use verified application startup.");
     if(typeof config.database?.transaction!=="function" || !Array.isArray(config.origins))throw new Error("Explicit application configuration required.");
     const resource=new URL(config.resource);
@@ -66,7 +84,7 @@ export class PmcpApplication {
       limiter:new RateLimiter(),concurrency:new ConcurrencyLimiter(),
       telemetry:new SecurityLog(),hosts:[resource.host],origins,
       authenticate:request=>gate.authenticate(request),metadata:request=>gate.metadata(request),
-      handlersFor:identity=>tools.handlersFor(identity)
+      handlersFor:identity=>tools.handlersFor(identity),ready
     });
   }
 

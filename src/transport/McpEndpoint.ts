@@ -22,6 +22,7 @@ export class McpEndpoint {
   readonly #concurrency: ConcurrencyLimiter;
   readonly #authenticate: (request: Request) => Promise<Identity | Response | undefined>;
   readonly #handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
+  readonly #ready?: (signal:AbortSignal)=>Promise<boolean>;
   readonly #metadata: (request: Request) => Response | undefined;
   readonly #hosts: string[];
   readonly #origins: string[];
@@ -30,6 +31,7 @@ export class McpEndpoint {
     limiter: RateLimiter;
     telemetry?: SecurityLog;
     executionDeadlineMs?: number;
+    ready?: (signal:AbortSignal)=>Promise<boolean>;
     concurrency: ConcurrencyLimiter;
     authenticate: (request: Request) => Promise<Identity | Response | undefined>;
     handlersFor: (identity: Identity, context: McpRequestContext) => Handlers | Promise<Handlers>;
@@ -46,6 +48,7 @@ export class McpEndpoint {
     this.#concurrency = config.concurrency;
     this.#authenticate = config.authenticate;
     this.#metadata = config.metadata;
+    this.#ready = config.ready;
     this.#handlersFor = config.handlersFor;
     this.#hosts = [...config.hosts];
     this.#origins = [...config.origins];
@@ -129,7 +132,13 @@ export class McpEndpoint {
       });
     }
     const verified = identity;
-    return this.#withSlot(() => this.#concurrency.principal(verified.principal), () => this.#serve(request, verified));
+    return this.#withSlot(() => this.#concurrency.principal(verified.principal), async () => {
+      if(this.#ready){
+        try{if(!await this.#ready(request.signal))return this.#protectionUnavailable();}
+        catch{return this.#protectionUnavailable();}
+      }
+      return this.#serve(request,verified);
+    });
   }
 
   async #serve(request: Request, verified: Identity): Promise<Response> {

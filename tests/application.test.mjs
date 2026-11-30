@@ -87,3 +87,39 @@ test("cancelled verified startup cannot initialize or listen",async()=>{
   assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema").get().n,0);
  }finally{db.close();}
 });
+
+
+test("Worker construction and anonymous discovery do not access Turso; authenticated dispatch requires existing schema",async t=>{
+ const {generateKeyPair,exportJWK,SignJWT}=await import("jose");
+ const resource="https://pmcp.example/mcp",issuer="https://auth.example";
+ const {publicKey,privateKey}=await generateKeyPair("ES256");
+ const jwk={...await exportJWK(publicKey),kid:"worker-test",alg:"ES256",use:"sig"};
+ const now=Math.floor(Date.now()/1000);
+ const token=await new SignJWT({iss:issuer,aud:resource,sub:"reader",client_id:"client",jti:"worker-test",scope:"pmcp:read",iat:now,exp:now+300})
+  .setProtectedHeader({alg:"ES256",kid:"worker-test",typ:"at+jwt"}).sign(privateKey);
+ t.mock.method(globalThis,"fetch",async url=>{
+   if(String(url)===issuer+"/keys")return Response.json({keys:[jwk]});
+   assert.equal(String(url),issuer+"/introspect");return Response.json({active:true});
+ });
+ const db=new DatabaseSync(":memory:"),adapter=new SqliteKnowledgeDatabase(db);
+ const modes=[];
+ const database={transaction(work,signal,mode){modes.push(mode);return adapter.transaction(work,signal,mode);}};
+ const app=PmcpApplication.forWorker({database,resource,issuer,jwksUri:issuer+"/keys",
+   introspection:{endpoint:issuer+"/introspect",clientId:"client",clientSecret:"test"},origins:[]});
+ const call=credential=>app.fetch(new Request(resource,{method:"POST",headers:{Host:"pmcp.example","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(credential?{Authorization:"Bearer "+credential}:{})},
+  body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})}),"peer");
+ try{
+   assert.deepEqual(modes,[]);
+   assert.equal((await app.fetch(new Request("https://pmcp.example/.well-known/oauth-protected-resource/mcp",{headers:{Host:"pmcp.example"}}),"peer")).status,200);
+   assert.equal((await call()).status,401);
+   assert.deepEqual(modes,[]);
+   assert.equal((await call(token)).status,503);
+   assert.deepEqual(modes,["read"]);
+   assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema").get().n,0);
+   const initialized=await PmcpApplication.create({database:adapter,resource,issuer,jwksUri:issuer+"/keys",introspection:{endpoint:issuer+"/introspect",clientId:"client",clientSecret:"test"},origins:[]});
+   await initialized.close();
+   const first=await call(token);assert.equal(first.status,200);await first.text();
+   const second=await call(token);assert.equal(second.status,200);await second.text();
+   assert.deepEqual(modes,["read","read"]);
+ }finally{await app.close();db.close();}
+});

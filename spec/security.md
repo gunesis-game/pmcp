@@ -85,3 +85,7 @@ The root worker.ts exports a standard Fetch handler backed by one WorkerInstance
 ### Worker body admission ordering
 
 WorkerFetchTransport performs bounded header checks without consuming the body, then passes a request preparation callback through PmcpApplication to McpEndpoint. The existing ingress rate and concurrency admission occurs before that callback reads the bounded body. Rejected admission never invokes preparation. The Node listener retains its existing transport boundary. Cold-start schema verification still precedes endpoint admission and requires separate acceptance. No additional limiter is introduced.
+
+### Worker cold-start schema gate
+
+WorkerApplication constructs only local objects. PmcpApplication.forWorker defers read-only verification of the already initialized schema until a request passes existing ingress and principal concurrency admission and OAuth authentication. No database transaction is opened for anonymous metadata or denied credentials. Empty or structurally incompatible databases fail closed; Workers do not initialize or migrate schemas. Each isolate retains only successful verification state, rejects concurrent verification attempts without sharing pending I/O, and retries failed verification on a later admitted authenticated request. Existing Node startup still uses the original initialization gate. The schema check uses the existing remote database adapter but is not charged to the operation consumption budget; provider-wide usage and production runtime acceptance remain outstanding.

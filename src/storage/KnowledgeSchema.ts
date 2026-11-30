@@ -5,6 +5,14 @@ import type { KnowledgeDatabase } from "./KnowledgeTransaction.ts";
 /** Empty-database initialization and strict startup schema verification, never caller-supplied SQL. */
 export class KnowledgeSchema {
   async initialize(database:KnowledgeDatabase,signal?:AbortSignal):Promise<void>{
+    return this.#check(database,true,signal);
+  }
+
+  async verifyExisting(database:KnowledgeDatabase,signal?:AbortSignal):Promise<void>{
+    return this.#check(database,false,signal);
+  }
+
+  async #check(database:KnowledgeDatabase,initialize:boolean,signal?:AbortSignal):Promise<void>{
     // Version 1 contains only CREATE TABLE/INDEX statements, without embedded
     // semicolons or triggers. Reject unexpected grammar rather than guessing.
     const source=BundledKnowledgeSchema.source;
@@ -28,6 +36,7 @@ export class KnowledgeSchema {
       };
       const existing=await objects();
       if(!existing.length){
+        if(!initialize)throw new Error("Existing knowledge schema required.");
         for(const sql of statements){
           signal?.throwIfAborted();
           await tx.execute(sql);
@@ -41,6 +50,6 @@ export class KnowledgeSchema {
       const version=await tx.query("SELECT version FROM pmcp_schema LIMIT 2");
       if(version.length!==1||version[0]?.version!==1)throw new Error("Unsupported database schema version.");
       signal?.throwIfAborted();
-    },signal,"write");
+    },signal,initialize?"write":"read");
   }
 }

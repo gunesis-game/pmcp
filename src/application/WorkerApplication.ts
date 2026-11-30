@@ -16,7 +16,8 @@ export class WorkerApplication {
     const {turso,...application}=new DeploymentConfig().read(env);
     const consumption=new DeploymentBudget().read(env);
     const database=new TursoKnowledgeDatabase(new TursoSessionClient(turso));
-    const app=await PmcpApplication.create({...application,database,consumption},signal);
+    const app=PmcpApplication.forWorker({...application,database,consumption});
+    signal?.throwIfAborted();
     const transport=new WorkerFetchTransport(app,application.resource);
     return {
       fetch:(request:Request,trustedPeer:string)=>transport.fetch(request,trustedPeer),
