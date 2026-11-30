@@ -33,6 +33,7 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
     try{
       remote=await this.#client.transaction(mode);
       open=true;
+      signal?.throwIfAborted();
       const execute=async(sql:string,args:readonly SqlValue[]=[])=>{
         if(!open || pending || failed){failed=true;throw new Error("Transaction unavailable.");}
         try{

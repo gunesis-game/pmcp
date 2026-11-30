@@ -327,3 +327,23 @@ test("aggregate write overrun does not deny subsequent read-only knowledge acces
   }
  }finally{db.close();}
 });
+
+
+test("cancellation during remote acquisition rolls back before invoking work",async()=>{
+  for(const mode of ["read","write"]){
+    const controller=new AbortController();
+    const calls=[];
+    let release,started;
+    const entered=new Promise(resolve=>{started=resolve;});
+    const blocked=new Promise(resolve=>{release=resolve;});
+    const database=new TursoKnowledgeDatabase({async transaction(){
+      calls.push("acquire");started();await blocked;
+      return {async execute(){calls.push("sql");return {rows:[{foreign_keys:1}],rowsAffected:0};},
+        async commit(){calls.push("commit");},async rollback(){calls.push("rollback");},close(){calls.push("close");}};
+    }});
+    const operation=database.transaction(async()=>{calls.push("work");},controller.signal,mode);
+    const rejected=assert.rejects(operation,{name:"AbortError"});
+    await entered;controller.abort();release();await rejected;
+    assert.deepEqual(calls,["acquire","rollback","close"]);
+  }
+});
