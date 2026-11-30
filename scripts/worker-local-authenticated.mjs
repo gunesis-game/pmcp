@@ -31,9 +31,23 @@ try{
   };
   await expect("setup",200);
   await expect("no-edge",503);
-  await expect("anonymous",401);
   const stats=async()=>JSON.parse((await expect("stats",200)).body);
-  assert.deepEqual(await stats(),{keys:0,checks:0,transactions:0,queries:0,unexpected:0,active:0,peak:0,starts:1});
+  const until=async(predicate)=>{
+    const deadline=Date.now()+4000;
+    while(Date.now()<deadline){
+      const state=await stats();if(predicate(state))return;
+      await sleep(10);
+    }
+    assert.fail("Expected runtime overlap was not observed.");
+  };
+  // The second HTTP invocation must fail closed while the first owns startup.
+  const startup=expect("anonymous",401);
+  await until(state=>state.starting);
+  await expect("anonymous",503);
+  await startup;
+  await expect("anonymous",401);
+  assert.deepEqual(await stats(),{keys:0,checks:0,transactions:0,queries:0,unexpected:0,active:0,peak:0,starts:1,keyActive:0,keyPeak:0,starting:false});
+  console.log("Cloudflare local workerd: concurrent startup rejected without sharing pending initialization.");
   const list=async()=>{
     const {res,body}=await expect("list",200);
     assert.equal(res.headers.get("cache-control"),"no-store");
@@ -41,10 +55,21 @@ try{
     assert.equal(result.id,1);
     assert.deepEqual(result.result.tools.map(t=>t.name).sort(),["get_knowledge","search_guide","search_knowledge","write_guide","write_knowledge"]);
   };
-  await list();await list();
-  await Promise.all([list(),list(),list()]);
+  // Cold JWKS retrieval must not await another request's pending I/O.
+  // JOSE may fetch independently in the Worker runtime. Both calls must succeed.
+  const cold=list();
+  await until(state=>state.keyActive===1);
+  await Promise.all([cold,list()]);
   let state=await stats();
-  assert.deepEqual({...state,peak:0},{keys:1,checks:5,transactions:1,queries:2,unexpected:0,active:0,peak:0,starts:1});
+  assert.equal(state.keys,2);
+  assert.equal(state.keyPeak,2);
+  assert.equal(state.keyActive,0);
+  assert.equal(state.checks,2);
+  assert.equal(state.transactions,1);
+  console.log("Cloudflare local workerd: overlapping cold JWKS retrieval completed independently.");
+  await Promise.all([list(),list(),list()]);
+  state=await stats();
+  assert.deepEqual({...state,peak:0},{keys:2,checks:5,transactions:1,queries:2,unexpected:0,active:0,peak:0,starts:1,keyActive:0,keyPeak:2,starting:false});
   assert.ok(state.peak>=2,"Independent workerd requests must overlap at introspection.");
   await expect("revoke",200);await expect("list",401);
   await expect("outage",200);

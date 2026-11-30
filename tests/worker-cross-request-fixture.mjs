@@ -10,7 +10,7 @@ import {DatabaseConsumptionBudget} from "../src/storage/DatabaseConsumptionBudge
 
 const resource="https://pmcp.example/mcp",issuer="https://auth.example";
 const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource};
-let jwk,token,revoked=false,outage=false,keys=0,checks=0,transactions=0,queries=0,unexpected=0,active=0,peak=0,starts=0;
+let jwk,token,revoked=false,outage=false,keys=0,checks=0,transactions=0,queries=0,unexpected=0,active=0,peak=0,starts=0,keyActive=0,keyPeak=0,starting=false;
 const rows=BundledKnowledgeSchema.source.replace(/^\s*--[^\n]*$/gm,"").split(";").map(sql=>sql.trim()).filter(Boolean).map(sql=>{
  const match=/^CREATE (TABLE|INDEX) ([a-z_][a-z0-9_]*)/.exec(sql);
  assert.ok(match);return {type:match[1].toLowerCase(),name:match[2],sql};
@@ -25,7 +25,9 @@ const database={async transaction(work,signal,mode){
  },async execute(){unexpected++;throw Error("Unexpected write.");}});
 }};
 const instance=new WorkerInstance(async()=>{
- starts++;
+ starts++;starting=true;
+ // Delay only the test factory, with a timer owned by the initiating request.
+ try{await new Promise(resolve=>setTimeout(resolve,500));}finally{starting=false;}
  const app=PmcpApplication.forWorker({database,resource,issuer,jwksUri:issuer+"/keys",
   introspection:{endpoint:issuer+"/introspect",clientId:"local",clientSecret:"synthetic"},origins:[],
   consumption:new DatabaseConsumptionBudget({transactions:1,statements:100,returnedRows:1000,affectedRows:100,bytes:1048576})});
@@ -37,7 +39,13 @@ const ingress=new CloudflareIngress(instance);
 // Only plain fixture state persists. Every provider Response and timer belongs
 // to the request that invoked fetch. Unexpected network calls fail closed.
 async function provider(url,options){
- if(String(url)===issuer+"/keys"){keys++;return Response.json({keys:[jwk]});}
+ if(String(url)===issuer+"/keys"){
+  keys++;keyActive++;keyPeak=Math.max(keyPeak,keyActive);
+  try{
+   await new Promise(resolve=>setTimeout(resolve,500));
+   return Response.json({keys:[jwk]});
+  }finally{keyActive--;}
+ }
  if(String(url)===issuer+"/introspect"){
   checks++;active++;peak=Math.max(peak,active);
   try{
@@ -64,7 +72,7 @@ export async function crossRequest(request){
   return new Response("ready");
  }
  assert.ok(token);
- if(path==="/cross/stats")return Response.json({keys,checks,transactions,queries,unexpected,active,peak,starts});
+ if(path==="/cross/stats")return Response.json({keys,checks,transactions,queries,unexpected,active,peak,starts,keyActive,keyPeak,starting});
  if(path==="/cross/revoke"){revoked=true;return new Response("revoked");}
  if(path==="/cross/outage"){revoked=false;outage=true;return new Response("outage");}
  assert.ok(["/cross/list","/cross/anonymous","/cross/no-edge"].includes(path));
