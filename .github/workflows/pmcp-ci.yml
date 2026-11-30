@@ -68,6 +68,15 @@ jobs:
         run: node scripts/worker-local-smoke.mjs
       - name: Cloudflare local authenticated runtime acceptance
         run: node scripts/worker-local-authenticated.mjs
+      - name: Validate production Worker bundle without deploying
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
+        run: |
+          set -euo pipefail
+          output="$(mktemp -d)"
+          trap 'rm -rf "$output"' EXIT
+          pnpm exec wrangler deploy --dry-run --config wrangler.json --outdir "$output"
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   cleanup-git-workflow-history:
