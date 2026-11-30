@@ -89,10 +89,32 @@ try{
   await list();
   assert.equal((await stats()).checks,7);
   console.log("Cloudflare local workerd: body limits, stream cancellation, strict JSON and recovery passed.");
+  // Advance the fixture wall clock, not production JOSE configuration.
+  await expect("rotate",200);
+  await expect("list",401); // Unknown kid during the configured cooldown.
+  state=await stats();assert.equal(state.keys,2);assert.equal(state.checks,7);
+  await expect("old-token",401); // Cached old key cannot bypass online revocation.
+  assert.equal((await stats()).checks,8);
+  await expect("advance-cooldown",200);
+  await list();
+  state=await stats();assert.equal(state.keys,3);assert.equal(state.checks,9);
+  await expect("old-token",401); // Old key no longer in refreshed set.
+  assert.equal((await stats()).checks,9);
+  await expect("advance-expiry",200);
+  await expect("key-outage",200);
+  assert.doesNotMatch((await expect("list",503)).body,/private key fixture failure/);
+  state=await stats();assert.equal(state.keys,4);assert.equal(state.checks,9);
+  await expect("key-recover",200);
+  // Backoff uses the real monotonic clock, not the fixture wall clock.
+  await sleep(1200);
+  await list();
+  state=await stats();assert.equal(state.keys,5);assert.equal(state.checks,10);
+  assert.equal(state.transactions,1);
+  console.log("Cloudflare local workerd: JWKS rotation, cooldown, expiry, outage and recovery passed.");
   await expect("revoke",200);await expect("list",401);
   await expect("outage",200);
   assert.doesNotMatch((await expect("list",503)).body,/private fixture failure/);
-  state=await stats();assert.equal(state.checks,9);assert.equal(state.unexpected,0);assert.equal(state.active,0);
+  state=await stats();assert.equal(state.checks,12);assert.equal(state.unexpected,0);assert.equal(state.active,0);
   console.log("Cloudflare local workerd: separate and overlapping requests passed; cached schema/JWKS, fresh introspection, synthetic ingress.");
   // Charge anonymous requests against the same established peer bucket.
   // Allow one fixed-window boundary crossing during the bounded test.
@@ -103,7 +125,7 @@ try{
     assert.equal(res.status,401);
   }
   assert.ok(rejected,"Ingress rate limit did not reject.");
-  assert.equal((await stats()).checks,9);
+  assert.equal((await stats()).checks,12);
   console.log("Cloudflare local workerd: peer ingress exhaustion rejected before authentication.");
 }catch(error){
   console.error(output);throw error;
