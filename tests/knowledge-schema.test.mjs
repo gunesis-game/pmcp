@@ -46,3 +46,9 @@ test("durable schema supports sharing, ordered snapshots, exact external pins an
     assert.equal(db.prepare("SELECT revision FROM collection_heads WHERE collection='a'").get().revision,"r1");
   } finally {db.close();}
 });
+
+// Keep the runtime asset identical to the authoritative SQL file.
+test("portable schema asset is byte-identical to the authoritative DDL",async()=>{
+  const {BundledKnowledgeSchema}=await import("../src/storage/BundledKnowledgeSchema.ts");
+  assert.deepEqual(Buffer.from(BundledKnowledgeSchema.source,"utf8"),readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url)));
+});

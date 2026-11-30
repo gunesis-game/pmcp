@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { BundledKnowledgeSchema } from "./BundledKnowledgeSchema.ts";
 import { SchemaSql } from "./SchemaSql.ts";
 import type { KnowledgeDatabase } from "./KnowledgeTransaction.ts";
 
@@ -7,7 +7,7 @@ export class KnowledgeSchema {
   async initialize(database:KnowledgeDatabase,signal?:AbortSignal):Promise<void>{
     // Version 1 contains only CREATE TABLE/INDEX statements, without embedded
     // semicolons or triggers. Reject unexpected grammar rather than guessing.
-    const source=readFileSync(new URL("./knowledge-v1.sql",import.meta.url),"utf8");
+    const source=BundledKnowledgeSchema.source;
     const statements=source.replace(/^\s*--[^\n]*$/gm,"").split(";").map(sql=>sql.trim()).filter(Boolean);
     const expected=statements.map(sql=>{
       const match=/^CREATE (TABLE|INDEX) ([a-z_][a-z0-9_]*)\s*\(/.exec(sql)
