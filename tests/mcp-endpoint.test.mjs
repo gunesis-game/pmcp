@@ -57,3 +57,28 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     assert.equal(writes, 1);
   }
 });
+
+test("aborted stalled MCP request cancels body before dispatch",async()=>{
+  let started,cancelled=false,dispatched=false;
+  const reading=new Promise(resolve=>{started=resolve;});
+  const body=new ReadableStream({pull(){started();},cancel(){cancelled=true;}},{highWaterMark:0});
+  const controller=new AbortController();
+  const endpoint=new McpEndpoint({
+    concurrency:new ConcurrencyLimiter(),limiter:new RateLimiter(),
+    metadata:()=>undefined,hosts:["pmcp.example"],origins:[],
+    authenticate:async()=>({principal:"alice",scopes:["pmcp:read"]}),
+    handlersFor:()=>{dispatched=true;return new Map();}
+  });
+  const request=new Request("https://pmcp.example/mcp",{
+    method:"POST",headers:{"Host":"pmcp.example","Content-Type":"application/json"},
+    body,duplex:"half",signal:controller.signal
+  });
+  const pending=endpoint.fetch(request,"verified-peer");
+  await reading;
+  controller.abort();
+  const response=await pending;
+  assert.equal(response.status,400);
+  assert.equal(cancelled,true);
+  assert.equal(body.locked,false);
+  assert.equal(dispatched,false);
+});
