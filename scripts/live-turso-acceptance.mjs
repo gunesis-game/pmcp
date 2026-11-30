@@ -1,5 +1,6 @@
 import { Session } from "@tursodatabase/serverless";
 import assert from "node:assert/strict";
+import { SchemaSql } from "../src/storage/SchemaSql.ts";
 import { KnowledgeSchema } from "../src/storage/KnowledgeSchema.ts";
 import { TursoSessionClient } from "../src/storage/TursoSessionClient.ts";
 import { TursoKnowledgeDatabase } from "../src/storage/TursoKnowledgeDatabase.ts";
@@ -32,7 +33,6 @@ try{
   .replace(/^\s*--[^\n]*$/gm,"").split(";").map(sql=>sql.trim()).filter(Boolean)
   .map(sql=>[ /^CREATE (?:TABLE|INDEX) ([a-z_][a-z0-9_]*)/.exec(sql)[1],sql]));
  // Diagnostic only: compare formatting without changing the strict schema gate.
- const compact=sql=>sql.replace(/\s+/g," ").trim().replace(/\s*([(),=<>])\s*/g,"$1");
  const verifySchema=async()=>{
   let operation="acquire write transaction / verify foreign keys",ordinal=0;
   const diagnosticDatabase={
@@ -56,8 +56,7 @@ try{
         if(bundled.has(name)){
          const expected=bundled.get(name),actual=row.sql;
          const classification=actual===expected?"exact":typeof actual!=="string"?"missing SQL":
-          compact(actual)===compact(expected)?"whitespace or punctuation spacing":
-          compact(actual).toLowerCase()===compact(expected).toLowerCase()?"case or spacing":
+          JSON.stringify(SchemaSql.tokens(actual))===JSON.stringify(SchemaSql.tokens(expected))?"whitespace or punctuation spacing":
           "other definition difference";
          console.log("Bundled catalog comparison: "+name+" / "+classification);
         }

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { SchemaSql } from "./SchemaSql.ts";
 import type { KnowledgeDatabase } from "./KnowledgeTransaction.ts";
 
 /** Empty-database initialization and strict startup schema verification, never caller-supplied SQL. */
@@ -12,7 +13,9 @@ export class KnowledgeSchema {
       const match=/^CREATE (TABLE|INDEX) ([a-z_][a-z0-9_]*)\s*\(/.exec(sql)
         ?? /^CREATE (INDEX) ([a-z_][a-z0-9_]*) ON /.exec(sql);
       if(!match)throw new Error("Unexpected bundled schema statement.");
-      return JSON.stringify([match[1]!.toLowerCase(),match[2],sql]);
+      const tokens=SchemaSql.tokens(sql);
+      if(!tokens)throw new Error("Unexpected bundled schema tokens.");
+      return JSON.stringify([match[1]!.toLowerCase(),match[2],tokens]);
     }).sort();
     await database.transaction(async tx=>{
       const objects=async()=>{
@@ -21,7 +24,7 @@ export class KnowledgeSchema {
         // observed exact provider definition is outside the application contract.
         return rows.filter(row=>!(row.type==="table"&&row.name==="__turso_internal_mvcc_meta"&&
           row.sql==="CREATE TABLE __turso_internal_mvcc_meta (k TEXT, v INTEGER NOT NULL)"))
-          .map(row=>JSON.stringify([row.type,row.name,row.sql])).sort();
+          .map(row=>JSON.stringify([row.type,row.name,SchemaSql.tokens(row.sql)])).sort();
       };
       const existing=await objects();
       if(!existing.length){

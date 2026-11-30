@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {DatabaseSync} from "node:sqlite";
+import {SchemaSql} from "../src/storage/SchemaSql.ts";
 import {KnowledgeSchema} from "../src/storage/KnowledgeSchema.ts";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
 
@@ -120,4 +121,32 @@ test("schema gate rejects missing or unsupported version records without repair"
       assert.deepEqual(db.prepare("SELECT version FROM pmcp_schema").all(),before);
     }finally{db.close();}
   }
+});
+
+test("schema tokens ignore formatting but preserve literals and token boundaries",()=>{
+  const tokens=sql=>SchemaSql.tokens(sql);
+  assert.deepEqual(tokens("CHECK (version >= 1)"),tokens("CHECK(version>=1)"));
+  assert.notDeepEqual(tokens("CHECK(version>=1)"),tokens("CHECK(version > = 1)"));
+  assert.notDeepEqual(tokens("NOT NULL"),tokens("NOTNULL"));
+  assert.notDeepEqual(tokens("GLOB 'a b'"),tokens("GLOB 'ab'"));
+  assert.notDeepEqual(tokens("GLOB 'a'' b'"),tokens("GLOB 'a''b'"));
+  assert.notDeepEqual(tokens("CREATE TABLE"),tokens("create TABLE"));
+  for(const sql of ["a/*x*/b","a--x","'unterminated",'"quoted"',"a\u00a0b"])assert.equal(tokens(sql),null);
+});
+
+test("schema gate accepts catalog formatting changes but rejects changed literal contents",async()=>{
+  const db=new DatabaseSync(":memory:");
+  try{
+    const adapter=new SqliteKnowledgeDatabase(db);
+    const schema=new KnowledgeSchema();
+    await schema.initialize(adapter);
+    const catalog=transform=>({transaction(work,signal,mode){
+      return adapter.transaction(tx=>work({execute:tx.execute,async query(sql,args){
+        const rows=await tx.query(sql,args);
+        return sql.includes("FROM sqlite_schema")?rows.map(row=>({...row,sql:transform(row.sql)})):rows;
+      }}),signal,mode);
+    }});
+    await schema.initialize(catalog(sql=>sql.replace(/\n\s*/g," ").replace(/ *, */g,", ")));
+    await assert.rejects(schema.initialize(catalog(sql=>sql.replace("*[^0-9a-f]*","*[^0-9a-f ]*"))),/structure differs/);
+  }finally{db.close();}
 });
