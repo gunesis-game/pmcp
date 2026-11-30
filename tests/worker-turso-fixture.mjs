@@ -190,7 +190,7 @@ export async function tursoAcceptance(integrated=false){
    assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(checks,11);assert.equal(unexpected,0);
    assert.ok(events.slice(0,9).every(e=>e[0]==="ro"));
    // These are scenario-specific request counts, not provider billing meters.
-   assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[2,5],[1,0],[1,0],[1,4],[1,0],[1,events.slice(9,beforeRead).length],[1,0],[1,events.slice(beforeRead).length],[1,0],[1,0]]);
+   assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[2,5],[1,0],[1,0],[1,4],[1,0],[1,limitedEvents.length],[1,events.slice(afterExhaustion,beforeRead).length],[1,0],[1,events.slice(beforeRead).length],[1,0],[1,0]]);
    for(const metric of metrics){
     assert.ok(metric.oauth+metric.database<=50,"Fixture operation exceeds conservative subrequest comparison threshold.");
     assert.ok(metric.mcpResponseBytes<=1048576);
