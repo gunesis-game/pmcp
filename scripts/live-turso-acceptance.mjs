@@ -7,6 +7,7 @@ import { KnowledgeFailure } from "../src/knowledge/KnowledgeFailure.ts";
 import { BoundedKnowledgeDatabase } from "../src/storage/BoundedKnowledgeDatabase.ts";
 import { DatabaseConsumptionBudget } from "../src/storage/DatabaseConsumptionBudget.ts";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 let stage="configuration";
 try{
@@ -27,6 +28,11 @@ try{
  });
  // Report only fixed operation labels and numeric catalog facts, never provider
  // errors, SQL text, credentials, or existing database object names.
+ const bundled=new Map(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8")
+  .replace(/^\s*--[^\n]*$/gm,"").split(";").map(sql=>sql.trim()).filter(Boolean)
+  .map(sql=>[ /^CREATE (?:TABLE|INDEX) ([a-z_][a-z0-9_]*)/.exec(sql)[1],sql]));
+ // Diagnostic only: compare formatting without changing the strict schema gate.
+ const compact=sql=>sql.replace(/\s+/g," ").trim().replace(/\s*([(),=<>])\s*/g,"$1");
  const verifySchema=async()=>{
   let operation="acquire write transaction / verify foreign keys",ordinal=0;
   const diagnosticDatabase={
@@ -47,6 +53,20 @@ try{
         const identity=["sqlite_sequence","sqlite_stat1","sqlite_stat4","sqlite_schema","sqlite_master","turso_sync_metadata","__turso_internal_mvcc_meta"].includes(name)?name:
          name.startsWith("sqlite_")?"other SQLite-reserved object":name.startsWith("turso_")?"other Turso-prefixed object":"unrecognized object";
         console.log("Catalog classification: "+type+" / "+identity+" / SQL "+(row.sql===null?"absent":"present"));
+        if(bundled.has(name)){
+         const expected=bundled.get(name),actual=row.sql;
+         const classification=actual===expected?"exact":typeof actual!=="string"?"missing SQL":
+          compact(actual)===compact(expected)?"whitespace or punctuation spacing":
+          compact(actual).toLowerCase()===compact(expected).toLowerCase()?"case or spacing":
+          "other definition difference";
+         console.log("Bundled catalog comparison: "+name+" / "+classification);
+        }
+       }
+       if(rows.length>1){
+        for(const name of bundled.keys())if(!rows.some(row=>row.name===name))console.log("Bundled catalog missing: "+name);
+       }
+       // Preserve the original strict validation in KnowledgeSchema.
+       {
        }
       }
       operation="validate "+operation;
@@ -64,7 +84,17 @@ try{
    },abort,mode)
   };
   try{await new KnowledgeSchema().initialize(diagnosticDatabase,signal);}
-  catch(error){console.error("Schema acceptance operation: "+operation);throw error;}
+  catch(error){
+   console.error("Schema acceptance operation: "+operation);
+   try{
+    await database.transaction(async tx=>{
+     const rows=await tx.query("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL OR name NOT GLOB 'sqlite_autoindex_*' ORDER BY type,name LIMIT 128");
+     console.log("Post-failure catalog object count: "+rows.length);
+     console.log("Post-failure bundled objects: "+rows.filter(row=>bundled.has(row.name)).length);
+    },signal,"read");
+   }catch{console.log("Post-failure catalog verification unavailable");}
+   throw error;
+  }
  };
  await step("strict schema initialization or verification",verifySchema);
  await step("repeat schema verification",verifySchema);
