@@ -36,8 +36,8 @@ test("deployment configuration fails closed without required secrets or a remote
  const env={PMCP_RESOURCE_URL:"https://pmcp.example/mcp",PMCP_OAUTH_ISSUER:"https://auth.example",PMCP_OAUTH_JWKS_URL:"https://auth.example/jwks",
  PMCP_OAUTH_INTROSPECTION_URL:"https://auth.example/introspect",TURSO_DATABASE_URL:"libsql://pmcp.example",TURSO_AUTH_TOKEN:"test",TURSO_READ_ONLY_AUTH_TOKEN:"restricted",
  PMCP_OAUTH_INTROSPECTION_CLIENT_ID:"client",PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET:"test"};
- assert.equal(config.read(env).turso.url,env.TURSO_DATABASE_URL);
- assert.equal(config.read({...env,TURSO_DATABASE_URL:"turso://pmcp.example"}).turso.url,"turso://pmcp.example");
+ assert.equal(config.read(env).turso.url,"https://pmcp.example");
+ assert.equal(config.read({...env,TURSO_DATABASE_URL:"turso://pmcp.example"}).turso.url,"https://pmcp.example");
  assert.throws(()=>config.read({...env,TURSO_AUTH_TOKEN:undefined}),/TURSO_AUTH_TOKEN/);
  assert.throws(()=>config.read({...env,TURSO_READ_ONLY_AUTH_TOKEN:undefined}),/TURSO_READ_ONLY_AUTH_TOKEN/);
  assert.throws(()=>config.read({...env,TURSO_READ_ONLY_AUTH_TOKEN:env.TURSO_AUTH_TOKEN}),/Distinct Turso/);

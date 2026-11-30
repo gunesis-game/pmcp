@@ -10,6 +10,22 @@ import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
 const token=(a,id="database")=>["e30",Buffer.from(JSON.stringify({a,id})).toString("base64url"),"c2ln"].join(".");
 const config={url:"https://pmcp.example",authToken:token("rw"),readOnlyAuthToken:token("ro")};
 
+test("initial Turso endpoint is canonical HTTPS and rejects ambiguous or non-origin URLs",async()=>{
+ for(const url of ["http://db.example","https://db.example/path","https://db.example/?","https://db.example/#","https://user@db.example","https://@db.example"," https://db.example","https://db.example\\evil","turso:///db.example","HTTPS://db.example","https://db.example/../"]){
+  assert.throws(()=>new TursoSessionClient({...config,url}),{message:"Remote Turso HTTPS origin required."});
+ }
+ for(const url of ["libsql://PMCP.example/","turso://pmcp.example","https://pmcp.example:443"]){
+  let observed;
+  const client=new TursoSessionClient({...config,url},5000,options=>{
+   observed=options.url;
+   return {inTransaction:true,async sequence(){},async execute(){return {rows:[],rowsAffected:0};},async close(){}};
+  });
+  const tx=await client.transaction("read");
+  await tx.close();
+  assert.equal(observed,"https://pmcp.example");
+ }
+});
+
 function fake({lose=false}={}){
  const calls=[];
  const client=new TursoSessionClient(config,5000,options=>{

@@ -16,11 +16,20 @@ export class TursoSessionClient {
   readonly #readToken:string;
   readonly #session:(options:Options)=>NativeSession;
   readonly #outbound?:WorkerOutboundBudget;
+  /** Canonical trusted initial endpoint; subsequent routing belongs to the provider protocol. */
+  static endpoint(value:string):string{
+    try{
+      if(typeof value!=="string"||value.length>4096||!/^(?:https|libsql|turso):\/\/[^/?#@\\\s]+\/?$/.test(value))throw new Error();
+      const url=new URL(value.replace(/^(libsql|turso):\/\//,"https://"));
+      if(url.protocol!=="https:"||!url.hostname||url.username||url.password||url.pathname!=="/"||url.search||url.hash)throw new Error();
+      return url.origin;
+    }catch{throw new Error("Remote Turso HTTPS origin required.");}
+  }
   constructor(config:{url:string;authToken:string;readOnlyAuthToken:string},timeout=5000,session:(options:Options)=>NativeSession=options=>new Session(options),outbound?:WorkerOutboundBudget){
-    const url=new URL(config.url);
-    if(!["https:","libsql:","turso:"].includes(url.protocol)||url.username||url.password||url.search||url.hash||!url.hostname||!config.authToken||!config.readOnlyAuthToken||config.authToken===config.readOnlyAuthToken)throw new Error("Remote Turso configuration required.");
+    const url=TursoSessionClient.endpoint(config.url);
+    if(!config.authToken||!config.readOnlyAuthToken||config.authToken===config.readOnlyAuthToken)throw new Error("Remote Turso configuration required.");
     if(!Number.isSafeInteger(timeout)||timeout<1||timeout>30000)throw new Error("Invalid Turso query timeout.");
-    this.#options={url:config.url,authToken:config.authToken,defaultQueryTimeout:timeout};
+    this.#options={url,authToken:config.authToken,defaultQueryTimeout:timeout};
     this.#readToken=config.readOnlyAuthToken;
     // Check the provider-issued credential roles before routing. These local
     // claims are not signature verification; Turso must authenticate each JWT.
