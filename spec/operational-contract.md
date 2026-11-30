@@ -125,3 +125,7 @@ Approved schema versioning correction: pmcp_schema is the sole application schem
 ## Approved Cloudflare execution model
 
 One deployed Cloudflare Workers Free application, with the entire PMCP application instantiated independently in each runtime isolate. Preserve existing rate, concurrency and consumption controls per instance; do not represent these as deployment-wide limits. Isolate eviction resets temporary counters and cursors, never authorization. Turso remains the only durable knowledge store. No Durable Objects, KV, D1, Redis or other shared coordination infrastructure. Provider-side hard free-tier protection and actual Worker CPU, subrequest, startup, memory and request-context I/O acceptance remain mandatory before deployment. The Node runtime is retained for development and acceptance testing.
+
+### Local Worker runtime smoke acceptance
+
+The test-only tests/wrangler.local.json selects the actual root worker.ts, nodejs_compat, a pinned compatibility date and loopback-only local development. CI runs scripts/worker-local-smoke.mjs using audited Wrangler via pnpm, with telemetry disabled and no provider credentials supplied. The smoke probe requires an actual HTTP 503 with the expected sanitized body and no-store header from the unconfigured application. This is module-loading and fail-closed acceptance only, not authenticated MCP, Turso, production edge provenance, resource limits or deployment acceptance. Never deploy using this test configuration. No new dependency or remote account access is introduced.
