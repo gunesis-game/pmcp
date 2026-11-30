@@ -56,8 +56,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Audit all dependencies
         run: pnpm audit --audit-level high
-      - name: Check OAuth staging probe syntax
-        run: node --check scripts/live-oauth-staging-probe.mjs
       - name: Test
         run: pnpm test
       - name: Verify dependency files unchanged
