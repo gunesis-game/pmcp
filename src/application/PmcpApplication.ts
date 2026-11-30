@@ -1,4 +1,5 @@
-import type { DatabaseConsumptionBudget } from "../storage/DatabaseConsumptionBudget.ts";
+import { DatabaseConsumptionBudget } from "../storage/DatabaseConsumptionBudget.ts";
+import { BoundedKnowledgeDatabase } from "../storage/BoundedKnowledgeDatabase.ts";
 import { KnowledgeTools } from "../tools/KnowledgeTools.ts";
 import { McpEndpoint } from "../transport/McpEndpoint.ts";
 import { OAuthGate } from "../security/OAuthGate.ts";
@@ -38,14 +39,16 @@ export class PmcpApplication {
   /** Worker construction has no network I/O; protected dispatch is gated by
    * read-only schema verification after admission and authentication. */
   static forWorker(config:Config):PmcpApplication{
+    const consumption=config.consumption??new DatabaseConsumptionBudget();
+    const schemaDatabase=new BoundedKnowledgeDatabase(config.database,undefined,consumption);
     let verified=false,checking=false;
-    return new PmcpApplication(config,PmcpApplication.#construction,async signal=>{
+    return new PmcpApplication({...config,consumption},PmcpApplication.#construction,async signal=>{
       signal.throwIfAborted();
       if(verified)return true;
       if(checking)return false;
       checking=true;
       try{
-        await new KnowledgeSchema().verifyExisting(config.database,signal);
+        await new KnowledgeSchema().verifyExisting(schemaDatabase,signal);
         signal.throwIfAborted();
         verified=true;return true;
       }catch{return false;}

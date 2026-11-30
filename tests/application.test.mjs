@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {PmcpApplication} from "../src/application/PmcpApplication.ts";
+import {DatabaseConsumptionBudget} from "../src/storage/DatabaseConsumptionBudget.ts";
 import {DeploymentConfig} from "../src/application/DeploymentConfig.ts";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
 
@@ -104,7 +105,8 @@ test("Worker construction and anonymous discovery do not access Turso; authentic
  const db=new DatabaseSync(":memory:"),adapter=new SqliteKnowledgeDatabase(db);
  const modes=[];
  const database={transaction(work,signal,mode){modes.push(mode);return adapter.transaction(work,signal,mode);}};
- const app=PmcpApplication.forWorker({database,resource,issuer,jwksUri:issuer+"/keys",
+ const consumption=new DatabaseConsumptionBudget({transactions:2,statements:100,returnedRows:1000,affectedRows:100,bytes:1048576});
+ const app=PmcpApplication.forWorker({database,consumption,resource,issuer,jwksUri:issuer+"/keys",
    introspection:{endpoint:issuer+"/introspect",clientId:"client",clientSecret:"test"},origins:[]});
  const call=credential=>app.fetch(new Request(resource,{method:"POST",headers:{Host:"pmcp.example","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(credential?{Authorization:"Bearer "+credential}:{})},
   body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})}),"peer");
@@ -121,5 +123,6 @@ test("Worker construction and anonymous discovery do not access Turso; authentic
    const first=await call(token);assert.equal(first.status,200);await first.text();
    const second=await call(token);assert.equal(second.status,200);await second.text();
    assert.deepEqual(modes,["read","read"]);
+   assert.throws(()=>consumption.begin("read"),/Aggregate database budget exhausted/);
  }finally{await app.close();db.close();}
 });

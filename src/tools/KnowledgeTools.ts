@@ -1,6 +1,6 @@
 import type { DatabaseConsumptionBudget } from "../storage/DatabaseConsumptionBudget.ts";
 import { WriteAcknowledgement } from "./WriteAcknowledgement.ts";
-import { readFileSync } from "node:fs";
+import { BundledGuides } from "./BundledGuides.ts";
 import { KnowledgeStore } from "../storage/KnowledgeStore.ts";
 import { BoundedKnowledgeDatabase } from "../storage/BoundedKnowledgeDatabase.ts";
 import type { KnowledgeDatabase } from "../storage/KnowledgeTransaction.ts";
@@ -19,8 +19,8 @@ export class KnowledgeTools {
   constructor(database:KnowledgeDatabase,consumption?:DatabaseConsumptionBudget){
     const bounded=new BoundedKnowledgeDatabase(database,undefined,consumption);
     this.#store=new KnowledgeStore(bounded);
-    this.#searchGuide=this.#loadGuide("search-guide");
-    this.#writeGuide=this.#loadGuide("write-guide");
+    this.#searchGuide=this.#validateGuide(BundledGuides.search);
+    this.#writeGuide=this.#validateGuide(BundledGuides.write);
   }
 
   handlersFor(identity:Identity):Handlers{
@@ -34,8 +34,7 @@ export class KnowledgeTools {
     ]);
   }
 
-  #loadGuide(name:string){
-    const guide=readFileSync(new URL("../../guides/"+name+".md",import.meta.url),"utf8");
+  #validateGuide(guide:string){
     if(!guide.trim()||new TextEncoder().encode(guide).length>4096)throw new Error("Invalid guide.");
     return guide;
   }
