@@ -188,7 +188,7 @@ test("official SDK retires write adapter when commit or rollback acknowledgement
         assert.equal(await tx.execute("INSERT INTO data VALUES (1)"),1);
         wrote=true;
         if(terminal==="ROLLBACK")throw new Error("private test failure");
-      }),terminal==="COMMIT"?{code:"UNAVAILABLE",message:"Database publication outcome uncertain; verify current knowledge before retrying."}:{message:"Database transaction unavailable."});
+      }),terminal==="COMMIT"?{code:"UNAVAILABLE",message:"UNAVAILABLE: Database publication outcome uncertain; verify current knowledge before retrying."}:{message:"Database transaction unavailable."});
       assert.equal(wrote,true);
       const expected=["PRAGMA foreign_keys=ON","BEGIN IMMEDIATE","PRAGMA foreign_keys","INSERT INTO data VALUES (1)",terminal];
       assert.deepEqual(calls,expected);
