@@ -25,6 +25,32 @@ try{
   assert.equal(response.status,200);
   assert.equal(await response.text(),"Authenticated local acceptance passed.");
   console.log("Cloudflare local workerd: authenticated fixture passed; real OAuth, schema gate, SDK and Fetch adapter; simulated providers.");
+  const cross=path=>fetch("http://127.0.0.1:18766/cross/"+path,{signal:AbortSignal.timeout(10000)});
+  const expect=async(path,code)=>{
+    const res=await cross(path);const body=await res.text();assert.equal(res.status,code,body);return {res,body};
+  };
+  await expect("setup",200);
+  await expect("no-edge",503);
+  await expect("anonymous",401);
+  const stats=async()=>JSON.parse((await expect("stats",200)).body);
+  assert.deepEqual(await stats(),{keys:0,checks:0,transactions:0,queries:0,unexpected:0,active:0,peak:0,starts:1});
+  const list=async()=>{
+    const {res,body}=await expect("list",200);
+    assert.equal(res.headers.get("cache-control"),"no-store");
+    const result=JSON.parse(res.headers.get("content-type").includes("text/event-stream")?body.split("\n").find(line=>line.startsWith("data: ")).slice(6):body);
+    assert.equal(result.id,1);
+    assert.deepEqual(result.result.tools.map(t=>t.name).sort(),["get_knowledge","search_guide","search_knowledge","write_guide","write_knowledge"]);
+  };
+  await list();await list();
+  await Promise.all([list(),list(),list()]);
+  let state=await stats();
+  assert.deepEqual({...state,peak:0},{keys:1,checks:5,transactions:1,queries:2,unexpected:0,active:0,peak:0,starts:1});
+  assert.ok(state.peak>=2,"Independent workerd requests must overlap at introspection.");
+  await expect("revoke",200);await expect("list",401);
+  await expect("outage",200);
+  assert.doesNotMatch((await expect("list",503)).body,/private fixture failure/);
+  state=await stats();assert.equal(state.checks,7);assert.equal(state.unexpected,0);assert.equal(state.active,0);
+  console.log("Cloudflare local workerd: separate and overlapping requests passed; cached schema/JWKS, fresh introspection, synthetic ingress.");
 }catch(error){
   console.error(output);throw error;
 }finally{

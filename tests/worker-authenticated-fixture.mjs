@@ -1,5 +1,6 @@
 // Local-only fixture. Never deploy this entry point.
 import assert from "node:assert/strict";
+import {crossRequest} from "./worker-cross-request-fixture.mjs";
 import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import {PmcpApplication} from "../src/application/PmcpApplication.ts";
 import {WorkerFetchTransport} from "../src/transport/WorkerFetchTransport.ts";
@@ -88,7 +89,8 @@ async function acceptance(){
  }finally{await app?.close();globalThis.fetch=original;}
 }
 
-export default {async fetch(){
+export default {async fetch(request){
+ if(new URL(request.url).pathname.startsWith("/cross/"))return crossRequest(request);
  // Run sequentially within one actual workerd request context. Cross-context
  // caching and concurrency are separate acceptance targets.
  try{await acceptance();return new Response("Authenticated local acceptance passed.");}
