@@ -1,6 +1,7 @@
 // Local-only simulated Turso HTTP provider. The actual pinned Session SDK
 // owns serialization, cursor decoding, transaction state and baton handling.
 import assert from "node:assert/strict";
+import {PublicationFixture} from "./worker-publication-fixture.mjs";
 import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import worker from "../worker.ts";
 import {BundledGuides} from "../src/tools/BundledGuides.ts";
@@ -19,8 +20,9 @@ const value=v=>typeof v==="number"?{type:"integer",value:String(v)}:{type:"text"
 export async function tursoAcceptance(integrated=false){
  const original=globalThis.fetch;
  const sessions=new Map(),events=[];
+ const publication=new PublicationFixture();
  let serial=0,unexpected=0,failCommit=false;
- let jwk,token,checks=0,keys=0,revoked=false;
+ let jwk,token,writer,checks=0,keys=0,revoked=false;
  const ok=(type,extra={})=>({type:"ok",response:{type,...extra}});
  globalThis.fetch=async(url,options)=>{
   try{
@@ -29,7 +31,7 @@ export async function tursoAcceptance(integrated=false){
    if(integrated&&target.href==="https://auth.example/introspect"){
     checks++;assert.equal(options.method,"POST");
     assert.equal(new Headers(options.headers).get("authorization"),"Basic "+btoa("fixture:synthetic"));
-    assert.equal(options.body.get("token"),token);
+    assert.ok([token,writer].includes(options.body.get("token")));
     return Response.json({active:!revoked});
    }
    assert.equal(target.origin,"https://db.example");
@@ -49,10 +51,10 @@ export async function tursoAcceptance(integrated=false){
      assert.equal(item.type,"sequence");events.push([role,item.sql]);
      switch(item.sql){
       case "PRAGMA foreign_keys=ON":assert.equal(role,"rw");session.fk=true;break;
-      case "BEGIN":assert.equal(role,"ro");assert.equal(session.active,false);session.active=true;break;
-      case "BEGIN IMMEDIATE":assert.equal(role,"rw");assert.ok(session.fk);assert.equal(session.active,false);session.active=true;break;
+      case "BEGIN":assert.equal(role,"ro");assert.equal(session.active,false);session.active=true;publication.begin(session);break;
+      case "BEGIN IMMEDIATE":assert.equal(role,"rw");assert.ok(session.fk);assert.equal(session.active,false);session.active=true;publication.begin(session);break;
       case "COMMIT":
-       assert.ok(session.active);session.active=false;
+       assert.ok(session.active);session.active=false;publication.commit(session);
        if(failCommit){sessions.delete(baton);return new Response("simulated lost commit response",{status:503});}
        break;
       case "ROLLBACK":assert.ok(session.active);session.active=false;break;
@@ -74,11 +76,12 @@ export async function tursoAcceptance(integrated=false){
     case "SELECT version FROM pmcp_schema LIMIT 2":
      assert.equal(role,"ro");columns=["version"];data=[[1]];break;
     case "SELECT revision FROM collection_heads WHERE collection=?":
-     assert.equal(role,"ro");assert.deepEqual(stmt.args,[{type:"text",value:"missing"}]);columns=["revision"];data=[];break;
+     if(integrated){({columns,data,affected}=publication.query(session,stmt));break;}
+     assert.fail("Unexpected collection lookup");
     case "PRAGMA foreign_keys":assert.equal(role,"rw");columns=["foreign_keys"];data=[[Number(session.fk)]];break;
     case "INSERT INTO collections VALUES (?)":
      assert.equal(role,"rw");assert.deepEqual(stmt.args,[{type:"text",value:"fixture"}]);columns=[];data=[];affected=1;break;
-    default:assert.fail("Unexpected SQL: "+stmt.sql);
+    default:if(integrated){({columns,data,affected}=publication.query(session,stmt));break;}assert.fail("Unexpected SQL: "+stmt.sql);
    }
    const entries=[{baton,base_url:null},{type:"step_begin",step:0,cols:columns.map(name=>({name,decltype:""}))},...data.map(row=>({type:"row",row:row.map(value)})),{type:"step_end",step:0,affected_row_count:affected}];
    return new Response(entries.map(entry=>JSON.stringify(entry)).join("\n")+"\n",{headers:{"Content-Type":"application/x-ndjson"}});
@@ -92,13 +95,15 @@ export async function tursoAcceptance(integrated=false){
    const now=Math.floor(Date.now()/1000);
    token=await new SignJWT({iss:issuer,aud:resource,sub:"fixture",client_id:"fixture",jti:"integrated",scope:"pmcp:read",iat:now,exp:now+300})
     .setProtectedHeader({alg:"ES256",kid:"integrated",typ:"at+jwt"}).sign(privateKey);
+   writer=await new SignJWT({iss:issuer,aud:resource,sub:"fixture-writer",client_id:"fixture",jti:"writer",scope:"pmcp:write",iat:now,exp:now+300})
+    .setProtectedHeader({alg:"ES256",kid:"integrated",typ:"at+jwt"}).sign(privateKey);
    const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource,PMCP_OAUTH_ISSUER:issuer,PMCP_OAUTH_JWKS_URL:issuer+"/keys",
     PMCP_OAUTH_INTROSPECTION_URL:issuer+"/introspect",PMCP_OAUTH_INTROSPECTION_CLIENT_ID:"fixture",PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET:"synthetic",
     TURSO_DATABASE_URL:"turso://db.example",TURSO_AUTH_TOKEN:rw,TURSO_READ_ONLY_AUTH_TOKEN:ro,
-    PMCP_DB_MAX_TRANSACTIONS:"2",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
+    PMCP_DB_MAX_TRANSACTIONS:"4",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
    let id=0;
    const send=async(method,params,authorized=true)=>{
-    const request=new Request(resource,{method:"POST",headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(authorized?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method,...(params?{params}:{})})});
+    const request=new Request(resource,{method:"POST",headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(authorized?{Authorization:"Bearer "+(authorized==="writer"?writer:token)}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method,...(params?{params}:{})})});
     Object.defineProperty(request,"cf",{value:{}});
     const response=await worker.fetch(request,env);
     assert.equal(response.headers.get("cache-control"),"no-store");
@@ -124,11 +129,33 @@ export async function tursoAcceptance(integrated=false){
    const missing=()=>send("tools/call",{name:"get_knowledge",arguments:{references:["missing"]}});
    const absent=await missing();assert.equal(absent.result.isError,true);assert.match(absent.result.content[0].text,/^# Error: NOT_FOUND/);
    assert.deepEqual(events.slice(5).map(e=>e[1]),["BEGIN","SELECT revision FROM collection_heads WHERE collection=?","ROLLBACK","close"]);
-   const exhausted=await missing();assert.equal(exhausted.result.isError,true);assert.match(exhausted.result.content[0].text,/^# Error: RESOURCE_LIMIT/);
+   const markdown="# Collection: fixture\nContexts: background\n\n## Section: login\n\nLogin café.\n\n## Context: background\n\nBackground.\n";
+   const writeArgs={name:"write_knowledge",arguments:{operation:"create",markdown}};
+   const forbidden=await send("tools/call",writeArgs);assert.equal(forbidden.result.isError,true);assert.match(forbidden.result.content[0].text,/^# Error: FORBIDDEN/);
    assert.equal(events.length,9);
+   const written=await send("tools/call",writeArgs,"writer");
+   assert.equal(written.result.isError,undefined,JSON.stringify(written));
+   const revision=publication.committed.collection_heads[0][1];
+   assert.ok(written.result.content[0].text.startsWith("# Written: fixture@"+revision+"\n"));
+   assert.equal(publication.committed.section_context_pins.length,1);
+   assert.equal(publication.committed.content.length,2);
+   const readArgs={name:"get_knowledge",arguments:{references:["fixture"]}};
+   const beforeRead=events.length;
+   const forbiddenRead=await send("tools/call",readArgs,"writer");
+   assert.equal(forbiddenRead.result.isError,true);assert.match(forbiddenRead.result.content[0].text,/^# Error: FORBIDDEN/);
+   assert.equal(events.length,beforeRead);
+   const read=await send("tools/call",readArgs);
+   assert.equal(read.result.isError,undefined,JSON.stringify(read));
+   assert.ok(read.result.content[0].text.startsWith("# Collection: fixture@"+revision+"\n"));
+   assert.match(read.result.content[0].text,/Login café\./);assert.match(read.result.content[0].text,/Background\./);
+   const finalCount=events.length;
+   assert.ok(events.slice(9,beforeRead).every(e=>e[0]==="rw"));
+   assert.ok(events.slice(beforeRead).every(e=>e[0]==="ro"));
+   const exhausted=await missing();assert.equal(exhausted.result.isError,true);assert.match(exhausted.result.content[0].text,/^# Error: RESOURCE_LIMIT/);
+   assert.equal(events.length,finalCount);
    revoked=true;assert.equal((await send("tools/list")).status,401);
-   assert.equal(events.length,9);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(checks,6);assert.equal(unexpected,0);
-   assert.ok(events.every(e=>e[0]==="ro"));
+   assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(checks,10);assert.equal(unexpected,0);
+   assert.ok(events.slice(0,9).every(e=>e[0]==="ro"));
    return;
   }
   const db=new TursoKnowledgeDatabase(new TursoSessionClient({url:"turso://db.example",authToken:rw,readOnlyAuthToken:ro}));
