@@ -145,3 +145,58 @@ test("official SDK loses transaction on stalled query and prevents commit or reu
     await new Promise(resolve=>server.close(resolve));
   }
 });
+
+
+test("official SDK retires write adapter when commit or rollback acknowledgement is lost",{timeout:5000},async()=>{
+  for(const terminal of ["COMMIT","ROLLBACK"]){
+    const calls=[];
+    const server=createServer(async(request,response)=>{
+      let body="";
+      for await(const chunk of request)body+=chunk;
+      const payload=JSON.parse(body);
+      if(request.url.endsWith("/cursor")){
+        const sql=payload.batch.steps[0].stmt.sql;
+        calls.push(sql);
+        if(sql!=="PRAGMA foreign_keys"&&sql!=="INSERT INTO data VALUES (1)"){response.writeHead(500).end();return;}
+        response.writeHead(200,{"Content-Type":"application/x-ndjson"});
+        const entries=[{baton:"test-baton",base_url:null},
+          {type:"step_begin",step:0,cols:sql==="PRAGMA foreign_keys"?[{name:"foreign_keys",decltype:"INTEGER"}]:[]},
+          ...(sql==="PRAGMA foreign_keys"?[{type:"row",row:[{type:"integer",value:"1"}]}]:[]),
+          {type:"step_end",affected_row_count:sql==="PRAGMA foreign_keys"?0:1,last_insert_rowid:null}];
+        response.end(entries.map(entry=>JSON.stringify(entry)).join("\n")+"\n");
+        return;
+      }
+      const sql=payload.requests.find(item=>item.type==="sequence")?.sql;
+      calls.push(sql??"unexpected");
+      if(sql===terminal)return;
+      if(sql!=="PRAGMA foreign_keys=ON"&&sql!=="BEGIN IMMEDIATE"){response.writeHead(500).end();return;}
+      response.writeHead(200,{"Content-Type":"application/json"});
+      response.end(JSON.stringify({baton:"test-baton",base_url:null,results:[
+        {type:"ok",response:{type:"sequence"}},
+        {type:"ok",response:{type:"get_autocommit",is_autocommit:sql!=="BEGIN IMMEDIATE"}}
+      ]}));
+    });
+    await new Promise((resolve,reject)=>{
+      server.once("error",reject);
+      server.listen(0,"127.0.0.1",resolve);
+    });
+    try{
+      const client=new TursoSessionClient(config,250,options=>new Session({...options,url:`http://127.0.0.1:${server.address().port}`}));
+      const database=new TursoKnowledgeDatabase(client);
+      let wrote=false;
+      await assert.rejects(database.transaction(async tx=>{
+        assert.equal(await tx.execute("INSERT INTO data VALUES (1)"),1);
+        wrote=true;
+        if(terminal==="ROLLBACK")throw new Error("private test failure");
+      }),terminal==="COMMIT"?{code:"UNAVAILABLE",message:"Database publication outcome uncertain; verify current knowledge before retrying."}:{message:"Database transaction unavailable."});
+      assert.equal(wrote,true);
+      const expected=["PRAGMA foreign_keys=ON","BEGIN IMMEDIATE","PRAGMA foreign_keys","INSERT INTO data VALUES (1)",terminal];
+      assert.deepEqual(calls,expected);
+      await assert.rejects(database.transaction(async()=>assert.fail("unexpected work")),{message:"Database transaction unavailable."});
+      assert.deepEqual(calls,expected);
+    }finally{
+      server.closeAllConnections();
+      await new Promise(resolve=>server.close(resolve));
+    }
+  }
+});
