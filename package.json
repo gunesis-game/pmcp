@@ -18,5 +18,8 @@
     "@tursodatabase/serverless": "1.4.1",
     "jose": "6.2.18",
     "mdast-util-from-markdown": "2.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.163.0"
   }
 }
