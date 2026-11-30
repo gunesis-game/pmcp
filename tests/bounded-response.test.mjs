@@ -41,3 +41,25 @@ test("bounded response cancels on pre-existing abort",async()=>{
   assert.equal(cancelled,true);
   assert.equal(body.locked,false);
 });
+
+test("abort interrupts a pending stream read and awaits cancellation cleanup",async()=>{
+  let started,finish;
+  const reading=new Promise(resolve=>{started=resolve;});
+  const cleanup=new Promise(resolve=>{finish=resolve;});
+  let cancelled=false,settled=false;
+  const body=new ReadableStream({
+    pull(){started();},
+    cancel(){cancelled=true;return cleanup;}
+  },{highWaterMark:0});
+  const controller=new AbortController();
+  const result=BoundedResponse.bytes(body,10,controller.signal);
+  const observed=assert.rejects(result,{name:"AbortError"}).then(()=>{settled=true;});
+  await reading;
+  controller.abort();
+  assert.equal(cancelled,true);
+  await Promise.resolve();
+  assert.equal(settled,false);
+  finish();
+  await observed;
+  assert.equal(body.locked,false);
+});

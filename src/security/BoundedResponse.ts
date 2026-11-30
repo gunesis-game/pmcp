@@ -4,6 +4,10 @@ export class BoundedResponse {
     const reader=body.getReader();
     const chunks:Uint8Array[]=[];
     let size=0;
+    let cancellation:Promise<void>|undefined;
+    const cancel=()=>{cancellation??=reader.cancel();return cancellation;};
+    const abort=()=>{void cancel().catch(()=>{});};
+    signal?.addEventListener("abort",abort,{once:true});
     try{
       while(true){
         signal?.throwIfAborted();
@@ -16,7 +20,8 @@ export class BoundedResponse {
       }
       return Buffer.concat(chunks,size);
     }finally{
-      try{await reader.cancel();}finally{reader.releaseLock();}
+      signal?.removeEventListener("abort",abort);
+      try{await cancel();}finally{reader.releaseLock();}
     }
   }
   static async text(body:ReadableStream<Uint8Array>,limit:number,signal:AbortSignal):Promise<string>{
