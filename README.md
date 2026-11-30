@@ -111,6 +111,20 @@ The following engineering rules are mandatory, not optional preferences:
 
 Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST); preserve raw payload bytes via source positions. PMCP defines only its domain syntax, not a new Markdown parser.
 
+## Production readiness and defensive hardening
+
+**Secure and protected before production; incremental defensive hardening after production.**
+
+Before deployment, satisfy all approved functional, protocol, security, data-integrity and zero-cost requirements. Establish a credible threat model and verify that required protections work in the intended environment. Do not deploy with known material vulnerabilities, broken authorization, unsafe credential handling, transaction-integrity defects, unverified mandatory provider safeguards or unresolved deployment prerequisites.
+
+- **Production blockers:** demonstrable defects, credible material risks, unmet approved requirements and missing mandatory live acceptance evidence. Resolve these before production. Required protection includes authentication and independent scopes, trusted ingress and provider destinations, secret handling, input and output validation, transaction integrity, bounded resource use, fail-closed behavior and enforced zero-cost provider controls.
+- **Additional defensive hardening:** improvements beyond the required secure baseline, speculative failure permutations, exhaustive synthetic scenarios, optional optimizations and future compatibility work. Record these for prioritized work after authorized production deployment; do not let them indefinitely delay a secure, usable release.
+- Do not reopen accepted components without concrete evidence of a material defect, changed requirement or deployment incompatibility. Assess newly discovered concerns against the actual deployment configuration and threat model; distinguish observed behavior from hypothetical risk. A credible material risk does not need a successful exploit to qualify as a blocker.
+- Complete existing material investigations, then prioritize production OAuth compatibility, provider-side Free-tier enforcement, approved live Turso and Cloudflare/MCP acceptance, secure configuration and explicit deployment authorization. Local simulated acceptance is not evidence of live provider guarantees.
+- After deployment, prioritize additional hardening using observed production behavior and risk. Fix newly discovered material security or integrity defects promptly; defer neither essential safeguards nor incident response under the label of post-production hardening. Preserve existing safeguards and dependency, infrastructure and expenditure restrictions.
+
+The objective is a secure, reliable, usable PMCP service, not indefinite pre-production testing or theoretical perfection. No speculative redesign, unnecessary infrastructure or weakening of acceptance criteria.
+
 ## Current implementation
 
 The single application composition root is `PmcpApplication`, with `NodeHttpListener` and one stateless `McpEndpoint`. The official SDK owns MCP protocol handling. The five tool definitions and request validators are shared. OAuth read/write scopes govern the entire repository; there are no item or collection permissions.
