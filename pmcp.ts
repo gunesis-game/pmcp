@@ -1,3 +1,4 @@
+import { writeSync } from "node:fs";
 import { DeploymentBudget } from "./src/application/DeploymentBudget.ts";
 import { DeploymentConfig } from "./src/application/DeploymentConfig.ts";
 import { PmcpProcess } from "./src/application/PmcpProcess.ts";
@@ -14,8 +15,10 @@ try {
   const {turso,...application}=config;
   const database=new TursoKnowledgeDatabase(new TursoSessionClient(turso));
   await new PmcpProcess().run({...application,database,consumption},Number(portText));
+  // Application work has drained. Abandoned SDK sockets must not keep this executable alive.
+  process.exit(0);
 } catch {
   // Never print SDK exceptions, connection strings or environment values.
-  console.error("PMCP startup or shutdown failed. Verify deployment configuration, Free-tier confirmation, database availability and schema compatibility.");
-  process.exitCode=1;
+  writeSync(2,"PMCP startup or shutdown failed. Verify deployment configuration, Free-tier confirmation, database availability and schema compatibility.\n");
+  process.exit(1);
 }
