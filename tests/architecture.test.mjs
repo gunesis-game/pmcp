@@ -49,7 +49,7 @@ test("implementation modules export one class; runtime import graph is acyclic",
 
 test("all entry point, source and test relative imports resolve, including erased type imports",()=>{
   const project=fileURLToPath(new URL("../",import.meta.url));
-  const sources=[resolve(project,"pmcp.ts")];
+  const sources=[resolve(project,"pmcp.ts"),resolve(project,"worker.ts")];
   for(const directory of ["src","tests"]){
     for(const entry of readdirSync(resolve(project,directory),{recursive:true,withFileTypes:true})){
       if(entry.isFile()&&/\.(?:ts|mjs)$/.test(entry.name))sources.push(resolve(entry.parentPath,entry.name));

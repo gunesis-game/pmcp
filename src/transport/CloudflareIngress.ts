@@ -1,0 +1,34 @@
+import { isIP } from "node:net";
+import type { WorkerInstance } from "../application/WorkerInstance.ts";
+
+type Environment=Readonly<Record<string,string|undefined>>;
+type EdgeRequest=Request & {readonly cf?:unknown};
+
+/** Public Cloudflare Fetch boundary. Peer is used for traffic limits, never OAuth identity.
+ * Cloudflare must supply the ingress metadata; no service bindings or alternate ingress.
+ */
+export class CloudflareIngress {
+  readonly #instance:Pick<WorkerInstance,"fetch">;
+  constructor(instance:Pick<WorkerInstance,"fetch">){this.#instance=instance;}
+  async fetch(request:EdgeRequest,env:Environment):Promise<Response>{
+    const reject=(status:number)=>new Response("Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
+    try{
+      if(request.signal.aborted||env.PMCP_FREE_TIER_VERIFIED!=="true")return reject(503);
+      const configured=new URL(env.PMCP_RESOURCE_URL??"");
+      if(configured.protocol!=="https:"||configured.pathname!=="/mcp"||configured.username||configured.password||configured.search||configured.hash)return reject(503);
+      const url=new URL(request.url);
+      if(url.origin!==configured.origin||url.hash||url.pathname.length+url.search.length>2048)return reject(400);
+      if(!["/mcp","/.well-known/oauth-protected-resource/mcp"].includes(url.pathname))return reject(404);
+      if(!["GET","POST","DELETE"].includes(request.method))return reject(405);
+      if(!request.cf||typeof request.cf!=="object"||Array.isArray(request.cf))return reject(503);
+      const ip=request.headers.get("cf-connecting-ip");
+      if(!ip||!isIP(ip)||ip.includes("%"))return reject(503);
+      // Same-zone Worker subrequests can change the IP. All marked subrequests
+      // share one conservative peer bucket, including cross-zone requests.
+      const peer=request.headers.has("cf-worker")||request.headers.has("x-real-ip")
+        ?"2a06:98c0:3600::103"
+        :isIP(ip)===6?new URL("http://["+ip+"]/").hostname.slice(1,-1):ip;
+      return await this.#instance.fetch(request,env,peer);
+    }catch{return reject(503);}
+  }
+}
