@@ -9,8 +9,8 @@ test("Cloudflare assertions require trusted edge audience, application claims an
   const issuer="https://test.cloudflareaccess.com",audience="a".repeat(64);
   const {privateKey,publicKey}=await generateKeyPair("RS256");
   const jwk={...await exportJWK(publicKey),kid:"test",alg:"RS256"};
-  const read=await TrustedJwt.principal(issuer,"reader"),write=await TrustedJwt.principal(issuer,"writer");
-  const verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions([read],[write])});
+  const read=await TrustedJwt.principal(issuer,"reader"),write=await TrustedJwt.principal(issuer,"writer"),both=await TrustedJwt.principal(issuer,"both");
+  const verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions([read,both],[write,both])});
   const original=globalThis.fetch;let calls=0;
   globalThis.fetch=async(url,options)=>{
     calls++;
@@ -26,7 +26,15 @@ test("Cloudflare assertions require trusted edge audience, application claims an
     await assert.rejects(verifier.verify(token,"b".repeat(64)));
     assert.equal(calls,0);
     assert.deepEqual((await verifier.verify(token,audience)).scopes,["pmcp:read"]);
+    // A previously admitted signed assertion and cached keys never substitute
+    // for a fresh trusted edge invocation. This is not live OAuth revocation.
+    await assert.rejects(verifier.verify(token,undefined),{message:"Invalid access token"});
+    await assert.rejects(verifier.verify(token,"b".repeat(64)),{message:"Invalid access token"});
+    assert.equal(calls,1);
+    assert.deepEqual((await verifier.verify(token,audience)).scopes,["pmcp:read"]);
     assert.deepEqual((await verifier.verify(await sign({sub:"writer"}),audience)).scopes,["pmcp:write"]);
+    assert.deepEqual((await verifier.verify(await sign({sub:"both"}),audience)).scopes,["pmcp:read","pmcp:write"]);
+    assert.deepEqual((await verifier.verify(await sign({scope:"pmcp:write"}),audience)).scopes,["pmcp:read"]);
     for(const claims of [{sub:"unknown",scope:"pmcp:write"},{sub:""},{type:"org"},{aud:["b".repeat(64)]},{aud:[audience,"b".repeat(64)]},{iss:"https://other.cloudflareaccess.com"},{exp:now-1},{iat:now+60}]){
       await assert.rejects(verifier.verify(await sign(claims),audience));
     }
