@@ -25,6 +25,10 @@ try{
   assert.equal(response.status,200);
   assert.equal(await response.text(),"Authenticated local acceptance passed.");
   console.log("Cloudflare local workerd: authenticated fixture passed; real OAuth, schema gate, SDK and Fetch adapter; simulated providers.");
+  const turso=await fetch("http://127.0.0.1:18766/turso",{signal:AbortSignal.timeout(15000)});
+  assert.equal(turso.status,200);
+  assert.equal(await turso.text(),"Turso SDK acceptance passed.");
+  console.log("Cloudflare local workerd: actual Turso Session SDK; simulated HTTP provider, read/write routing, schema, commit, rollback and uncertain commit rejection.");
   const cross=path=>fetch("http://127.0.0.1:18766/cross/"+path,{signal:AbortSignal.timeout(10000)});
   const expect=async(path,code)=>{
     const res=await cross(path);const body=await res.text();assert.equal(res.status,code,body);return {res,body};

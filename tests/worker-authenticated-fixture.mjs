@@ -1,5 +1,6 @@
 // Local-only fixture. Never deploy this entry point.
 import assert from "node:assert/strict";
+import {tursoAcceptance} from "./worker-turso-fixture.mjs";
 import {crossRequest} from "./worker-cross-request-fixture.mjs";
 import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import {PmcpApplication} from "../src/application/PmcpApplication.ts";
@@ -90,6 +91,10 @@ async function acceptance(){
 }
 
 export default {async fetch(request){
+ if(new URL(request.url).pathname==="/turso"){
+  try{await tursoAcceptance();return new Response("Turso SDK acceptance passed.");}
+  catch(error){console.error(error);return new Response("Turso SDK acceptance failed.",{status:500});}
+ }
  if(new URL(request.url).pathname.startsWith("/cross/"))return crossRequest(request);
  // Run sequentially within one actual workerd request context. Cross-context
  // caching and concurrency are separate acceptance targets.
