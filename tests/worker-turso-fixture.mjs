@@ -111,7 +111,7 @@ export async function tursoAcceptance(integrated=false){
    const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource,PMCP_OAUTH_ISSUER:issuer,PMCP_OAUTH_JWKS_URL:issuer+"/keys",
     PMCP_OAUTH_INTROSPECTION_URL:issuer+"/introspect",PMCP_OAUTH_INTROSPECTION_CLIENT_ID:"fixture",PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET:"synthetic",
     TURSO_DATABASE_URL:"turso://db.example",TURSO_AUTH_TOKEN:rw,TURSO_READ_ONLY_AUTH_TOKEN:ro,
-    PMCP_DB_MAX_TRANSACTIONS:"4",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
+    PMCP_DB_MAX_TRANSACTIONS:"5",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
    let id=0;
    const metrics=[];
    const send=async(method,params,authorized=true)=>{
@@ -151,6 +151,21 @@ export async function tursoAcceptance(integrated=false){
    const writeArgs={name:"write_knowledge",arguments:{operation:"create",markdown}};
    const forbidden=await send("tools/call",writeArgs);assert.equal(forbidden.result.isError,true);assert.match(forbidden.result.content[0].text,/^# Error: FORBIDDEN/);
    assert.equal(events.length,9);
+   // A larger valid publication exceeds the request allowance after staging
+   // writes, but before publication of the collection head.
+   const large="# Collection: oversized\nContexts: background\n\n## Context: background\n\nBackground.\n"+Array.from({length:8},(_,i)=>"\n## Section: item-"+i+"\n\nUnique payload "+i+".\n").join("");
+   const beforeExhaustion=events.length;
+   const limited=await send("tools/call",{name:"write_knowledge",arguments:{operation:"create",markdown:large}},"writer");
+   assert.equal(limited.result.isError,true);assert.match(limited.result.content[0].text,/^# Error: RESOURCE_LIMIT/);
+   const limitedEvents=events.slice(beforeExhaustion);
+   assert.equal(limitedEvents.length,25);
+   assert.deepEqual(limitedEvents.slice(-2).map(e=>e[1]),["ROLLBACK","close"]);
+   assert.ok(limitedEvents.some(e=>e[1].startsWith("INSERT INTO")));
+   assert.ok(limitedEvents.every(e=>e[0]==="rw"));
+   assert.ok(!limitedEvents.some(e=>e[1]==="COMMIT"));
+   assert.deepEqual(publication.committed,{});
+   assert.equal(sessions.size,0);
+   const afterExhaustion=events.length;
    const written=await send("tools/call",writeArgs,"writer");
    assert.equal(written.result.isError,undefined,JSON.stringify(written));
    const revision=publication.committed.collection_heads[0][1];
@@ -167,12 +182,12 @@ export async function tursoAcceptance(integrated=false){
    assert.ok(read.result.content[0].text.startsWith("# Collection: fixture@"+revision+"\n"));
    assert.match(read.result.content[0].text,/Login café\./);assert.match(read.result.content[0].text,/Background\./);
    const finalCount=events.length;
-   assert.ok(events.slice(9,beforeRead).every(e=>e[0]==="rw"));
+   assert.ok(events.slice(afterExhaustion,beforeRead).every(e=>e[0]==="rw"));
    assert.ok(events.slice(beforeRead).every(e=>e[0]==="ro"));
    const exhausted=await missing();assert.equal(exhausted.result.isError,true);assert.match(exhausted.result.content[0].text,/^# Error: RESOURCE_LIMIT/);
    assert.equal(events.length,finalCount);
    revoked=true;assert.equal((await send("tools/list")).status,401);
-   assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(checks,10);assert.equal(unexpected,0);
+   assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(checks,11);assert.equal(unexpected,0);
    assert.ok(events.slice(0,9).every(e=>e[0]==="ro"));
    // These are scenario-specific request counts, not provider billing meters.
    assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[2,5],[1,0],[1,0],[1,4],[1,0],[1,events.slice(9,beforeRead).length],[1,0],[1,events.slice(beforeRead).length],[1,0],[1,0]]);
