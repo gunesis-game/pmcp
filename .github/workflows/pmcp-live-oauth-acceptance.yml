@@ -1,0 +1,126 @@
+name: PMCP live OAuth staging probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  workspace:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: pmcp-live-oauth-acceptance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install verified native Node.js release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          tool_dir="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 'https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz' --output "$tool_dir/node.tar.xz"
+          echo "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864  $tool_dir/node.tar.xz" | sha256sum --check
+          tar -xJf "$tool_dir/node.tar.xz" -C "$tool_dir"
+          mkdir -p "$tool_dir/bin"
+          install -m 0755 "$tool_dir/node-v26.13.1-linux-x64/bin/node" "$tool_dir/bin/node"
+          echo "$tool_dir/bin" >> "$GITHUB_PATH"
+      - name: Install verified native pnpm release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          tool_dir="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 \
+            'https://github.com/pnpm/pnpm/releases/download/v12.24.0/pnpm-linux-x64.tar.gz' \
+            --output "$tool_dir/pnpm.tar.gz"
+          echo "1c67021e5203fb4c9cf11d9a4ade225417b299e6ef0316203e15b85cbe374585  $tool_dir/pnpm.tar.gz" | sha256sum --check
+          tar -xzf "$tool_dir/pnpm.tar.gz" -C "$tool_dir"
+          native="$(find "$tool_dir" -type f -name pnpm -print)"
+          test -f "$native"
+          mkdir -p "$tool_dir/bin"
+          install -m 0755 "$native" "$tool_dir/bin/pnpm"
+          echo "$tool_dir/bin" >> "$GITHUB_PATH"
+      - name: Verify pinned toolchain
+        run: |
+          test "$(node --version)" = "v26.13.1"
+          test "$(pnpm --version)" = "12.24.0"
+      - name: Require one manifest and committed workspace lockfile
+        run: |
+          test "$(git ls-files | grep -E '(^|/)package\.json$')" = package.json
+          test "$(git ls-files | grep -E '(^|/)pnpm-lock\.yaml$')" = pnpm-lock.yaml
+          test "$(git ls-files | grep -E '(^|/)pnpm-workspace\.yaml$')" = pnpm-workspace.yaml
+          test -s pnpm-lock.yaml
+      - name: Frozen install with release-age verification
+        run: pnpm install --frozen-lockfile
+      - name: Audit all dependencies
+        run: pnpm audit --audit-level high
+      - name: Test
+        run: pnpm test
+      - name: WorkOS staging discovery and introspection transport probe
+        env:
+          PMCP_OAUTH_INTROSPECTION_CLIENT_ID: ${{ secrets.PMCP_OAUTH_INTROSPECTION_CLIENT_ID }}
+          PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET: ${{ secrets.PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { TokenIntrospection } from './src/security/TokenIntrospection.ts';
+          import { randomUUID } from 'node:crypto';
+          const issuer = 'https://profound-luminance-04-staging.authkit.app';
+          const endpoint = issuer + '/oauth2/introspection';
+          const clientId = process.env.PMCP_OAUTH_INTROSPECTION_CLIENT_ID;
+          const clientSecret = process.env.PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET;
+          async function main() {
+            if (!clientId || !clientSecret) throw new Error('Missing staging credentials');
+            const json = async (url, options = {}) => {
+              const r = await fetch(url, {...options, redirect:'error', signal:AbortSignal.timeout(5000)});
+              if (!r.ok) { await r.body?.cancel(); throw new Error('HTTP ' + r.status); }
+              if (!/^application\\/(json|jwk-set\\+json)(;|$)/i.test(r.headers.get('content-type') ?? '')) {
+                await r.body?.cancel(); throw new Error('Unexpected content type');
+              }
+              const reader = r.body.getReader();
+              let size = 0; const chunks = [];
+              try {
+                while (true) {
+                  const {done,value} = await reader.read();
+                  if (done) break;
+                  size += value.length;
+                  if (size > 65536) throw new Error('Response exceeds limit');
+                  chunks.push(value);
+                }
+                return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              } finally { await reader.cancel(); }
+            };
+            const m = await json(issuer + '/.well-known/oauth-authorization-server');
+            for (const [key,value] of Object.entries({issuer, introspection_endpoint:endpoint,
+              jwks_uri:issuer+'/oauth2/jwks', authorization_endpoint:issuer+'/oauth2/authorize',
+              token_endpoint:issuer+'/oauth2/token', registration_endpoint:issuer+'/oauth2/register'})) {
+              if (m[key] !== value) throw new Error('Unexpected discovery field: '+key);
+            }
+            if (!m.code_challenge_methods_supported?.includes('S256') || m.client_id_metadata_document_supported !== true)
+              throw new Error('Missing MCP discovery capability');
+            const keys = await json(m.jwks_uri);
+            if (!Array.isArray(keys.keys) || !keys.keys.some(k => ['RSA','EC'].includes(k.kty)))
+              throw new Error('No candidate RSA or EC signing key');
+            console.log('PASS: discovery and candidate JWKS keys');
+            const token = 'pmcp-invalid-' + randomUUID();
+            let basic = false, post = false;
+            try {
+              const verifier = new TokenIntrospection({endpoint,clientId,clientSecret});
+              basic = (await verifier.active(token)) === false;
+            } catch { /* Report only fixed labels, never provider bodies. */ }
+            console.log('Existing PMCP Basic introspection rejects invalid token: '+(basic?'PASS':'FAIL'));
+            try {
+              const result = await json(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+                body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,token,token_type_hint:'access_token'})});
+              post = result.active === false;
+            } catch { /* No secrets or raw responses in logs. */ }
+            console.log('Documented WorkOS body authentication rejects invalid token: '+(post?'PASS':'FAIL'));
+            console.log('Positive token validation, credential authentication proof, revocation and user authorization NOT tested.');
+            if (!basic || !post) process.exitCode = 1;
+          }
+          main().catch(()=>{console.error('Staging probe failed; no provider response logged.');process.exitCode=1;});
+          NODE
+      - name: Verify dependency files unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
