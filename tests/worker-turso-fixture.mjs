@@ -23,8 +23,9 @@ export async function tursoAcceptance(integrated=false){
  const publication=new PublicationFixture();
  let serial=0,unexpected=0,failCommit=false;
  let jwk,token,writer,checks=0,keys=0,revoked=false;
+ const wire=[];
  const ok=(type,extra={})=>({type:"ok",response:{type,...extra}});
- globalThis.fetch=async(url,options)=>{
+ const provider=async(url,options)=>{
   try{
    const target=new URL(String(url));
    if(integrated&&target.href==="https://auth.example/keys"){keys++;return Response.json({keys:[jwk]});}
@@ -87,6 +88,16 @@ export async function tursoAcceptance(integrated=false){
    return new Response(entries.map(entry=>JSON.stringify(entry)).join("\n")+"\n",{headers:{"Content-Type":"application/x-ndjson"}});
   }catch(error){unexpected++;throw error;}
  };
+ globalThis.fetch=async(url,options)=>{
+  const target=new URL(String(url));
+  const response=await provider(url,options);
+  if(integrated){
+   // Responses are finite synthetic payloads. Clone only in the test harness.
+   const bytes=(await response.clone().arrayBuffer()).byteLength;
+   wire.push({kind:target.origin==="https://db.example"?"database":"oauth",requestBytes:new TextEncoder().encode(String(options?.body??"")).length,responseBytes:bytes});
+  }
+  return response;
+ };
  try{
   if(integrated){
    const resource="https://pmcp.example/mcp",issuer="https://auth.example";
@@ -102,12 +113,19 @@ export async function tursoAcceptance(integrated=false){
     TURSO_DATABASE_URL:"turso://db.example",TURSO_AUTH_TOKEN:rw,TURSO_READ_ONLY_AUTH_TOKEN:ro,
     PMCP_DB_MAX_TRANSACTIONS:"4",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
    let id=0;
+   const metrics=[];
    const send=async(method,params,authorized=true)=>{
+    const start=wire.length;
+    const started=performance.now();
     const request=new Request(resource,{method:"POST",headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(authorized?{Authorization:"Bearer "+(authorized==="writer"?writer:token)}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method,...(params?{params}:{})})});
     Object.defineProperty(request,"cf",{value:{}});
     const response=await worker.fetch(request,env);
     assert.equal(response.headers.get("cache-control"),"no-store");
     const body=await response.text();
+    const calls=wire.slice(start);
+    const record={operation:params?.name??method,status:response.status,oauth:calls.filter(c=>c.kind==="oauth").length,database:calls.filter(c=>c.kind==="database").length,
+     providerRequestBytes:calls.reduce((n,c)=>n+c.requestBytes,0),providerResponseBytes:calls.reduce((n,c)=>n+c.responseBytes,0),mcpResponseBytes:new TextEncoder().encode(body).length,localElapsedMs:Math.round(performance.now()-started)};
+    metrics.push(record);
     if(response.status!==200)return {status:response.status,body};
     const message=JSON.parse(response.headers.get("content-type").includes("text/event-stream")?body.split("\n").find(line=>line.startsWith("data: ")).slice(6):body);
     assert.equal(message.id,id);assert.equal(message.error,undefined);
@@ -156,7 +174,15 @@ export async function tursoAcceptance(integrated=false){
    revoked=true;assert.equal((await send("tools/list")).status,401);
    assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(checks,10);assert.equal(unexpected,0);
    assert.ok(events.slice(0,9).every(e=>e[0]==="ro"));
-   return;
+   // These are scenario-specific request counts, not provider billing meters.
+   assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[2,5],[1,0],[1,0],[1,4],[1,0],[1,events.slice(9,beforeRead).length],[1,0],[1,events.slice(beforeRead).length],[1,0],[1,0]]);
+   for(const metric of metrics){
+    assert.ok(metric.oauth+metric.database<=50,"Fixture operation exceeds conservative subrequest comparison threshold.");
+    assert.ok(metric.mcpResponseBytes<=1048576);
+    assert.ok(metric.providerResponseBytes<=1048576);
+    assert.ok(metric.providerRequestBytes<=1048576);
+   }
+   return metrics;
   }
   const db=new TursoKnowledgeDatabase(new TursoSessionClient({url:"turso://db.example",authToken:rw,readOnlyAuthToken:ro}));
   await new KnowledgeSchema().verifyExisting(db);

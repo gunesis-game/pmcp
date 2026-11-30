@@ -31,7 +31,11 @@ try{
   console.log("Cloudflare local workerd: actual Turso Session SDK; simulated HTTP provider, read/write routing, schema, commit, rollback and uncertain commit rejection.");
   const integrated=await fetch("http://127.0.0.1:18766/integrated",{signal:AbortSignal.timeout(15000)});
   assert.equal(integrated.status,200);
-  assert.equal(await integrated.text(),"Integrated production entry acceptance passed.");
+  const report=await integrated.json();
+  assert.equal(report.message,"Integrated production entry acceptance passed.");
+  assert.equal(report.metrics.length,11);
+  console.log("Integrated fixture resource profile (synthetic payload bytes, logical provider calls, local elapsed time; not billable usage):");
+  for(const metric of report.metrics)console.log(JSON.stringify(metric));
   console.log("Cloudflare local workerd: configured production entry, OAuth, MCP and actual Turso SDK; shared database budget, authenticated publication and retrieval, independent scopes and credential routing verified against simulated providers.");
   const cross=path=>fetch("http://127.0.0.1:18766/cross/"+path,{signal:AbortSignal.timeout(10000)});
   const expect=async(path,code)=>{
