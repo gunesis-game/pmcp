@@ -48,3 +48,22 @@ test("temporary authentication acceptance is bounded, defaults closed and never 
   assert.equal(starts,0);
  }finally{globalThis.fetch=original;}
 });
+
+test("temporary failure codes are fixed and absent deadline preserves normal closed response",async()=>{
+ const resource="https://pmcp.example/mcp",audience="a".repeat(64);
+ const env={PMCP_RESOURCE_URL:resource,PMCP_FREE_TIER_VERIFIED:"false",PMCP_AUTH_ACCEPTANCE_UNTIL:String(Date.now()+600000),PMCP_ACCESS_ISSUER:"https://test.cloudflareaccess.com",PMCP_ACCESS_AUDIENCE:audience,PMCP_READ_PRINCIPALS:"a".repeat(64),PMCP_WRITE_PRINCIPALS:""};
+ const edge=()=>Object.assign(new Request(resource,{headers:{host:"pmcp.example","cf-connecting-ip":"192.0.2.1"}}),{cf:{colo:"TEST"}});
+ const ingress=new CloudflareIngress({async fetch(){assert.fail("unexpected startup");}});
+ const check=async(request,config,expected,status=503)=>{
+  const response=await ingress.fetch(request,config);
+  assert.equal(response.status,status);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  assert.equal(await response.text(),expected);
+ };
+ await check(edge(),{...env,PMCP_AUTH_ACCEPTANCE_UNTIL:undefined},"Request unavailable.");
+ await check(edge(),{...env,PMCP_AUTH_ACCEPTANCE_UNTIL:"invalid"},"WINDOW_INACTIVE");
+ await check(edge(),{...env,PMCP_RESOURCE_URL:"invalid"},"CONFIG_UNAVAILABLE");
+ await check(new Request(resource),env,"INGRESS_UNAVAILABLE");
+ await check(edge(),{...env,PMCP_ACCESS_ISSUER:"invalid"},"CONFIG_UNAVAILABLE");
+ await check(edge(),env,"AUTH_DENIED",401);
+});

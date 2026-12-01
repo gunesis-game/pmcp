@@ -22,33 +22,36 @@ export class AuthenticationAcceptance {
   }
 
   async fetch(request:Request,env:Environment,peer:string,edgeAudience:unknown):Promise<Response>{
-    const response=(status:number)=>new Response(status===401?"Access denied.":"Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
+    const response=(status:number,stage="AUTH_UNAVAILABLE")=>new Response(status===401?"AUTH_DENIED":status===503?stage:"Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
     let release:(()=>Promise<void>)|undefined;
+    let stage="AUTH_UNAVAILABLE";
     try{
-      if(!AuthenticationAcceptance.enabled(env)||request.signal.aborted)return response(503);
+      if(!AuthenticationAcceptance.enabled(env)||request.signal.aborted)return response(503,"WINDOW_INACTIVE");
       const url=new URL(request.url);
       if(url.href!==env.PMCP_RESOURCE_URL||url.pathname!=="/mcp"||!["GET","POST"].includes(request.method))return response(405);
       if(hostHeaderValidationResponse(request,[url.host])||originValidationResponse(request,[]))return response(403);
       if(!(await this.#rate.ingress(peer)).allowed)return response(429);
       release=await this.#slots.authentication();
       if(!release)return response(429);
-      if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503);
+      if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503,"WINDOW_INACTIVE");
+      stage="CONFIG_UNAVAILABLE";
       const issuer=env.PMCP_ACCESS_ISSUER,audience=env.PMCP_ACCESS_AUDIENCE,read=env.PMCP_READ_PRINCIPALS,write=env.PMCP_WRITE_PRINCIPALS;
-      if(!issuer||!audience||typeof read!=="string"||typeof write!=="string")return response(503);
+      if(!issuer||!audience||typeof read!=="string"||typeof write!=="string")return response(503,stage);
       const key=JSON.stringify([issuer,audience,read,write,env.PMCP_AUTH_ACCEPTANCE_UNTIL]);
       if(this.#configuration!==key){
         this.#verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions(read?read.split(","):[],write?write.split(","):[])});
         this.#configuration=key;
       }
+      stage="AUTH_UNAVAILABLE";
       const identity=await this.#verifier!.verify(request.headers.get("cf-access-jwt-assertion")??"",edgeAudience);
-      if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503);
+      if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503,"WINDOW_INACTIVE");
       if(!(await this.#rate.operation(identity.principal,"acceptance")).allowed)return response(429);
       // Never parse the request body, invoke MCP methods, return raw claims,
       // expose credentials or suggest that knowledge admission is enabled.
       if(request.signal.aborted||!AuthenticationAcceptance.enabled(env)||identity.expiresAt<=Date.now()/1000)return response(503);
       return Response.json({authentication:"verified",read:identity.scopes.includes("pmcp:read"),write:identity.scopes.includes("pmcp:write"),knowledge:"disabled"},{headers:{"Cache-Control":"no-store"}});
     }catch(error){
-      return response(error instanceof OAuthError&&error.code===OAuthErrorCode.InvalidToken?401:503);
+      return response(error instanceof OAuthError&&error.code===OAuthErrorCode.InvalidToken?401:503,stage);
     }finally{await release?.();}
   }
 }
