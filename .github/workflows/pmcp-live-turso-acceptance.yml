@@ -1,6 +1,18 @@
 name: PMCP live Turso acceptance
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Acceptance scope (functional regression or live response loss)
+        type: choice
+        options:
+          - network-failure
+          - functional
+        default: network-failure
+      approve_probe_commit:
+        description: Approve one temporary probe commit and exact-row cleanup for network-failure mode
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -12,6 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Require explicit response-loss probe authorization
+        if: inputs.mode == 'network-failure' && !inputs.approve_probe_commit
+        run: exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
@@ -59,7 +74,8 @@ jobs:
         run: pnpm audit --audit-level high
       - name: Test
         run: pnpm test
-      - name: Live Turso acceptance (no persistent test knowledge)
+      - name: Live Turso functional regression (no persistent test knowledge)
+        if: inputs.mode == 'functional'
         env:
           TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
@@ -67,6 +83,13 @@ jobs:
         run: |
           node scripts/live-turso-readonly-probe.mjs
           node scripts/live-turso-acceptance.mjs
+      - name: Live Turso response-loss acceptance (temporary probe commit)
+        if: inputs.mode == 'network-failure' && inputs.approve_probe_commit
+        env:
+          TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+        run: node scripts/live-turso-network-acceptance.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   cleanup-git-workflow-history:
