@@ -14,12 +14,14 @@ let stage="configuration",fault=null,closing=null;
 const signal=AbortSignal.timeout(120000);
 const select="SELECT name FROM collections WHERE name=?";
 const recovery=process.env.PMCP_RECOVERY_PROBE_ID;
+const scope=process.env.PMCP_NETWORK_SCOPE;
 const prefix=recovery??("network-acceptance-"+randomUUID());
 const pre=prefix+"-pre",commit=prefix+"-commit";
 const budget=new DatabaseConsumptionBudget({transactions:12,statements:128,returnedRows:128,affectedRows:8,bytes:65536});
 try{
  const {TURSO_DATABASE_URL:url,TURSO_AUTH_TOKEN:authToken,TURSO_READ_ONLY_AUTH_TOKEN:readOnlyAuthToken}=process.env;
  assert.ok(url&&authToken&&readOnlyAuthToken);
+ assert.ok(recovery!==undefined?scope===undefined:scope==="network-failure"||scope==="commit-loss","Explicit acceptance scope required.");
  if(recovery!==undefined)assert.match(recovery,/^network-acceptance-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
  assert.equal(TursoSessionClient.endpoint(url),"https://pmcp-marchuanv.aws-eu-west-1.turso.io");
  const config={url,authToken,readOnlyAuthToken};
@@ -103,6 +105,7 @@ try{
   assert.equal(await inspect(pre),0);assert.equal(await inspect(commit),0);
  });
  console.log("Probe identifier (non-secret): "+prefix);
+ if(scope==="network-failure"){
  await step("remote pre-commit response interruption",async()=>{
   const {database,evidence}=target("pre");
   await assert.rejects(database.transaction(async tx=>{
@@ -114,6 +117,9 @@ try{
  });
  await step("independent pre-commit rollback visibility",async()=>assert.equal(await inspect(pre),0));
  await step("fresh writer admission after pre-commit response loss",verifyWriter);
+ }else{
+  await step("fresh writer admission before independent commit-loss test",verifyWriter);
+ }
  await step("remote commit response interruption and adapter retirement",async()=>{
   const {database,evidence}=target("commit");
   await assert.rejects(database.transaction(async tx=>{
@@ -133,7 +139,7 @@ try{
   // An absent row resolves the outcome but does not prove the lost-success case.
   assert.equal(present,1,"Commit success before response loss not established.");
  });
- console.log("Live response-loss acceptance passed; no probe rows remain.");
+ console.log(scope==="commit-loss"?"Independent commit-loss acceptance passed; no probe rows remain. Pre-commit cleanup remains a separate gate.":"Live response-loss acceptance passed; no probe rows remain.");
  }
 }catch{
  console.error("Live response-loss acceptance failed at stage: "+stage+". Probe identifier: "+(recovery!==undefined&&!/^network-acceptance-[0-9a-f-]{36}$/.test(prefix)?"invalid":prefix)+". Do not automatically retry; inspect the exact probe rows and remote state.");
