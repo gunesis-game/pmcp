@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { AuthenticationAcceptance } from "../security/AuthenticationAcceptance.ts";
 import type { WorkerInstance } from "../application/WorkerInstance.ts";
 
 type Environment=Readonly<Record<string,string|undefined>>;
@@ -9,11 +10,14 @@ type EdgeRequest=Request & {readonly cf?:unknown};
  */
 export class CloudflareIngress {
   readonly #instance:Pick<WorkerInstance,"fetch">;
+  readonly #acceptance=new AuthenticationAcceptance();
   constructor(instance:Pick<WorkerInstance,"fetch">){this.#instance=instance;}
   async fetch(request:EdgeRequest,env:Environment,edgeAudience?:unknown):Promise<Response>{
     const reject=(status:number)=>new Response("Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
     try{
-      if(request.signal.aborted||env.PMCP_FREE_TIER_VERIFIED!=="true")return reject(503);
+      if(request.signal.aborted)return reject(503);
+      const acceptance=AuthenticationAcceptance.enabled(env);
+      if(!acceptance&&env.PMCP_FREE_TIER_VERIFIED!=="true")return reject(503);
       const configured=new URL(env.PMCP_RESOURCE_URL??"");
       if(configured.protocol!=="https:"||configured.pathname!=="/mcp"||configured.username||configured.password||configured.search||configured.hash)return reject(503);
       const url=new URL(request.url);
