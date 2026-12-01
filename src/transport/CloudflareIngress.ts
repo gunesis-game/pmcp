@@ -28,6 +28,7 @@ export class CloudflareIngress {
       const peer=request.headers.has("cf-worker")||request.headers.has("x-real-ip")
         ?"2a06:98c0:3600::103"
         :isIP(ip)===6?new URL("http://["+ip+"]/").hostname.slice(1,-1):ip;
+      if(acceptance)return await this.#acceptance.fetch(request,env,peer,edgeAudience);
       return await this.#instance.fetch(request,env,peer,edgeAudience);
     }catch{return reject(503);}
   }

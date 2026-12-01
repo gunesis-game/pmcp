@@ -1,0 +1,54 @@
+import { CloudflareAssertionVerifier } from "./CloudflareAssertionVerifier.ts";
+import { IdentityPermissions } from "./IdentityPermissions.ts";
+import { RateLimiter } from "./RateLimiter.ts";
+import { ConcurrencyLimiter } from "./ConcurrencyLimiter.ts";
+import { OAuthError, OAuthErrorCode, hostHeaderValidationResponse, originValidationResponse } from "@modelcontextprotocol/server";
+
+type Environment=Readonly<Record<string,string|undefined>>;
+
+/** Temporary, disabled-by-default authentication acceptance. No database or MCP
+ * application dependency. Remove after the authorized live evidence collection. */
+export class AuthenticationAcceptance {
+  readonly #rate=new RateLimiter({ingressPerMinute:6,ingressGlobalPerMinute:30,principalPerMinute:6,operations:{}},128);
+  readonly #slots=new ConcurrencyLimiter({global:1,principal:1,ingress:2,authentication:1});
+  #configuration?:string;
+  #verifier?:CloudflareAssertionVerifier;
+
+  static enabled(env:Environment,now=Date.now()):boolean{
+    const value=env.PMCP_AUTH_ACCEPTANCE_UNTIL;
+    if(env.PMCP_FREE_TIER_VERIFIED!=="false"||typeof value!=="string"||!/^\d{13}$/.test(value))return false;
+    const until=Number(value);
+    return Number.isSafeInteger(now)&&until>now&&until-now<=900000;
+  }
+
+  async fetch(request:Request,env:Environment,peer:string,edgeAudience:unknown):Promise<Response>{
+    const response=(status:number)=>new Response(status===401?"Access denied.":"Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
+    let release:(()=>Promise<void>)|undefined;
+    try{
+      if(!AuthenticationAcceptance.enabled(env)||request.signal.aborted)return response(503);
+      const url=new URL(request.url);
+      if(url.href!==env.PMCP_RESOURCE_URL||url.pathname!=="/mcp"||request.method!=="POST")return response(405);
+      if(hostHeaderValidationResponse(request,[url.host])||originValidationResponse(request,[]))return response(403);
+      if(!(await this.#rate.ingress(peer)).allowed)return response(429);
+      release=await this.#slots.authentication();
+      if(!release)return response(429);
+      if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503);
+      const issuer=env.PMCP_ACCESS_ISSUER,audience=env.PMCP_ACCESS_AUDIENCE,read=env.PMCP_READ_PRINCIPALS,write=env.PMCP_WRITE_PRINCIPALS;
+      if(!issuer||!audience||typeof read!=="string"||typeof write!=="string")return response(503);
+      const key=JSON.stringify([issuer,audience,read,write,env.PMCP_AUTH_ACCEPTANCE_UNTIL]);
+      if(this.#configuration!==key){
+        this.#verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions(read?read.split(","):[],write?write.split(","):[])});
+        this.#configuration=key;
+      }
+      const identity=await this.#verifier!.verify(request.headers.get("cf-access-jwt-assertion")??"",edgeAudience);
+      if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503);
+      if(!(await this.#rate.operation(identity.principal,"acceptance")).allowed)return response(429);
+      // Never parse the request body, invoke MCP methods, return raw claims,
+      // expose credentials or suggest that knowledge admission is enabled.
+      if(request.signal.aborted||!AuthenticationAcceptance.enabled(env)||identity.expiresAt<=Date.now()/1000)return response(503);
+      return Response.json({authentication:"verified",read:identity.scopes.includes("pmcp:read"),write:identity.scopes.includes("pmcp:write"),knowledge:"disabled"},{headers:{"Cache-Control":"no-store"}});
+    }catch(error){
+      return response(error instanceof OAuthError&&error.code===OAuthErrorCode.InvalidToken?401:503);
+    }finally{await release?.();}
+  }
+}
