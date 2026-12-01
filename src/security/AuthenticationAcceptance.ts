@@ -27,7 +27,7 @@ export class AuthenticationAcceptance {
     try{
       if(!AuthenticationAcceptance.enabled(env)||request.signal.aborted)return response(503);
       const url=new URL(request.url);
-      if(url.href!==env.PMCP_RESOURCE_URL||url.pathname!=="/mcp"||request.method!=="POST")return response(405);
+      if(url.href!==env.PMCP_RESOURCE_URL||url.pathname!=="/mcp"||!["GET","POST"].includes(request.method))return response(405);
       if(hostHeaderValidationResponse(request,[url.host])||originValidationResponse(request,[]))return response(403);
       if(!(await this.#rate.ingress(peer)).allowed)return response(429);
       release=await this.#slots.authentication();

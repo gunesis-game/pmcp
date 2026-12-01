@@ -23,7 +23,9 @@ test("temporary authentication acceptance is bounded, defaults closed and never 
   for(const value of [undefined,"",String(now-1),String(now+3600000),"invalid"])assert.equal((await ingress.fetch(edge(),{...env,PMCP_AUTH_ACCEPTANCE_UNTIL:value},audience)).status,503);
   assert.equal(AuthenticationAcceptance.enabled({...env,PMCP_FREE_TIER_VERIFIED:"true"},now),false);
   assert.equal((await ingress.fetch(edge(assertion,"https://other.example/mcp"),env,audience)).status,400);
-  assert.equal((await ingress.fetch(edge(assertion,resource,"GET"),env,audience)).status,405);
+  assert.equal((await ingress.fetch(edge(assertion,resource,"DELETE"),env,audience)).status,405);
+  assert.equal((await ingress.fetch(edge(assertion,resource+"?probe=1","GET"),env,audience)).status,405);
+  assert.equal((await ingress.fetch(edge(assertion,resource,"GET"),{...env,PMCP_AUTH_ACCEPTANCE_UNTIL:undefined},audience)).status,503);
   assert.equal((await ingress.fetch(edge(assertion,resource,"POST",{"origin":"https://other.example"}),env,audience)).status,403);
   assert.equal((await ingress.fetch(edge(assertion,resource,"POST",{"cf-access-aud":audience}),env)).status,401);
   assert.equal((await ingress.fetch(edge(assertion,resource,"POST",{"host":"other.example"}),env,audience)).status,403);
@@ -38,6 +40,11 @@ test("temporary authentication acceptance is bounded, defaults closed and never 
   const writeOnly=await ingress.fetch(edge(),{...env,PMCP_READ_PRINCIPALS:"",PMCP_WRITE_PRINCIPALS:principal},audience);
   assert.equal(writeOnly.status,200);
   assert.deepEqual(await writeOnly.json(),{authentication:"verified",read:false,write:true,knowledge:"disabled"});
+  const browser=await ingress.fetch(edge(assertion,resource,"GET"),env,audience);
+  assert.equal(browser.status,200);
+  assert.equal(browser.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await browser.json(),{authentication:"verified",read:true,write:false,knowledge:"disabled"});
+  assert.equal((await ingress.fetch(edge(assertion,resource,"GET"),env)).status,401);
   assert.equal(starts,0);
  }finally{globalThis.fetch=original;}
 });
