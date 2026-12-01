@@ -14,7 +14,7 @@ test("temporary authentication acceptance is bounded, defaults closed and never 
  const jwk={...await exportJWK(publicKey),kid:"test",alg:"RS256"};
  const sign=async sub=>new SignJWT({iss:issuer,aud:[audience],sub,type:"app",iat:Math.floor(now/1000),exp:Math.floor(now/1000)+300}).setProtectedHeader({alg:"RS256",kid:"test"}).sign(privateKey);
  const assertion=await sign("operator"),unknown=await sign("unknown");
- const edge=(token=assertion,url=resource,method="POST",extra={})=>Object.assign(new Request(url,{method,headers:{"cf-connecting-ip":"192.0.2.1","cf-access-jwt-assertion":token,...extra},...(method==="POST"?{body:'{"method":"tools/call"}'}:{})}),{cf:{colo:"TEST"}});
+ const edge=(token=assertion,url=resource,method="POST",extra={})=>Object.assign(new Request(url,{method,headers:{"host":new URL(url).host,"cf-connecting-ip":"192.0.2.1","cf-access-jwt-assertion":token,...extra},...(method==="POST"?{body:'{"method":"tools/call"}'}:{})}),{cf:{colo:"TEST"}});
  let starts=0,calls=0;
  const ingress=new CloudflareIngress({async fetch(){starts++;throw Error("unexpected startup");}});
  const original=globalThis.fetch;
@@ -26,6 +26,7 @@ test("temporary authentication acceptance is bounded, defaults closed and never 
   assert.equal((await ingress.fetch(edge(assertion,resource,"GET"),env,audience)).status,405);
   assert.equal((await ingress.fetch(edge(assertion,resource,"POST",{"origin":"https://other.example"}),env,audience)).status,403);
   assert.equal((await ingress.fetch(edge(assertion,resource,"POST",{"cf-access-aud":audience}),env)).status,401);
+  assert.equal((await ingress.fetch(edge(assertion,resource,"POST",{"host":"other.example"}),env,audience)).status,403);
   assert.equal(calls,0);
   const request=edge();
   const result=await ingress.fetch(request,env,audience);
@@ -34,7 +35,9 @@ test("temporary authentication acceptance is bounded, defaults closed and never 
   assert.deepEqual(await result.json(),{authentication:"verified",read:true,write:false,knowledge:"disabled"});
   assert.equal(request.bodyUsed,false);
   assert.equal((await ingress.fetch(edge(unknown),env,audience)).status,401);
-  assert.equal((await ingress.fetch(edge(),{...env,PMCP_READ_PRINCIPALS:"",PMCP_WRITE_PRINCIPALS:principal},audience)).status,200);
+  const writeOnly=await ingress.fetch(edge(),{...env,PMCP_READ_PRINCIPALS:"",PMCP_WRITE_PRINCIPALS:principal},audience);
+  assert.equal(writeOnly.status,200);
+  assert.deepEqual(await writeOnly.json(),{authentication:"verified",read:false,write:true,knowledge:"disabled"});
   assert.equal(starts,0);
  }finally{globalThis.fetch=original;}
 });
