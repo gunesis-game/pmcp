@@ -12,3 +12,6 @@ allowBuilds:
 engineStrict: true
 saveExact: true
 ignoreWorkspaceCycles: false
+# GHSA-37g9-w4hg-h9qr: remove when upstream Miniflare pins an eligible fixed release.
+overrides:
+  'miniflare@5.20261116.0-beta>ws': 8.23.0

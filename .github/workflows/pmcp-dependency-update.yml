@@ -2,7 +2,7 @@ name: PMCP dependency update
 on:
   push:
     branches: [main]
-    paths: ['package.json']
+    paths: ['package.json', 'pnpm-workspace.yaml']
   workflow_dispatch:
 permissions:
   contents: read
