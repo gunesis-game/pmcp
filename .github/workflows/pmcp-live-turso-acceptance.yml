@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Acceptance scope (functional regression or live response loss)
+        description: Acceptance scope (recovery inspection, network failure, or functional regression)
         type: choice
         options:
+          - recovery
           - network-failure
           - functional
-          - recovery
-        default: network-failure
+        default: recovery
       recovery_probe_id:
         description: Exact failed network-acceptance probe identifier (recovery mode only)
         type: string
@@ -31,10 +31,14 @@ jobs:
     steps:
       - name: Require explicit response-loss probe authorization
         if: inputs.mode == 'network-failure' && !inputs.approve_probe_commit
-        run: exit 1
+        run: |
+          echo '::error::Network-failure mode requires explicit probe commit approval. Select recovery for inspection without mutation.'
+          exit 1
       - name: Require recovery identifier and prohibit probe commit approval
         if: inputs.mode == 'recovery' && (inputs.recovery_probe_id == '' || inputs.approve_probe_commit)
-        run: exit 1
+        run: |
+          echo '::error::Recovery requires the exact failed probe identifier and probe commit approval disabled.'
+          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
