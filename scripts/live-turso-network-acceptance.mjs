@@ -10,7 +10,7 @@ import {KnowledgeSchema} from "../src/storage/KnowledgeSchema.ts";
 import {KnowledgeFailure} from "../src/knowledge/KnowledgeFailure.ts";
 
 const originalFetch=globalThis.fetch;
-let stage="configuration",fault=null;
+let stage="configuration",fault=null,closing=null;
 const signal=AbortSignal.timeout(120000);
 const select="SELECT name FROM collections WHERE name=?";
 const recovery=process.env.PMCP_RECOVERY_PROBE_ID;
@@ -45,7 +45,7 @@ try{
   console.log("Recovery inspection passed; no test rows modified. This does not prove remote session termination or live response-loss acceptance.");
  }else{
  const target=(kind)=>{
-  const evidence={kind,attempts:0,responseReceived:false,rollback:"not attempted",close:"not attempted"};
+  const evidence={kind,attempts:0,responseReceived:false,rollback:"not attempted",close:"not attempted",closeRequests:0};
   let armed=false;
   const database=make(options=>{
    assert.equal(options.authToken,authToken);
@@ -73,8 +73,10 @@ try{
      return result;
     },
     async close(){
-     try{await session.close();evidence.close="accepted";}
+     closing=evidence;
+     try{await session.close();evidence.close="returned";}
      catch(error){evidence.close="failed";throw error;}
+     finally{closing=null;}
     }
    };
   });
@@ -83,6 +85,7 @@ try{
  // Only the targeted SDK operation loses its real HTTPS response. No synthetic
  // provider response, credential recording, retry or runtime transport change.
  globalThis.fetch=async(input,options)=>{
+  if(closing)closing.closeRequests++;
   const active=fault;
   if(!active)return originalFetch(input,options);
   active.attempts++;
@@ -107,7 +110,7 @@ try{
    await tx.query(select,[pre]);
   },signal),{message:"Database transaction unavailable."});
   assert.equal(evidence.attempts,1);assert.equal(evidence.responseReceived,true);
-  console.log("Pre-commit rollback: "+evidence.rollback+"; close: "+evidence.close);
+  console.log("Pre-commit rollback: "+evidence.rollback+"; close: "+evidence.close+"; HTTP requests during close: "+evidence.closeRequests);
  });
  await step("independent pre-commit rollback visibility",async()=>assert.equal(await inspect(pre),0));
  await step("fresh writer admission after pre-commit response loss",verifyWriter);
@@ -117,7 +120,7 @@ try{
    assert.equal(await tx.execute("INSERT INTO collections(name) VALUES (?)",[commit],1),1);
   },signal),error=>error instanceof KnowledgeFailure&&error.code==="UNAVAILABLE"&&error.problem==="Database publication outcome uncertain; verify current knowledge before retrying.");
   assert.equal(evidence.attempts,1);assert.equal(evidence.responseReceived,true);
-  console.log("Commit rollback: "+evidence.rollback+"; close: "+evidence.close);
+  console.log("Commit rollback: "+evidence.rollback+"; close: "+evidence.close+"; HTTP requests during close: "+evidence.closeRequests);
   await assert.rejects(database.transaction(()=>assert.fail("Retired adapter invoked work"),signal,"read"),{message:"Database transaction unavailable."});
  });
  await step("independent reconciliation and exact probe cleanup",async()=>{
