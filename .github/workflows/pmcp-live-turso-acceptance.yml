@@ -8,7 +8,12 @@ on:
         options:
           - network-failure
           - functional
+          - recovery
         default: network-failure
+      recovery_probe_id:
+        description: Exact failed network-acceptance probe identifier (recovery mode only)
+        type: string
+        required: false
       approve_probe_commit:
         description: Approve one temporary probe commit and exact-row cleanup for network-failure mode
         type: boolean
@@ -26,6 +31,9 @@ jobs:
     steps:
       - name: Require explicit response-loss probe authorization
         if: inputs.mode == 'network-failure' && !inputs.approve_probe_commit
+        run: exit 1
+      - name: Require recovery identifier and prohibit probe commit approval
+        if: inputs.mode == 'recovery' && (inputs.recovery_probe_id == '' || inputs.approve_probe_commit)
         run: exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -86,6 +94,14 @@ jobs:
       - name: Live Turso response-loss acceptance (temporary probe commit)
         if: inputs.mode == 'network-failure' && inputs.approve_probe_commit
         env:
+          TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+        run: node scripts/live-turso-network-acceptance.mjs
+      - name: Inspect failed probe and writer admission (no data mutation)
+        if: inputs.mode == 'recovery' && !inputs.approve_probe_commit
+        env:
+          PMCP_RECOVERY_PROBE_ID: ${{ inputs.recovery_probe_id }}
           TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}

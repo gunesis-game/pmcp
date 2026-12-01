@@ -13,12 +13,14 @@ const originalFetch=globalThis.fetch;
 let stage="configuration",fault=null;
 const signal=AbortSignal.timeout(120000);
 const select="SELECT name FROM collections WHERE name=?";
-const prefix="network-acceptance-"+randomUUID();
+const recovery=process.env.PMCP_RECOVERY_PROBE_ID;
+const prefix=recovery??("network-acceptance-"+randomUUID());
 const pre=prefix+"-pre",commit=prefix+"-commit";
 const budget=new DatabaseConsumptionBudget({transactions:12,statements:128,returnedRows:128,affectedRows:8,bytes:65536});
 try{
  const {TURSO_DATABASE_URL:url,TURSO_AUTH_TOKEN:authToken,TURSO_READ_ONLY_AUTH_TOKEN:readOnlyAuthToken}=process.env;
  assert.ok(url&&authToken&&readOnlyAuthToken);
+ if(recovery!==undefined)assert.match(recovery,/^network-acceptance-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
  assert.equal(TursoSessionClient.endpoint(url),"https://pmcp-marchuanv.aws-eu-west-1.turso.io");
  const config={url,authToken,readOnlyAuthToken};
  const make=(factory)=>new BoundedKnowledgeDatabase(
@@ -31,6 +33,17 @@ try{
   return rows.length;
  },signal,"read");
  const step=async(name,work)=>{stage=name;signal.throwIfAborted();await work();console.log("PASS: "+name);};
+ const verifyWriter=async()=>make().transaction(async tx=>assert.equal((await tx.query("SELECT 1 AS ok"))[0]?.ok,1),signal,"write");
+ if(recovery!==undefined){
+  await step("recovery strict existing schema verification",async()=>new KnowledgeSchema().verifyExisting(independent,signal));
+  console.log("Recovery probe identifier: "+prefix);
+  let preCount,commitCount;
+  await step("recovery pre-commit row inspection",async()=>{preCount=await inspect(pre);console.log("Pre-commit probe row count: "+preCount);});
+  await step("recovery commit row inspection",async()=>{commitCount=await inspect(commit);console.log("Commit probe row count: "+commitCount);});
+  await step("recovery fresh writer admission (no mutation)",verifyWriter);
+  await step("recovery both probe rows absent",async()=>{assert.equal(preCount,0);assert.equal(commitCount,0);});
+  console.log("Recovery inspection passed; no test rows modified. This does not prove remote session termination or live response-loss acceptance.");
+ }else{
  const target=(kind)=>{
   const evidence={kind,attempts:0,responseReceived:false,rollback:"not attempted",close:"not attempted"};
   let armed=false;
@@ -87,7 +100,7 @@ try{
   assert.equal(await inspect(pre),0);assert.equal(await inspect(commit),0);
  });
  console.log("Probe identifier (non-secret): "+prefix);
- await step("remote pre-commit response interruption and rollback visibility",async()=>{
+ await step("remote pre-commit response interruption",async()=>{
   const {database,evidence}=target("pre");
   await assert.rejects(database.transaction(async tx=>{
    assert.equal(await tx.execute("INSERT INTO collections(name) VALUES (?)",[pre],1),1);
@@ -95,10 +108,9 @@ try{
   },signal),{message:"Database transaction unavailable."});
   assert.equal(evidence.attempts,1);assert.equal(evidence.responseReceived,true);
   console.log("Pre-commit rollback: "+evidence.rollback+"; close: "+evidence.close);
-  assert.equal(await inspect(pre),0);
-  // A new write transaction can acquire the provider writer slot.
-  await independent.transaction(async tx=>assert.equal((await tx.query("SELECT 1 AS ok"))[0]?.ok,1),signal);
  });
+ await step("independent pre-commit rollback visibility",async()=>assert.equal(await inspect(pre),0));
+ await step("fresh writer admission after pre-commit response loss",verifyWriter);
  await step("remote commit response interruption and adapter retirement",async()=>{
   const {database,evidence}=target("commit");
   await assert.rejects(database.transaction(async tx=>{
@@ -119,7 +131,8 @@ try{
   assert.equal(present,1,"Commit success before response loss not established.");
  });
  console.log("Live response-loss acceptance passed; no probe rows remain.");
+ }
 }catch{
- console.error("Live response-loss acceptance failed at stage: "+stage+". Probe identifier: "+prefix+". Do not automatically retry; inspect the exact probe rows and remote state.");
+ console.error("Live response-loss acceptance failed at stage: "+stage+". Probe identifier: "+(recovery!==undefined&&!/^network-acceptance-[0-9a-f-]{36}$/.test(prefix)?"invalid":prefix)+". Do not automatically retry; inspect the exact probe rows and remote state.");
  process.exitCode=1;
 }finally{globalThis.fetch=originalFetch;}
