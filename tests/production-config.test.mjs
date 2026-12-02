@@ -19,5 +19,6 @@ test("production Worker configuration is dedicated and fails closed by default",
  const grants=new IdentityPermissions(config.vars.PMCP_READ_PRINCIPALS.split(","),config.vars.PMCP_WRITE_PRINCIPALS.split(","));
  assert.deepEqual(grants.forPrincipal("dbfe8583ed99d9b8df592520ce0a1f34423542fbf5bc3bd5d63c4c79f9d1039e"),["pmcp:read","pmcp:write"]);
  assert.deepEqual(grants.forPrincipal("0".repeat(64)),[]);
- assert.deepEqual(Object.keys(config).sort(),["name","main","compatibility_date","compatibility_flags","workers_dev","preview_urls","routes","vars"].sort());
+ assert.deepEqual(config.observability,{redact_query_string:true});
+ assert.deepEqual(Object.keys(config).sort(),["name","main","compatibility_date","compatibility_flags","workers_dev","preview_urls","observability","routes","vars"].sort());
 });
