@@ -2,7 +2,21 @@ name: PMCP CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'spec/canonical-markdown.md'
+      - 'spec/operational-contract.md'
+      - 'spec/public-responses.md'
+      - 'spec/request-validation.md'
+      - 'spec/security.md'
   pull_request:
+    paths-ignore:
+      - 'README.md'
+      - 'spec/canonical-markdown.md'
+      - 'spec/operational-contract.md'
+      - 'spec/public-responses.md'
+      - 'spec/request-validation.md'
+      - 'spec/security.md'
   workflow_dispatch:
 permissions:
   contents: read
