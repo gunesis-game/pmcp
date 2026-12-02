@@ -39,5 +39,13 @@ test("Cloudflare assertions require trusted edge audience, application claims an
       await assert.rejects(verifier.verify(await sign(claims),audience));
     }
     assert.equal(calls,1);
+    for(const claims of [{nbf:now+60},{iat:now+300,exp:now+300},{iat:now+301,exp:now+300},{iat:now-0.5},{exp:now+300.5}]){
+      await assert.rejects(verifier.verify(await sign(claims),audience),{message:"Invalid access token"});
+    }
+    const {privateKey:otherKey}=await generateKeyPair("RS256");
+    const forged=await new SignJWT({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now,exp:now+300})
+      .setProtectedHeader({alg:"RS256",kid:"test"}).sign(otherKey);
+    await assert.rejects(verifier.verify(forged,audience),{message:"Invalid access token"});
+    assert.equal(calls,1);
   }finally{globalThis.fetch=original;}
 });
