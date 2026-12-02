@@ -76,10 +76,11 @@ test("temporary key retrieval failures disclose only fixed stage codes",async t=
  const assertion=await new SignJWT({iss:issuer,aud:[audience],sub:"operator",type:"app",iat:now,exp:now+300}).setProtectedHeader({alg:"RS256",kid:"test"}).sign(privateKey);
  const env={PMCP_RESOURCE_URL:resource,PMCP_FREE_TIER_VERIFIED:"false",PMCP_AUTH_ACCEPTANCE_UNTIL:String(Date.now()+600000),PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,PMCP_READ_PRINCIPALS:principal,PMCP_WRITE_PRINCIPALS:""};
  let provider;
- t.mock.method(globalThis,"fetch",async url=>{assert.equal(String(url),issuer+"/cdn-cgi/access/certs");return provider();});
+ t.mock.method(globalThis,"fetch",async (url,options)=>{assert.equal(String(url),issuer+"/cdn-cgi/access/certs");assert.equal(options.redirect,"manual");return provider();});
  for(const [supply,expected] of [
   [()=>{throw Error("private provider detail");},"KEY_FETCH_UNAVAILABLE"],
   [()=>new Response("private provider detail",{status:503}),"KEY_RESPONSE_UNAVAILABLE"],
+  [()=>new Response(null,{status:302,headers:{Location:"https://untrusted.example/keys"}}),"KEY_RESPONSE_UNAVAILABLE"],
   [()=>new Response("invalid private detail",{headers:{"Content-Type":"application/json"}}),"KEY_DECODE_UNAVAILABLE"]
  ]){
   provider=supply;

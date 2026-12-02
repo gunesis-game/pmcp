@@ -82,13 +82,13 @@ test("JWKS retrieval rejects oversized and ambiguous responses before signature 
   ()=>Response.json({keys:[jwk],padding:"x".repeat(65536)}),
   ()=>new Response('{"keys":[],"keys":'+JSON.stringify([jwk])+'}',{headers:{"Content-Type":"application/json"}}),
   ()=>Response.json({keys:Array.from({length:65},()=>jwk)}),
-  ()=>new Response("redirect",{status:302}),
+  ()=>new Response("redirect",{status:302,headers:{Location:"https://untrusted.example/keys"}}),
   ()=>Response.json({keys:[jwk]})
  ];
  let checks=0;
  t.mock.method(globalThis,"fetch",async(url,options)=>{
   assert.equal(String(url),issuer+"/keys");
-  assert.equal(options.redirect,"error");
+  assert.equal(options.redirect,"manual");
   assert.equal(options.cache,"no-store");
   return responses.shift()();
  });

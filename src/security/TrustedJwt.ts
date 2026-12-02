@@ -25,7 +25,9 @@ export class TrustedJwt {
   async #fetchKeys(url:string,options:{headers:Headers;method:"GET";redirect:"manual";signal:AbortSignal}):Promise<Response>{
     const signal=options.signal;
     this.#observe?.("KEY_FETCH");
-    const response=await fetch(url,{...options,redirect:"error",cache:"no-store"});
+    // Older Workers compatibility dates do not enable redirect:error. Manual
+    // mode never follows redirects; the exact 200 check below rejects every 3xx.
+    const response=await fetch(url,{...options,redirect:"manual",cache:"no-store"});
     signal.throwIfAborted();
     this.#observe?.("KEY_RESPONSE");
     const limit=65536;

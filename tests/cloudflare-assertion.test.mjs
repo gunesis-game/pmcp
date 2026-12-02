@@ -15,7 +15,7 @@ test("Cloudflare assertions require trusted edge audience, application claims an
   globalThis.fetch=async(url,options)=>{
     calls++;
     assert.equal(String(url),issuer+"/cdn-cgi/access/certs");
-    assert.equal(options.redirect,"error");
+    assert.equal(options.redirect,"manual");
     return Response.json({keys:[jwk]});
   };
   const now=Math.floor(Date.now()/1000);
