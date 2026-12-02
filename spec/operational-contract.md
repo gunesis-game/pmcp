@@ -343,3 +343,22 @@ Reviewed actual CloudflareAssertionVerifier, TrustedJwt, IdentityPermissions and
 ### Phase 72 regression acceptance — 2026-12-02
 
 Actual CI [46923706972, workspace 143612282859](https://github.com/gunesis-game/pmcp/actions/runs/46923706972/job/143612282859) on 170b1164392cfd1793c4fe93482310cabdca8d15 independently verified 223/223 tests, zero failures, clean dependency audit, expanded Cloudflare assertion rejection test, all integrated local workerd checks and production Wrangler dry run at unchanged 1195.01 KiB / 247.68 KiB gzip. Six new negative cases within the existing test passed, including unrelated RSA signature, future nbf and invalid temporal claims, without extra JWKS retrieval. Close this test-only slice; no new live authentication or deployment identity review needed because production implementation is unchanged. Local simulated-provider acceptance does not establish provider revocation, assertion lifetime maximum, billing enforcement or abandoned-session cleanup. Preserve binding no Turso contact and PMCP_FREE_TIER_VERIFIED=false. Avoid speculative further hardening solely to defer explicit unresolved provider acceptance decisions.
+
+
+### Phase 73 consolidated acceptance decision register — 2026-12-02
+
+Current implementation accepted at repository/local-runtime scope (Phase 72, 223/223 tests); last materially changed production deployment identity accepted within operator dashboard evidence (Phase 71). No further concrete implementation defect identified in the completed targeted reviews. Do not manufacture peripheral changes to defer remaining decisions. Preserve historical evidence and superseding operator decisions.
+
+Open decision register:
+
+| Requirement | Disposition and closure condition |
+| --- | --- |
+| Effective compatibility date and alternate endpoints | Committed 2026-11-16, workers_dev=false, preview_urls=false verified; effective values not captured. Accept only targeted new read-only evidence; no repeat comprehensive inventory. |
+| Live discovery interception following origin route hardening | Local production fixture accepted, live behavior not independently exercised after change. Retain evidence limitation; no renewed acceptance window without explicit approval. |
+| Grant-specific Managed OAuth revocation | Blocked: no established narrowly scoped supported procedure. Do not equate registration deletion, session-wide revocation, policy refresh or token expiry with grant-specific revocation. |
+| Revoked access and refresh credential rejection | Blocked separately: requires observable rejection of previously issued credentials, distinct from renewed authorization. Generic local OAuth fixtures do not establish native provider behavior. |
+| Bounded abandoned precommit session/writer-lock cleanup | Actual immediate writer admission failure followed by verified eventual recovery. No established deployed upper bound. Do not repeat fault injection, extend deadline to hide failure, reuse stale batons or bypass SDK. Closure requires materially new non-contact evidence or explicit narrow operator amendment accepting availability risk, preserving atomicity, uncertain-commit handling, independent reconciliation and existing limits. |
+| Hard provider zero-cost enforcement | Free subscriptions, no Turso payment method and application allocations established; actual Turso overages=false and Free seat-exhaustion financial behavior not established. Instance-local budgets are not hard account caps. Closure requires sufficient authorized evidence or explicit contract revision; no assumed waiver or paid configuration. |
+| Production activation | Prohibited until applicable acceptance conditions satisfied and separate explicit operator authorization. |
+
+No communication with Turso, including indirect outreach or requests that operator contact Turso. No new management credentials, billing mutations, infrastructure, repeated probes or comprehensive dashboard review. A generic continue instruction is not an acceptance waiver, activation authorization or consent to provider mutations. Where no material independent task remains, report the genuine blocker and stop rather than repeat closed investigations or create gratuitous commits. PMCP_FREE_TIER_VERIFIED=false remains binding. This register is evidence consolidation, not an amendment to any security or financial requirement.
