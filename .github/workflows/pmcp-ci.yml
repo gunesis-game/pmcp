@@ -79,6 +79,8 @@ jobs:
           output="$(mktemp -d)"
           trap 'rm -rf "$output"' EXIT
           pnpm exec wrangler deploy --dry-run --config wrangler.json --outdir "$output"
+      - name: Probe synthetic observability configurations without deploying
+        run: node scripts/wrangler-observability-probe.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   cleanup-git-workflow-history:
