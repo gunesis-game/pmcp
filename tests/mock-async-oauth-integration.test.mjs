@@ -5,9 +5,13 @@ import {MockBrowserTransaction} from "./fixtures/mock-browser-transaction.mjs";
 import {MockAsyncBrowserTransaction} from "./fixtures/mock-async-browser-transaction.mjs";
 import {MockOAuthTransport} from "./fixtures/mock-oauth-transport.mjs";
 import {s256} from "./fixtures/mock-web-crypto-pkce.mjs";
+import {generateKeyPair,exportJWK,SignJWT} from "jose";
+import {CloudflareAssertionVerifier} from "../src/security/CloudflareAssertionVerifier.ts";
+import {IdentityPermissions} from "../src/security/IdentityPermissions.ts";
+import {TrustedJwt} from "../src/security/TrustedJwt.ts";
 const resource="https://pmcp.gunesis.net/mcp";
 function storage(){const map=new Map();return {map,getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};}
-function fixture(){
+function fixture(admission){
  let now=1000,revoked=false,expectedChallenge;
  const local=storage(),session=storage(),calls=[];
  const clock=()=>now,deadline=500000,locks={request:async(k,o,fn)=>fn({name:k})};
@@ -22,7 +26,11 @@ function fixture(){
   }
   if(kind==="bearer"){
    assert.equal(data.credentials,"omit");assert.equal(data.redirect,"error");
-   return !revoked&&data.authorization==="Bearer synthetic-original-access"?envelope(200,"AUTH_VERIFIED",{assertionVerified:true}):envelope(401,"INVALID_TOKEN",{bearerRejection:true});
+   if(revoked||data.authorization!=="Bearer synthetic-original-access")return envelope(401,"INVALID_TOKEN",{bearerRejection:true});
+   // No positive envelope without actual independently verified admission.
+   if(!admission)return envelope(503,"ADMISSION_UNAVAILABLE");
+   if(!await admission())return envelope(503,"ADMISSION_UNAVAILABLE");
+   return envelope(200,"AUTH_VERIFIED",{assertionVerified:true});
   }
   if(kind==="revoke"){assert.equal(data.token,"synthetic-original-refresh");revoked=true;return envelope(200,"");}
   if(kind==="refresh"){assert.equal(data.refresh_token,"synthetic-original-refresh");return envelope(400,JSON.stringify({error:"invalid_grant"}));}
@@ -46,14 +54,68 @@ async function begin(f,m=f.make()){
  const p=await m.beginAsync(true);assert.ok(p);f.challenge(p.code_challenge);
  return {m,url:resource+"?code=synthetic-code&state="+p.state};
 }
-test("async mock fresh callback exchanges once and retains exact original credential sequence",async()=>{
- const f=fixture(),{url}=await begin(f),m=f.make();
- assert.equal(await m.callback(url,true,u=>u===resource),"issued");
- assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
- assert.equal(await m.baseline(),"baseline-passed");
- assert.equal(await m.revoke(true),"revocation-acknowledged");assert.equal(await m.replay(),"passed");
- assert.deepEqual(f.calls,["register","exchange","bearer","bearer","bearer","revoke","bearer","refresh"]);
- assert.deepEqual([...f.local.map.values()],["consumed"]);assert.equal(f.session.map.size,0);
+test("async mock fresh callback and original credential sequence require cryptographic admission",async t=>{
+ const issuer="https://test.cloudflareaccess.com",audience="a".repeat(64);
+ const {privateKey,publicKey}=await generateKeyPair("RS256");
+ const {privateKey:wrongKey}=await generateKeyPair("RS256");
+ const jwk={...await exportJWK(publicKey),kid:"synthetic",alg:"RS256"};
+ const principal=await TrustedJwt.principal(issuer,"reader");
+ const verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions([principal],[])});
+ const originalFetch=globalThis.fetch;
+ let keyRequests=0;
+ globalThis.fetch=async(url,options)=>{
+  assert.equal(String(url),issuer+"/cdn-cgi/access/certs");
+  assert.equal(options.redirect,"manual");
+  keyRequests++;
+  return Response.json({keys:[jwk]});
+ };
+ try{
+  const now=Math.floor(Date.now()/1000);
+  const sign=(claims={},key=privateKey)=>new SignJWT({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now-60,exp:now+300,...claims})
+   .setProtectedHeader({alg:"RS256",kid:"synthetic"}).sign(key);
+  const valid=await sign();
+  const cases=[
+   ["valid",valid,audience,true],
+   ["invalid signature",await sign({},wrongKey),audience,false],
+   ["wrong signed audience",await sign({aud:["b".repeat(64)]}),audience,false],
+   ["wrong issuer",await sign({iss:"https://other.cloudflareaccess.com"}),audience,false],
+   ["expired",await sign({exp:now-1}),audience,false],
+   ["unapproved principal",await sign({sub:"unknown"}),audience,false],
+   ["missing trusted audience",valid,undefined,false],
+   ["wrong trusted audience",valid,"b".repeat(64),false]
+  ];
+  for(const [name,assertion,edgeAudience,expected] of cases){
+   await t.test(name,async()=>{
+    let admitted=0,refused=0;
+    const f=fixture(async()=>{
+     const request=new Request(resource,{headers:{"cf-access-aud":audience,"cf-access-authenticated-user-email":"reader@example.invalid","cf-access-jwt-assertion":assertion}});
+     let identity;
+     try{identity=await verifier.verify(request.headers.get("cf-access-jwt-assertion"),edgeAudience);}
+     catch(error){assert.equal(error.message,"Invalid access token");refused++;return false;}
+     assert.equal(identity.principal,principal);
+     assert.deepEqual(identity.scopes,["pmcp:read"]);
+     admitted++;return true;
+    });
+    const {url}=await begin(f),m=f.make();
+    assert.equal(await m.callback(url,true,u=>u===resource),"issued");
+    assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+    assert.equal(await m.baseline(),expected?"baseline-passed":"containment-required");
+    assert.equal(admitted,expected?1:0);
+    assert.equal(refused,expected?0:1);
+    assert.deepEqual(f.calls,["register","exchange","bearer","bearer","bearer"]);
+    if(expected){
+     assert.equal(await m.revoke(true),"revocation-acknowledged");
+     assert.equal(await m.replay(),"passed");
+     assert.deepEqual(f.calls,["register","exchange","bearer","bearer","bearer","revoke","bearer","refresh"]);
+    }else{
+     assert.equal(await m.replay(),"blocked");
+    }
+    assert.deepEqual([...f.local.map.values()],["consumed"]);
+    assert.equal(f.session.map.size,0);
+   });
+  }
+  assert.equal(keyRequests,1);
+ }finally{globalThis.fetch=originalFetch;}
 });
 test("async preparation owns stage and cancellation excludes late storage writes",async()=>{
  const f=fixture(),d=deferred(),m=f.make(d.api),c=new AbortController();
