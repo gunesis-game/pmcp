@@ -45,16 +45,24 @@ export class MockAsyncBrowserTransaction {
  async consume(href,cleanup,authorized,expectedState,signal){
   // Even a storage exception must not prevent immediate attempted URL cleanup.
   let raw,cleared=false,clean=false,claimed=false;
+  try{raw=this.#session.getItem(transaction);}catch{}
   try{
-   raw=this.#session.getItem(transaction);
    if(raw&&this.#marked()){
     // Spend the persistent nonsecret marker before attempting physical erasure.
     this.#local.setItem(attempt,"consumed");
     claimed=this.#local.getItem(attempt)==="consumed";
    }
+  }catch{}
+  // A marker failure must not prevent independent session invalidation.
+  try{
    this.#session.removeItem(transaction);
    cleared=this.#session.getItem(transaction)===null;
   }catch{}
+  // If both primary operations fail, attempt a nonsecret tombstone.
+  // Never treat this fallback as successful admission or physical erasure.
+  if(!claimed&&!cleared){
+   try{this.#session.setItem(transaction,"invalidated");}catch{}
+  }
   try{clean=cleanup(resource)===true;}catch{}
   try{
    if(signal?.aborted||!cleared||!clean||!claimed||authorized!==true||!raw||typeof href!=="string"||href.length>16384||!href.startsWith(resource+"?"))return;

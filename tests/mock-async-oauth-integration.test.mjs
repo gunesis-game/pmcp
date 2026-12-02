@@ -172,3 +172,38 @@ test("failed physical removal spends marker and prevents later callback exchange
  assert.equal(f.session.map.size,0);
  assert.deepEqual(f.calls,["register"]);
 });
+
+test("marker invalidation failure cannot suppress independent transaction removal",async()=>{
+ const f=fixture(),{url}=await begin(f),write=f.local.setItem;
+ f.local.setItem=()=>{throw Error("synthetic marker failure");};
+ let cleaned=0;
+ assert.equal(await f.make().callback(url,true,()=>{cleaned++;return true;}),"callback-rejected");
+ assert.equal(cleaned,1);assert.equal(f.session.map.size,0);
+ f.local.setItem=write;
+ assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+ assert.deepEqual(f.calls,["register"]);
+});
+test("dual primary storage failure attempts nonsecret transaction tombstone",async()=>{
+ const f=fixture(),{url}=await begin(f),write=f.local.setItem,remove=f.session.removeItem;
+ f.local.setItem=()=>{throw Error("synthetic marker failure");};
+ f.session.removeItem=()=>{throw Error("synthetic removal failure");};
+ assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+ assert.deepEqual([...f.session.map.values()],["invalidated"]);
+ f.local.setItem=write;f.session.removeItem=remove;
+ assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+ assert.equal(f.session.map.size,0);assert.deepEqual(f.calls,["register"]);
+});
+test("total persistent invalidation failure rejects current callback without claiming erasure",async()=>{
+ const f=fixture(),{url}=await begin(f);
+ const before=[...f.session.map.values()];
+ const fail=()=>{throw Error("synthetic persistent storage failure");};
+ f.local.setItem=fail;f.session.removeItem=fail;f.session.setItem=fail;
+ let cleaned=0;
+ const m=f.make();
+ assert.equal(await m.callback(url,true,()=>{cleaned++;return true;}),"callback-rejected");
+ assert.equal(cleaned,1);assert.equal(m.unknownGrant,false);
+ assert.deepEqual([...f.session.map.values()],before);
+ assert.deepEqual([...f.local.map.values()],["attempted"]);
+ assert.deepEqual(f.calls,["register"]);
+ // A later document after storage recovery cannot be proven safe here.
+});
