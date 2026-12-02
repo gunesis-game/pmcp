@@ -13,37 +13,60 @@ export class MockAsyncBrowserTransaction {
  }
  #marked(){return this.#local.getItem(attempt)==="attempted";}
  #live(until){return Number.isSafeInteger(until)&&until<=this.#deadline&&this.#clock()<until&&until<=this.#clock()+300000;}
- async prepare({state,verifier,clientId},authorized,signal,deadline=this.#deadline){
+ async prepare({state,verifier,clientId},authorized,signal,deadline=this.#deadline,staged=false){
   try{
    const until=Math.min(this.#clock()+300000,this.#deadline,deadline);
    if(signal?.aborted||authorized!==true||!this.#marked()||!this.#live(until)||!hex(state)||!hex(verifier)||!client(clientId)||this.#session.getItem(transaction)!==null)return false;
    const digest=await s256(verifier,this.#crypto);
    if(signal?.aborted||!challenge(digest)||!this.#live(until)||!this.#marked()||this.#session.getItem(transaction)!==null)return false;
-   const raw=JSON.stringify({state,verifier,challenge:digest,clientId,until});
+   const raw=JSON.stringify({state,verifier,challenge:digest,clientId,until,ready:!staged});
    this.#session.setItem(transaction,raw);
-   return this.#session.getItem(transaction)===raw;
+   return !signal?.aborted&&this.#session.getItem(transaction)===raw;
   }catch{return false;}
+ }
+ // Commit is synchronous: only the owning preparation can publish a staged record.
+ commit(state,signal){
+  try{
+   if(signal?.aborted||!this.#marked())return false;
+   const raw=this.#session.getItem(transaction);
+   const data=new StrictJson().decode(raw,2048);
+   if(data.ready!==false||data.state!==state||!this.#live(data.until))return false;
+   const ready=JSON.stringify({...data,ready:true});
+   this.#session.setItem(transaction,ready);
+   if(signal?.aborted||this.#session.getItem(transaction)!==ready){
+    this.#local.setItem(attempt,"consumed");return false;
+   }
+   return true;
+  }catch{
+   try{this.#local.setItem(attempt,"consumed");}catch{}
+   return false;
+  }
  }
  async consume(href,cleanup,authorized,expectedState,signal){
   // Even a storage exception must not prevent immediate attempted URL cleanup.
-  let raw,cleared=false,clean=false;
+  let raw,cleared=false,clean=false,claimed=false;
   try{
    raw=this.#session.getItem(transaction);
+   if(raw&&this.#marked()){
+    // Spend the persistent nonsecret marker before attempting physical erasure.
+    this.#local.setItem(attempt,"consumed");
+    claimed=this.#local.getItem(attempt)==="consumed";
+   }
    this.#session.removeItem(transaction);
    cleared=this.#session.getItem(transaction)===null;
   }catch{}
   try{clean=cleanup(resource)===true;}catch{}
   try{
-   if(signal?.aborted||!cleared||!clean||!this.#marked()||authorized!==true||!raw||typeof href!=="string"||href.length>16384||!href.startsWith(resource+"?"))return;
+   if(signal?.aborted||!cleared||!clean||!claimed||authorized!==true||!raw||typeof href!=="string"||href.length>16384||!href.startsWith(resource+"?"))return;
    const url=new URL(href);
    if(url.origin+url.pathname!==resource||url.username||url.password||url.hash)return;
    const data=new StrictJson().decode(raw,2048);
-   if(!data||Object.keys(data).sort().join(",")!=="challenge,clientId,state,until,verifier"||!hex(data.state)||!hex(data.verifier)||!challenge(data.challenge)||!client(data.clientId)||!this.#live(data.until))return;
+   if(!data||Object.keys(data).sort().join(",")!=="challenge,clientId,ready,state,until,verifier"||data.ready!==true||!hex(data.state)||!hex(data.verifier)||!challenge(data.challenge)||!client(data.clientId)||!this.#live(data.until))return;
    if(expectedState!==undefined&&data.state!==expectedState)return;
    const params=url.searchParams,code=params.get("code");
    if([...params].length!==2||params.getAll("state").length!==1||params.getAll("code").length!==1||params.get("state")!==data.state||!code||!/^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(code))return;
    if(await s256(data.verifier,this.#crypto)!==data.challenge)return;
-   if(signal?.aborted||!this.#live(data.until)||!this.#marked()||this.#session.getItem(transaction)!==null)return;
+   if(signal?.aborted||!this.#live(data.until)||this.#local.getItem(attempt)!=="consumed"||this.#session.getItem(transaction)!==null)return;
    return {clientId:data.clientId,verifier:data.verifier,code,until:data.until};
   }catch{return;}
  }

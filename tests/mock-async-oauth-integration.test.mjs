@@ -31,7 +31,7 @@ function fixture(){
  const make=(cryptoApi,cryptoTimeout=3000)=>{
   const registration=new MockBrowserTransaction({local,session,locks,clock,deadline});
   const asyncAdapter=new MockAsyncBrowserTransaction({local,session,clock,deadline,cryptoApi});
-  const browser={register:(...a)=>registration.register(...a),prepare:(...a)=>asyncAdapter.prepare(...a),consume:(...a)=>asyncAdapter.consume(...a)};
+  const browser={register:(...a)=>registration.register(...a),prepare:(...a)=>asyncAdapter.prepare(...a),consume:(...a)=>asyncAdapter.consume(...a),commit:(...a)=>asyncAdapter.commit(...a)};
   return new MockOAuthAcceptance({browser,asyncBrowser:true,clock,deadline,cryptoTimeout,io:(k,d)=>transport.request(k,d)});
  };
  return {make,local,session,calls,advance:n=>now+=n,challenge:c=>expectedChallenge=c};
@@ -53,7 +53,7 @@ test("async mock fresh callback exchanges once and retains exact original creden
  assert.equal(await m.baseline(),"baseline-passed");
  assert.equal(await m.revoke(true),"revocation-acknowledged");assert.equal(await m.replay(),"passed");
  assert.deepEqual(f.calls,["register","exchange","bearer","bearer","bearer","revoke","bearer","refresh"]);
- assert.deepEqual([...f.local.map.values()],["attempted"]);assert.equal(f.session.map.size,0);
+ assert.deepEqual([...f.local.map.values()],["consumed"]);assert.equal(f.session.map.size,0);
 });
 test("async preparation owns stage and cancellation excludes late storage writes",async()=>{
  const f=fixture(),d=deferred(),m=f.make(d.api),c=new AbortController();
@@ -84,4 +84,29 @@ test("async same-instance callback uses conservative preparation deadline",async
  const f=fixture(),{m,url}=await begin(f);f.advance(300000);
  assert.equal(await m.callback(url,true,()=>true),"callback-rejected");
  assert.equal(m.unknownGrant,false);assert.deepEqual(f.calls,["register"]);
+});
+
+test("cancelled staged preparation is not eligible for fresh callback",async()=>{
+ const f=fixture(),m=f.make(),c=new AbortController();
+ assert.equal(await m.register(true),"registered");
+ const original=f.session.setItem;
+ let staged;
+ f.session.setItem=(k,v)=>{original(k,v);staged=JSON.parse(v);c.abort();};
+ assert.equal(await m.beginAsync(true,c.signal),undefined);
+ assert.equal(staged.ready,false);
+ const url=resource+"?code=synthetic-code&state="+staged.state;
+ assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+ assert.deepEqual(f.calls,["register"]);
+});
+test("failed physical removal spends marker and prevents later callback exchange",async()=>{
+ const f=fixture(),{url}=await begin(f);
+ const remove=f.session.removeItem;
+ f.session.removeItem=()=>{throw Error("synthetic storage failure");};
+ assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+ assert.equal(f.session.map.size,1);
+ assert.deepEqual([...f.local.map.values()],["consumed"]);
+ f.session.removeItem=remove;
+ assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+ assert.equal(f.session.map.size,0);
+ assert.deepEqual(f.calls,["register"]);
 });

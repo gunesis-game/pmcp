@@ -81,11 +81,12 @@ export class MockOAuthAcceptance {
       const p=await this.#bounded(async inner=>{
         const value=await preparePkce(this.#crypto);
         if(inner.aborted||!this.#live()||this.#clock()>=until)return;
-        if(!await this.#browser.prepare({...value,clientId:this.#client},true,inner,until))return;
+        if(!await this.#browser.prepare({...value,clientId:this.#client},true,inner,until,true))return;
         if(inner.aborted||!this.#live()||this.#clock()>=until)return;
         return value;
       },signal);
       if(!p||signal?.aborted||!this.#live()||this.#clock()>=until)return;
+      if(this.#browser.commit(p.state,signal)!==true)return;
       this.#pending={state:p.state,until};
       this.#stage="callback-pending";
       return {client_id:this.#client,redirect_uri:resource,resource,response_type:"code",state:p.state,code_challenge:p.challenge,code_challenge_method:"S256"};
