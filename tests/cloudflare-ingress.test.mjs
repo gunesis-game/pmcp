@@ -52,3 +52,14 @@ test("stale temporary acceptance bindings cannot bypass disabled production ingr
     }
   }
 });
+
+
+test("Cloudflare ingress rejects origin OAuth discovery before startup",async()=>{
+  const ingress=new CloudflareIngress({async fetch(){assert.fail("unexpected startup");}});
+  for(const method of ["GET","POST","DELETE"]){
+    const response=await ingress.fetch(edge("https://pmcp.example/.well-known/oauth-protected-resource/mcp",undefined,method),env,"a".repeat(64));
+    assert.equal(response.status,404);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    assert.equal(await response.text(),"Request unavailable.");
+  }
+});

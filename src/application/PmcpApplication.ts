@@ -23,6 +23,7 @@ type CloudflareConfig=BaseConfig & {cloudflare:{issuer:string;audience:string;re
 export class PmcpApplication {
   readonly #endpoint:McpEndpoint;
   readonly #resource:URL;
+  readonly #localDiscovery:boolean;
   readonly #pending=new Set<Promise<Response>>();
   #closed=false;
   #shutdown?:Promise<void>;
@@ -75,6 +76,7 @@ export class PmcpApplication {
     const resource=new URL(config.resource);
     if(resource.protocol!=="https:"||resource.pathname!=="/mcp"||resource.username||resource.password||resource.search||resource.hash)throw new Error("HTTPS MCP resource URL required.");
     this.#resource=resource;
+    this.#localDiscovery=!("cloudflare" in config);
     const origins=config.origins.map(value=>{
       const url=new URL(value);
       if(url.protocol!=="https:"||value!==url.origin)throw new Error("Explicit HTTPS origins required.");
@@ -107,7 +109,8 @@ export class PmcpApplication {
   async fetch(request:Request,trustedPeer:string,prepare?:(request:Request)=>Promise<Request|Response>,edgeAudience?:unknown):Promise<Response>{
     if(this.#closed)return new Response("Service unavailable.",{status:503,headers:{"Cache-Control":"no-store"}});
     const url=new URL(request.url);
-    if(url.origin!==this.#resource.origin||![this.#resource.pathname,"/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)){
+    if(url.origin!==this.#resource.origin||(url.pathname!==this.#resource.pathname&&
+      !(this.#localDiscovery&&url.pathname==="/.well-known/oauth-protected-resource/mcp"))){
       return new Response("Not found.",{status:404,headers:{"Cache-Control":"no-store"}});
     }
     const work=this.#endpoint.fetch(request,trustedPeer,prepare,edgeAudience);

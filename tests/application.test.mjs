@@ -126,3 +126,20 @@ test("Worker construction and anonymous discovery do not access Turso; authentic
    assert.throws(()=>consumption.begin("read"),/Aggregate database budget exhausted/);
  }finally{await app.close();db.close();}
 });
+
+
+test("Cloudflare application rejects legacy origin discovery before authentication or schema access",async t=>{
+ const resource="https://pmcp.example/mcp",audience="a".repeat(64);
+ let providerCalls=0,transactions=0,preparations=0;
+ t.mock.method(globalThis,"fetch",async()=>{providerCalls++;throw Error("unexpected provider request");});
+ const app=PmcpApplication.forWorker({resource,origins:[],cloudflare:{issuer:"https://test.cloudflareaccess.com",audience,read:["b".repeat(64)],write:[]},database:{async transaction(){transactions++;throw Error("unexpected transaction");}}});
+ try{
+  for(const method of ["GET","POST","DELETE"]){
+   const request=new Request("https://pmcp.example/.well-known/oauth-protected-resource/mcp",{method,headers:{Host:"pmcp.example","cf-access-jwt-assertion":"synthetic"}});
+   const response=await app.fetch(request,"192.0.2.1",async raw=>{preparations++;return raw;},audience);
+   assert.equal(response.status,404);
+   assert.equal(response.headers.get("cache-control"),"no-store");
+  }
+  assert.equal(providerCalls,0);assert.equal(transactions,0);assert.equal(preparations,0);
+ }finally{await app.close();}
+});

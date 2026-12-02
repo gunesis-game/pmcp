@@ -20,7 +20,7 @@ export class CloudflareIngress {
       if(configured.protocol!=="https:"||configured.pathname!=="/mcp"||configured.username||configured.password||configured.search||configured.hash)return reject(503);
       const url=new URL(request.url);
       if(url.origin!==configured.origin||url.hash||url.pathname.length+url.search.length>2048)return reject(400);
-      if(!["/mcp","/.well-known/oauth-protected-resource/mcp"].includes(url.pathname))return reject(404);
+      if(url.pathname!=="/mcp")return reject(404);
       if(!["GET","POST","DELETE"].includes(request.method))return reject(405);
       if(!request.cf||typeof request.cf!=="object"||Array.isArray(request.cf))return reject(503);
       const ip=request.headers.get("cf-connecting-ip");
