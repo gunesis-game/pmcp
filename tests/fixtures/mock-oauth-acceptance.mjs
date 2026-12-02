@@ -6,11 +6,12 @@ const issuer = "https://black-surf-581c.cloudflareaccess.com";
 const tokenValue = v => typeof v === "string" && /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(v);
 const challenge = verifier => createHash("sha256").update(verifier).digest("base64url");
 export class MockOAuthAcceptance {
-  #io; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #recovery = new Map(); #baseline = false; #revoked = false;
+  #io; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #recovery = new Map(); #unknownGrant = false; #baseline = false; #revoked = false;
   constructor({io, marker, lock, clock, deadline}) {
     this.#io=io; this.#marker=marker; this.#lock=lock; this.#clock=clock; this.#deadline=deadline;
   }
   get stage(){return this.#stage;}
+  get unknownGrant(){return this.#unknownGrant;}
   #live(){return this.#clock()<this.#deadline;}
   #usable(){return this.#live()&&this.#original&&this.#clock()<this.#original.until;}
   #capture(result){
@@ -53,10 +54,12 @@ export class MockOAuthAcceptance {
       if([...params].length!==2||params.getAll("state").length!==1||params.getAll("code").length!==1||params.get("state")!==pending.state||!tokenValue(params.get("code")))return "callback-rejected";
       const started=this.#clock();
       if(!this.#live()||started>=pending.until)return "callback-rejected";
+      this.#unknownGrant=true;
       const result=await this.#io("exchange",{client_id:this.#client,resource,redirect_uri:resource,grant_type:"authorization_code",code:params.get("code"),code_verifier:pending.verifier});
       this.#capture(result);
       if(!result||!tokenValue(result.access_token)||!tokenValue(result.refresh_token)||typeof result.token_type!=="string"||result.token_type.toLowerCase()!=="bearer"||!Number.isSafeInteger(result.expires_in)||result.expires_in<=0||result.expires_in>900)return "issuance-uncertain";
       this.#original=Object.freeze({access:result.access_token,refresh:result.refresh_token,until:started+result.expires_in*1000});
+      this.#unknownGrant=false;
       this.#stage="issued";return this.#usable()?"issued":"containment-required";
     }catch{return "issuance-uncertain";}
     finally{if(this.#stage==="exchange-running")this.#stage="exchange-attempted";}
@@ -91,22 +94,23 @@ export class MockOAuthAcceptance {
     try{access=await this.#bearer(this.#original.access);}catch{}
     try{
       if(!this.#usable()){this.#stage="replay-attempted";return "containment-required";}
+      this.#unknownGrant=true;
       const result=await this.#io("refresh",{client_id:this.#client,resource,grant_type:"refresh_token",refresh_token:this.#original.refresh});
-      if(result?.error==="invalid_grant"&&!result.access_token&&!result.refresh_token)refresh="rejected";
-      else if(result?.access_token||result?.refresh_token){this.#capture(result);refresh="accepted";}
+      if(result?.error==="invalid_grant"&&!result.access_token&&!result.refresh_token){refresh="rejected";this.#unknownGrant=false;}
+      else if(result?.access_token||result?.refresh_token){this.#capture(result);refresh="accepted";if(tokenValue(result.access_token)&&tokenValue(result.refresh_token))this.#unknownGrant=false;}
     }catch{}
     if(access==="rejected"&&refresh==="rejected"&&this.#live()&&this.#clock()<this.#original.until){this.#stage="passed";this.#original=undefined;this.#recovery.clear();return "passed";}
     this.#stage="replay-attempted";return "containment-required";
   }
   // Explicit mock-only cleanup, never an acceptance result. One attempt per known credential.
   async contain(authorized){
-    if(authorized!==true||!["exchange-attempted","issued","baseline-attempted","revocation-attempted","replay-attempted"].includes(this.#stage)||!this.#recovery.size)return "blocked";
+    if(authorized!==true||!["exchange-attempted","issued","baseline-attempted","revocation-attempted","replay-attempted"].includes(this.#stage)||(!this.#recovery.size&&!this.#unknownGrant))return "blocked";
     this.#stage="containment-running";
     let acknowledged=true;
     for(const [token,hint] of this.#recovery){
       try{if(await this.#io("contain",{client_id:this.#client,token,token_type_hint:hint})!=="acknowledged")acknowledged=false;}catch{acknowledged=false;}
     }
     this.#stage="containment-attempted";
-    return acknowledged?"containment-acknowledged":"containment-unresolved";
+    return acknowledged&&!this.#unknownGrant?"containment-acknowledged":"containment-unresolved";
   }
 }

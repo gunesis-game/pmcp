@@ -99,7 +99,7 @@ test("mock malformed issuance retains known credentials for explicitly authorize
  const f=fixture({exchange:()=>({access_token:"synthetic-partial",token_type:7})});
  await f.model.register(true);const s=f.model.begin(true);
  assert.equal(await f.model.callback("code=synthetic-code&state="+s.state,true,()=>true),"issuance-uncertain");
- assert.equal(await f.model.contain(false),"blocked");assert.equal(await f.model.contain(true),"containment-acknowledged");
+ assert.equal(await f.model.contain(false),"blocked");assert.equal(await f.model.contain(true),"containment-unresolved");
  assert.equal(f.calls.find(([k])=>k==="contain")[1].token,"synthetic-partial");assert.equal(await f.model.contain(true),"blocked");
 });
 test("mock unexpected refresh retains both original and newly issued credentials for containment",async()=>{
