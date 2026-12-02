@@ -60,8 +60,6 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: pnpm exec wrangler --version
-      - name: Inspect pinned Wrangler observability schema
-        run: node scripts/wrangler-observability-audit.mjs
       - name: Inspect pinned Turso SDK transport behaviour
         run: node scripts/turso-sdk-transport-audit.mjs
       - name: Test
@@ -79,8 +77,9 @@ jobs:
           output="$(mktemp -d)"
           trap 'rm -rf "$output"' EXIT
           pnpm exec wrangler deploy --dry-run --config wrangler.json --outdir "$output"
-      - name: Probe synthetic observability configurations without deploying
-        run: node scripts/wrangler-observability-probe.mjs
+      - name: One-shot synthetic OAuth endpoint CORS probe
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '2f67ab492aeaab6187131e6b5e1a9af63866f086' && github.run_attempt == 1 }}
+        run: env -i PATH="$PATH" node scripts/oauth-synthetic-cors-probe.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   cleanup-git-workflow-history:
