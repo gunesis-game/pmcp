@@ -5,6 +5,7 @@ import {MockBrowserTransaction} from "./fixtures/mock-browser-transaction.mjs";
 import {MockAsyncBrowserTransaction} from "./fixtures/mock-async-browser-transaction.mjs";
 import {MockOAuthTransport} from "./fixtures/mock-oauth-transport.mjs";
 import {s256} from "./fixtures/mock-web-crypto-pkce.mjs";
+import {MockExclusiveLocks} from "./fixtures/mock-exclusive-locks.mjs";
 import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import {CloudflareAssertionVerifier} from "../src/security/CloudflareAssertionVerifier.ts";
 import {IdentityPermissions} from "../src/security/IdentityPermissions.ts";
@@ -14,7 +15,7 @@ function storage(){const map=new Map();return {map,getItem:k=>map.get(k)??null,s
 function fixture(admission){
  let now=1000,revoked=false,expectedChallenge;
  const local=storage(),session=storage(),calls=[];
- const clock=()=>now,deadline=500000,locks={request:async(k,o,fn)=>fn({name:k})};
+ const clock=()=>now,deadline=500000,locks=new MockExclusiveLocks();
  const transport=new MockOAuthTransport(async(kind,data)=>{
   calls.push(kind);
   const envelope=(status,body,extra={})=>({status,body,contentType:"application/json",redirected:false,cors:true,...extra});
@@ -38,7 +39,7 @@ function fixture(admission){
  });
  const make=(cryptoApi,cryptoTimeout=3000)=>{
   const registration=new MockBrowserTransaction({local,session,locks,clock,deadline});
-  const asyncAdapter=new MockAsyncBrowserTransaction({local,session,clock,deadline,cryptoApi});
+  const asyncAdapter=new MockAsyncBrowserTransaction({local,session,clock,deadline,cryptoApi,locks});
   const browser={register:(...a)=>registration.register(...a),prepare:(...a)=>asyncAdapter.prepare(...a),consume:(...a)=>asyncAdapter.consume(...a),commit:(...a)=>asyncAdapter.commit(...a)};
   return new MockOAuthAcceptance({browser,asyncBrowser:true,clock,deadline,cryptoTimeout,io:(k,d)=>transport.request(k,d)});
  };
@@ -169,7 +170,7 @@ test("failed physical removal spends marker and prevents later callback exchange
  assert.deepEqual([...f.local.map.values()],["consumed"]);
  f.session.removeItem=remove;
  assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
- assert.equal(f.session.map.size,0);
+ assert.equal(f.session.map.size,1);
  assert.deepEqual(f.calls,["register"]);
 });
 
@@ -191,7 +192,7 @@ test("dual primary storage failure attempts nonsecret transaction tombstone",asy
  assert.deepEqual([...f.session.map.values()],["invalidated"]);
  f.local.setItem=write;f.session.removeItem=remove;
  assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
- assert.equal(f.session.map.size,0);assert.deepEqual(f.calls,["register"]);
+ assert.deepEqual([...f.session.map.values()],["invalidated"]);assert.deepEqual(f.calls,["register"]);
 });
 test("total persistent invalidation failure rejects current callback without claiming erasure",async()=>{
  const f=fixture(),{url}=await begin(f);

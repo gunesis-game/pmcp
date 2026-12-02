@@ -6,10 +6,12 @@ const attempt="pmcp.phase85.attempt", transaction="pmcp.phase85.transaction";
 const hex=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const client=v=>typeof v==="string"&&/^[A-Za-z0-9._~-]{1,1024}$/.test(v);
 const challenge=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9_-]{42}$/.test(v);
+// Realm-local guard only; storage identity is injected in these synthetic tests.
+const attemptedSessions=new WeakSet();
 export class MockAsyncBrowserTransaction {
- #local; #session; #clock; #deadline; #crypto;
- constructor({local,session,clock,deadline,cryptoApi=globalThis.crypto}){
-  this.#local=local;this.#session=session;this.#clock=clock;this.#deadline=deadline;this.#crypto=cryptoApi;
+ #local; #session; #clock; #deadline; #crypto; #locks;
+ constructor({local,session,clock,deadline,locks,cryptoApi=globalThis.crypto}){
+  this.#local=local;this.#session=session;this.#clock=clock;this.#deadline=deadline;this.#crypto=cryptoApi;this.#locks=locks;
  }
  #marked(){return this.#local.getItem(attempt)==="attempted";}
  #live(until){return Number.isSafeInteger(until)&&until<=this.#deadline&&this.#clock()<until&&until<=this.#clock()+300000;}
@@ -43,8 +45,21 @@ export class MockAsyncBrowserTransaction {
   }
  }
  async consume(href,cleanup,authorized,expectedState,signal){
-  // Even a storage exception must not prevent immediate attempted URL cleanup.
-  let raw,cleared=false,clean=false,claimed=false;
+  // Attempt URL cleanup synchronously, including denied or unavailable locks.
+  let clean=false;
+  try{clean=cleanup(resource)===true;}catch{}
+  try{
+   if(attemptedSessions.has(this.#session))return;
+   attemptedSessions.add(this.#session);
+   if(typeof this.#locks?.request!=="function")return;
+   return await this.#locks.request(attempt,{mode:"exclusive",ifAvailable:true},async lock=>{
+    if(!lock)return;
+    return this.#consumeLocked(href,clean,authorized,expectedState,signal);
+   });
+  }catch{return;}
+ }
+ async #consumeLocked(href,clean,authorized,expectedState,signal){
+  let raw,cleared=false,claimed=false;
   try{raw=this.#session.getItem(transaction);}catch{}
   try{
    if(raw&&this.#marked()){
@@ -63,7 +78,6 @@ export class MockAsyncBrowserTransaction {
   if(!claimed&&!cleared){
    try{this.#session.setItem(transaction,"invalidated");}catch{}
   }
-  try{clean=cleanup(resource)===true;}catch{}
   try{
    if(signal?.aborted||!cleared||!clean||!claimed||authorized!==true||!raw||typeof href!=="string"||href.length>16384||!href.startsWith(resource+"?"))return;
    const url=new URL(href);
