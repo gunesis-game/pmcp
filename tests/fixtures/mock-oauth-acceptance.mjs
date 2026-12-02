@@ -6,9 +6,9 @@ const issuer = "https://black-surf-581c.cloudflareaccess.com";
 const tokenValue = v => typeof v === "string" && /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(v);
 const challenge = verifier => createHash("sha256").update(verifier).digest("base64url");
 export class MockOAuthAcceptance {
-  #io; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #recovery = new Map(); #unknownGrant = false; #baseline = false; #revoked = false;
-  constructor({io, marker, lock, clock, deadline}) {
-    this.#io=io; this.#marker=marker; this.#lock=lock; this.#clock=clock; this.#deadline=deadline;
+  #io; #browser; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #recovery = new Map(); #unknownGrant = false; #baseline = false; #revoked = false;
+  constructor({io, marker, lock, clock, deadline, browser}) {
+    this.#io=io; this.#browser=browser; this.#marker=marker; this.#lock=lock; this.#clock=clock; this.#deadline=deadline;
   }
   get stage(){return this.#stage;}
   get unknownGrant(){return this.#unknownGrant;}
@@ -24,13 +24,18 @@ export class MockOAuthAcceptance {
     if(authorized!==true||!this.#live()||this.#stage!=="initial")return "blocked";
     this.#stage="registration-attempted";
     try {
-      return await this.#lock(async()=>{
-        if(!this.#live()||this.#marker.has("attempt"))return "blocked";
-        this.#marker.set("attempt",true);
-        if(!this.#live()||this.#marker.get("attempt")!==true)return "blocked";
+      const dispatch=async()=>{
+        if(!this.#live())return "blocked";
         const response=await this.#io("register",{issuer,resource,redirect_uris:[resource],token_endpoint_auth_method:"none",grant_types:["authorization_code","refresh_token"],response_types:["code"]});
         if(!this.#live()||!response||!tokenValue(response.client_id)||Object.hasOwn(response,"client_secret")||Object.hasOwn(response,"registration_access_token"))return "registration-uncertain";
         this.#client=response.client_id;this.#stage="registered";return "registered";
+      };
+      if(this.#browser)return await this.#browser.register(true,dispatch);
+      return await this.#lock(async()=>{
+        if(!this.#live()||this.#marker.has("attempt"))return "blocked";
+        this.#marker.set("attempt",true);
+        if(this.#marker.get("attempt")!==true)return "blocked";
+        return dispatch();
       });
     }catch{return "registration-uncertain";}
   }
@@ -40,7 +45,10 @@ export class MockOAuthAcceptance {
     for(let i=0;i<32;i++){verifier=randomBytes(32).toString("hex");c=challenge(verifier);if(/^[A-Za-z0-9]/.test(c))break;}
     if(!this.#live()||! /^[A-Za-z0-9]/.test(c))return;
     const state=randomBytes(32).toString("hex");
-    this.#pending={state,verifier,until:Math.min(this.#clock()+300000,this.#deadline)};
+    if(this.#browser){
+      if(!this.#browser.prepare({state,verifier,clientId:this.#client},true)){this.#stage="transaction-failed";return;}
+      this.#pending={state,until:Math.min(this.#clock()+300000,this.#deadline)};
+    }else this.#pending={state,verifier,until:Math.min(this.#clock()+300000,this.#deadline)};
     this.#stage="callback-pending";
     return {client_id:this.#client,redirect_uri:resource,resource,response_type:"code",state,code_challenge:c,code_challenge_method:"S256"};
   }
@@ -48,14 +56,22 @@ export class MockOAuthAcceptance {
     if(this.#stage!=="callback-pending")return "blocked";
     const pending=this.#pending;this.#pending=undefined;this.#stage="exchange-running";
     try{
-      if(clean()!==true||authorized!==true||!this.#live()||this.#clock()>=pending.until)return "callback-rejected";
-      if(typeof query!=="string"||query.length>16384)return "callback-rejected";
-      const params=new URLSearchParams(query);
-      if([...params].length!==2||params.getAll("state").length!==1||params.getAll("code").length!==1||params.get("state")!==pending.state||!tokenValue(params.get("code")))return "callback-rejected";
+      let code,verifier;
+      if(this.#browser){
+        const consumed=this.#browser.consume(query,clean,authorized,pending.state);
+        if(!consumed||consumed.clientId!==this.#client)return "callback-rejected";
+        ({code,verifier}=consumed);
+      }else{
+        if(clean()!==true||authorized!==true||!this.#live()||this.#clock()>=pending.until)return "callback-rejected";
+        if(typeof query!=="string"||query.length>16384)return "callback-rejected";
+        const params=new URLSearchParams(query);
+        if([...params].length!==2||params.getAll("state").length!==1||params.getAll("code").length!==1||params.get("state")!==pending.state||!tokenValue(params.get("code")))return "callback-rejected";
+        code=params.get("code");verifier=pending.verifier;
+      }
       const started=this.#clock();
       if(!this.#live()||started>=pending.until)return "callback-rejected";
       this.#unknownGrant=true;
-      const result=await this.#io("exchange",{client_id:this.#client,resource,redirect_uri:resource,grant_type:"authorization_code",code:params.get("code"),code_verifier:pending.verifier});
+      const result=await this.#io("exchange",{client_id:this.#client,resource,redirect_uri:resource,grant_type:"authorization_code",code,code_verifier:verifier});
       this.#capture(result);
       if(!result||!tokenValue(result.access_token)||!tokenValue(result.refresh_token)||typeof result.token_type!=="string"||result.token_type.toLowerCase()!=="bearer"||!Number.isSafeInteger(result.expires_in)||result.expires_in<=0||result.expires_in>900)return "issuance-uncertain";
       this.#original=Object.freeze({access:result.access_token,refresh:result.refresh_token,until:started+result.expires_in*1000});

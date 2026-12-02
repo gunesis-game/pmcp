@@ -26,7 +26,7 @@ export class MockBrowserTransaction {
    this.#session.setItem(transaction,value);return this.#session.getItem(transaction)===value;
   }catch{return false;}
  }
- consume(href,cleanup,authorized){
+ consume(href,cleanup,authorized,expectedState){
   try{
    // Remove transaction before parsing or admitting callback, even on failure.
    const raw=this.#session.getItem(transaction);this.#session.removeItem(transaction);
@@ -37,6 +37,7 @@ export class MockBrowserTransaction {
    if(url.origin+url.pathname!==resource||url.username||url.password||url.hash||!href.startsWith(resource+"?"))return;
    const data=new StrictJson().decode(raw,2048);
    if(!data||Object.keys(data).sort().join(",")!=="clientId,state,until,verifier"||typeof data.state!=="string"||typeof data.verifier!=="string"||!hex.test(data.state)||!hex.test(data.verifier)||typeof data.clientId!=="string"||! /^[A-Za-z0-9._~-]{1,1024}$/.test(data.clientId)||!Number.isSafeInteger(data.until)||data.until>this.#deadline||this.#clock()>=data.until)return;
+   if(expectedState!==undefined&&data.state!==expectedState)return;
    const params=url.searchParams,code=params.get("code");
    if([...params].length!==2||params.getAll("state").length!==1||params.getAll("code").length!==1||params.get("state")!==data.state||!code||! /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(code))return;
    return {clientId:data.clientId,verifier:data.verifier,code};
