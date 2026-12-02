@@ -9,10 +9,8 @@ import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 export class TrustedJwt {
   readonly #backoff:ProviderBackoff;
   readonly #keys:ReturnType<typeof createRemoteJWKSet>;
-  readonly #observe?:(stage:"KEY_FETCH"|"KEY_RESPONSE"|"KEY_DECODE"|"KEY_READY")=>void;
 
-  constructor(jwksUri:string,clock?:()=>number,observe?:(stage:"KEY_FETCH"|"KEY_RESPONSE"|"KEY_DECODE"|"KEY_READY")=>void){
-    this.#observe=observe;
+  constructor(jwksUri:string,clock?:()=>number){
     const url=new URL(jwksUri);
     if(url.protocol!=="https:"||url.username||url.password||url.hash||url.search)throw new Error("Trusted HTTPS key URL required.");
     this.#backoff=new ProviderBackoff(clock);
@@ -24,24 +22,20 @@ export class TrustedJwt {
 
   async #fetchKeys(url:string,options:{headers:Headers;method:"GET";redirect:"manual";signal:AbortSignal}):Promise<Response>{
     const signal=options.signal;
-    this.#observe?.("KEY_FETCH");
     // Older Workers compatibility dates do not enable redirect:error. Manual
     // mode never follows redirects; the exact 200 check below rejects every 3xx.
     const response=await fetch(url,{...options,redirect:"manual",cache:"no-store"});
     signal.throwIfAborted();
-    this.#observe?.("KEY_RESPONSE");
     const limit=65536;
     if(response.status!==200||!response.body||!/^application\/(?:json|jwk-set\+json)(?:\s*;|$)/i.test(response.headers.get("Content-Type")??"")){
       await response.body?.cancel();
       throw new Error("Invalid key provider response.");
     }
-    this.#observe?.("KEY_DECODE");
     const text=await BoundedResponse.text(response.body,limit,signal);
     const set=new StrictJson().decode(text,limit) as {keys?:unknown[]};
     if(!set||!Array.isArray(set.keys)||set.keys.length===0||set.keys.length>64||
       set.keys.some(key=>!key||typeof key!=="object"||Array.isArray(key)))throw new Error("Invalid key set.");
     signal.throwIfAborted();
-    this.#observe?.("KEY_READY");
     return Response.json(set);
   }
 

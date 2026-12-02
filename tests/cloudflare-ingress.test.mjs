@@ -37,3 +37,18 @@ test("native Access audience is passed per invocation, never derived from reques
   await Promise.all([ingress.fetch(request(),env,"a"),ingress.fetch(request(),env,"b"),ingress.fetch(request(),env)]);
   assert.deepEqual(observed,["a","b",undefined]);
 });
+
+test("stale temporary acceptance bindings cannot bypass disabled production ingress",async()=>{
+  const ingress=new CloudflareIngress({async fetch(){assert.fail("unexpected startup");}});
+  for(const flag of [undefined,"false","TRUE",""]){
+    for(const mode of [undefined,"mcp"]){
+      const config={...env,PMCP_FREE_TIER_VERIFIED:flag,PMCP_AUTH_ACCEPTANCE_UNTIL:String(Date.now()+600000),PMCP_AUTH_ACCEPTANCE_MODE:mode};
+      for(const method of ["GET","POST","DELETE"]){
+        const response=await ingress.fetch(edge(resource,{"cf-connecting-ip":"192.0.2.1","cf-access-jwt-assertion":"synthetic"},method),config,"a".repeat(64));
+        assert.equal(response.status,503);
+        assert.equal(response.headers.get("cache-control"),"no-store");
+        assert.equal(await response.text(),"Request unavailable.");
+      }
+    }
+  }
+});
