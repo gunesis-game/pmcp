@@ -13,6 +13,16 @@
       "custom_domain": true
     }
   ],
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false
+    },
+    "redact_query_string": true
+  },
   "vars": {
     "PMCP_RESOURCE_URL": "https://pmcp.gunesis.net/mcp",
     "PMCP_ALLOWED_ORIGINS": "",
