@@ -53,13 +53,15 @@ export class MockOAuthAcceptance {
     return {client_id:this.#client,redirect_uri:resource,resource,response_type:"code",state,code_challenge:c,code_challenge_method:"S256"};
   }
   async callback(query,authorized,clean){
-    if(this.#stage!=="callback-pending")return "blocked";
+    const fresh=this.#stage==="initial"&&!!this.#browser;
+    if(!fresh&&this.#stage!=="callback-pending")return "blocked";
     const pending=this.#pending;this.#pending=undefined;this.#stage="exchange-running";
     try{
-      let code,verifier;
+      let code,verifier,until=pending?.until;
       if(this.#browser){
-        const consumed=this.#browser.consume(query,clean,authorized,pending.state);
-        if(!consumed||consumed.clientId!==this.#client)return "callback-rejected";
+        const consumed=this.#browser.consume(query,clean,authorized,pending?.state,fresh);
+        if(!consumed||(!fresh&&consumed.clientId!==this.#client))return "callback-rejected";
+        if(fresh){this.#client=consumed.clientId;until=consumed.until;}
         ({code,verifier}=consumed);
       }else{
         if(clean()!==true||authorized!==true||!this.#live()||this.#clock()>=pending.until)return "callback-rejected";
@@ -69,7 +71,7 @@ export class MockOAuthAcceptance {
         code=params.get("code");verifier=pending.verifier;
       }
       const started=this.#clock();
-      if(!this.#live()||started>=pending.until)return "callback-rejected";
+      if(!this.#live()||!Number.isSafeInteger(until)||started>=until)return "callback-rejected";
       this.#unknownGrant=true;
       const result=await this.#io("exchange",{client_id:this.#client,resource,redirect_uri:resource,grant_type:"authorization_code",code,code_verifier:verifier});
       this.#capture(result);

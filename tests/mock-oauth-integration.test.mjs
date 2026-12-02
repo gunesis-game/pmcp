@@ -49,8 +49,8 @@ function fixture(mode="success"){
  return {make,local,session,calls,advance:n=>now+=n,navigate:()=>{browser=makeBrowser();},challenge:c=>challenge=c};
 }
 async function issue(f,mode="success"){
- const m=f.make();assert.equal(await m.register(true),"registered");
- const s=m.begin(true);f.challenge(s.code_challenge);f.navigate();
+ let m=f.make();assert.equal(await m.register(true),"registered");
+ const s=m.begin(true);f.challenge(s.code_challenge);m=undefined;f.navigate();m=f.make();
  const url=resource+"?code=synthetic-code&state="+s.state;
  const result=await m.callback(url,true,u=>u===resource&&mode!=="cleanup");
  assert.equal(f.session.map.size,0);
@@ -83,5 +83,29 @@ test("integrated mock unexpected refresh captures new credentials without persis
  await m.baseline();await m.revoke(true);assert.equal(await m.replay(),"containment-required");
  assert.equal(await m.contain(true),"containment-acknowledged");
  assert.deepEqual(f.calls.filter(([k])=>k==="contain").map(([,v])=>v.token),["synthetic-original-refresh","synthetic-original-access","synthetic-new-refresh","synthetic-new-access"]);
+ assert.deepEqual([...f.local.map.values()],["attempted"]);assert.equal(f.session.map.size,0);
+});
+
+test("fresh callback cannot exchange without transaction or repeat consumed callback",async()=>{
+ const f=fixture();assert.equal(await f.make().callback(resource+"?code=synthetic-code&state="+"a".repeat(64),true,()=>true),"callback-rejected");
+ assert.equal(f.calls.length,0);
+ const {result,url}=await issue(f);assert.equal(result,"issued");
+ assert.equal(await f.make().callback(url,true,()=>true),"callback-rejected");
+ assert.equal(f.calls.filter(([k])=>k==="exchange").length,1);
+});
+test("fresh callback rejects tampered verifier or expired transaction",async()=>{
+ for(const mode of ["verifier","expiry","marker"]){
+  const f=fixture();let m=f.make();await m.register(true);const s=m.begin(true);f.challenge(s.code_challenge);
+  if(mode==="verifier"){const [key,raw]=[...f.session.map][0];const data=JSON.parse(raw);data.verifier=data.verifier==="a".repeat(64)?"b".repeat(64):"a".repeat(64);f.session.setItem(key,JSON.stringify(data));}
+  if(mode==="expiry")f.advance(300001);
+  if(mode==="marker")f.local.map.clear();
+  m=undefined;f.navigate();
+  assert.equal(await f.make().callback(resource+"?code=synthetic-code&state="+s.state,true,()=>true),"callback-rejected");
+  assert.equal(f.session.map.size,0);assert.deepEqual(f.calls.map(([k])=>k),["register"]);
+ }
+});
+test("fresh callback after issuance never reconstructs original credentials",async()=>{
+ const f=fixture();const {result}=await issue(f);assert.equal(result,"issued");
+ f.navigate();const m=f.make();assert.equal(await m.baseline(),"blocked");assert.equal(await m.revoke(true),"blocked");assert.equal(await m.replay(),"blocked");
  assert.deepEqual([...f.local.map.values()],["attempted"]);assert.equal(f.session.map.size,0);
 });
