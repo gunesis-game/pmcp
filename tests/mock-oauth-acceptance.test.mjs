@@ -10,7 +10,7 @@ function fixture(overrides={}){
   if(kind==="register")return {client_id:"synthetic-client"};
   if(kind==="exchange")return {access_token:"synthetic-access",refresh_token:"synthetic-refresh",token_type:"Bearer",expires_in:900};
   if(kind==="bearer")return data.authorization==="Bearer synthetic-access"&&!calls.some(([k])=>k==="revoke")?"verified":"rejected";
-  if(kind==="revoke")return "acknowledged";
+  if(kind==="revoke"||kind==="contain")return "acknowledged";
   if(kind==="refresh")return {error:"invalid_grant"};
   throw Error("unexpected mock call");
  };
@@ -75,4 +75,41 @@ test("mock revocation acknowledgment alone cannot pass; refresh success or error
 test("mock replay after ordinary expiry cannot pass",async()=>{
  const f=fixture();await issued(f);await f.model.baseline();await f.model.revoke(true);f.advance(900001);
  assert.equal(await f.model.replay(),"blocked");
+});
+
+test("mock baseline blocks overlapping revocation",async()=>{
+ let release;const gate=new Promise(resolve=>release=resolve);
+ const f=fixture({bearer:async data=>{if(!data.authorization)await gate;return data.authorization==="Bearer synthetic-access"?"verified":"rejected";}});
+ await issued(f);const baseline=f.model.baseline();
+ assert.equal(await f.model.revoke(true),"blocked");release();assert.equal(await baseline,"baseline-passed");
+ assert.equal(await f.model.revoke(true),"revocation-acknowledged");
+});
+test("mock baseline stops dispatch after deadline or expiry between awaits",async()=>{
+ let f;f=fixture({bearer:()=>{f.advance(1000000);return "rejected";}});
+ await issued(f);assert.equal(await f.model.baseline(),"containment-required");
+ assert.equal(f.calls.filter(([k])=>k==="bearer").length,1);
+});
+test("mock issuance lifetime starts before exchange response",async()=>{
+ let f;f=fixture({exchange:()=>{f.advance(2000);return {access_token:"synthetic-access",refresh_token:"synthetic-refresh",token_type:"Bearer",expires_in:1};}});
+ await f.model.register(true);const s=f.model.begin(true);
+ assert.equal(await f.model.callback("code=synthetic-code&state="+s.state,true,()=>true),"containment-required");
+ assert.equal(await f.model.baseline(),"blocked");assert.equal(await f.model.contain(true),"containment-acknowledged");
+});
+test("mock malformed issuance retains known credentials for explicitly authorized containment",async()=>{
+ const f=fixture({exchange:()=>({access_token:"synthetic-partial",token_type:7})});
+ await f.model.register(true);const s=f.model.begin(true);
+ assert.equal(await f.model.callback("code=synthetic-code&state="+s.state,true,()=>true),"issuance-uncertain");
+ assert.equal(await f.model.contain(false),"blocked");assert.equal(await f.model.contain(true),"containment-acknowledged");
+ assert.equal(f.calls.find(([k])=>k==="contain")[1].token,"synthetic-partial");assert.equal(await f.model.contain(true),"blocked");
+});
+test("mock unexpected refresh retains both original and newly issued credentials for containment",async()=>{
+ const f=fixture({refresh:()=>({access_token:"synthetic-new-access",refresh_token:"synthetic-new-refresh"})});
+ await issued(f);await f.model.baseline();await f.model.revoke(true);
+ assert.equal(await f.model.replay(),"containment-required");assert.equal(await f.model.contain(true),"containment-acknowledged");
+ assert.deepEqual(f.calls.filter(([k])=>k==="contain").map(([,v])=>v.token),["synthetic-refresh","synthetic-access","synthetic-new-refresh","synthetic-new-access"]);
+});
+test("mock replay stops refresh dispatch when original access expires during replay",async()=>{
+ let f;f=fixture({bearer:(data,calls)=>{if(calls.some(([k])=>k==="revoke")){f.advance(900001);return "rejected";}return data.authorization==="Bearer synthetic-access"?"verified":"rejected";}});
+ await issued(f);await f.model.baseline();await f.model.revoke(true);
+ assert.equal(await f.model.replay(),"containment-required");assert.ok(!f.calls.some(([k])=>k==="refresh"));
 });

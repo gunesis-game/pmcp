@@ -6,20 +6,27 @@ const issuer = "https://black-surf-581c.cloudflareaccess.com";
 const tokenValue = v => typeof v === "string" && /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(v);
 const challenge = verifier => createHash("sha256").update(verifier).digest("base64url");
 export class MockOAuthAcceptance {
-  #io; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #extra; #baseline = false; #revoked = false;
+  #io; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #recovery = new Map(); #baseline = false; #revoked = false;
   constructor({io, marker, lock, clock, deadline}) {
     this.#io=io; this.#marker=marker; this.#lock=lock; this.#clock=clock; this.#deadline=deadline;
   }
   get stage(){return this.#stage;}
   #live(){return this.#clock()<this.#deadline;}
+  #usable(){return this.#live()&&this.#original&&this.#clock()<this.#original.until;}
+  #capture(result){
+    for(const [field,hint] of [["refresh_token","refresh_token"],["access_token","access_token"]]){
+      const value=result?.[field];
+      if(tokenValue(value)&&!this.#recovery.has(value))this.#recovery.set(value,hint);
+    }
+  }
   async register(authorized){
-    if(!authorized||!this.#live()||this.#stage!=="initial")return "blocked";
+    if(authorized!==true||!this.#live()||this.#stage!=="initial")return "blocked";
     this.#stage="registration-attempted";
     try {
       return await this.#lock(async()=>{
         if(!this.#live()||this.#marker.has("attempt"))return "blocked";
         this.#marker.set("attempt",true);
-        if(this.#marker.get("attempt")!==true)return "blocked";
+        if(!this.#live()||this.#marker.get("attempt")!==true)return "blocked";
         const response=await this.#io("register",{issuer,resource,redirect_uris:[resource],token_endpoint_auth_method:"none",grant_types:["authorization_code","refresh_token"],response_types:["code"]});
         if(!this.#live()||!response||!tokenValue(response.client_id)||Object.hasOwn(response,"client_secret")||Object.hasOwn(response,"registration_access_token"))return "registration-uncertain";
         this.#client=response.client_id;this.#stage="registered";return "registered";
@@ -27,9 +34,10 @@ export class MockOAuthAcceptance {
     }catch{return "registration-uncertain";}
   }
   begin(authorized){
-    if(!authorized||!this.#live()||this.#stage!=="registered")return;
+    if(authorized!==true||!this.#live()||this.#stage!=="registered")return;
     let verifier,c;
-    do{verifier=randomBytes(32).toString("hex");c=challenge(verifier);}while(!/^[A-Za-z0-9]/.test(c));
+    for(let i=0;i<32;i++){verifier=randomBytes(32).toString("hex");c=challenge(verifier);if(/^[A-Za-z0-9]/.test(c))break;}
+    if(!this.#live()||! /^[A-Za-z0-9]/.test(c))return;
     const state=randomBytes(32).toString("hex");
     this.#pending={state,verifier,until:Math.min(this.#clock()+300000,this.#deadline)};
     this.#stage="callback-pending";
@@ -37,47 +45,68 @@ export class MockOAuthAcceptance {
   }
   async callback(query,authorized,clean){
     if(this.#stage!=="callback-pending")return "blocked";
-    const pending=this.#pending;this.#pending=undefined;this.#stage="exchange-attempted";
+    const pending=this.#pending;this.#pending=undefined;this.#stage="exchange-running";
     try{
-      if(clean()!==true||!authorized||!this.#live()||this.#clock()>=pending.until)return "callback-rejected";
+      if(clean()!==true||authorized!==true||!this.#live()||this.#clock()>=pending.until)return "callback-rejected";
+      if(typeof query!=="string"||query.length>16384)return "callback-rejected";
       const params=new URLSearchParams(query);
       if([...params].length!==2||params.getAll("state").length!==1||params.getAll("code").length!==1||params.get("state")!==pending.state||!tokenValue(params.get("code")))return "callback-rejected";
+      const started=this.#clock();
+      if(!this.#live()||started>=pending.until)return "callback-rejected";
       const result=await this.#io("exchange",{client_id:this.#client,resource,redirect_uri:resource,grant_type:"authorization_code",code:params.get("code"),code_verifier:pending.verifier});
-      if(!result||!tokenValue(result.access_token)||!tokenValue(result.refresh_token)||result.token_type?.toLowerCase()!=="bearer"||!Number.isSafeInteger(result.expires_in)||result.expires_in<=0||result.expires_in>900)return "issuance-uncertain";
-      this.#original=Object.freeze({access:result.access_token,refresh:result.refresh_token,until:this.#clock()+result.expires_in*1000});
-      this.#stage="issued";return this.#live()?"issued":"containment-required";
+      this.#capture(result);
+      if(!result||!tokenValue(result.access_token)||!tokenValue(result.refresh_token)||typeof result.token_type!=="string"||result.token_type.toLowerCase()!=="bearer"||!Number.isSafeInteger(result.expires_in)||result.expires_in<=0||result.expires_in>900)return "issuance-uncertain";
+      this.#original=Object.freeze({access:result.access_token,refresh:result.refresh_token,until:started+result.expires_in*1000});
+      this.#stage="issued";return this.#usable()?"issued":"containment-required";
     }catch{return "issuance-uncertain";}
+    finally{if(this.#stage==="exchange-running")this.#stage="exchange-attempted";}
   }
   async #bearer(token){
     return this.#io("bearer",{resource,credentials:"omit",redirect:"error",...(token===undefined?{}:{authorization:"Bearer "+token})});
   }
   async baseline(){
     if(!this.#live()||this.#stage!=="issued"||this.#clock()>=this.#original.until)return "blocked";
-    this.#stage="baseline-attempted";
+    this.#stage="baseline-running";
     try{
-      if(await this.#bearer(undefined)!=="rejected"||await this.#bearer("synthetic-invalid")!=="rejected"||await this.#bearer(this.#original.access)!=="verified"||!this.#live()||this.#clock()>=this.#original.until)return "containment-required";
+      for(const [token,expected] of [[undefined,"rejected"],["synthetic-invalid","rejected"],[this.#original.access,"verified"]]){
+        if(!this.#usable()||await this.#bearer(token)!==expected||!this.#usable())return "containment-required";
+      }
       this.#baseline=true;return "baseline-passed";
     }catch{return "containment-required";}
+    finally{this.#stage="baseline-attempted";}
   }
   async revoke(authorized){
-    if(!authorized||!this.#original||this.#revoked||!["issued","baseline-attempted"].includes(this.#stage))return "blocked";
-    this.#stage="revocation-attempted";
+    if(authorized!==true||!this.#original||this.#revoked||!["issued","baseline-attempted"].includes(this.#stage))return "blocked";
+    this.#stage="revocation-running";
     try{
       this.#revoked=await this.#io("revoke",{client_id:this.#client,token:this.#original.refresh,token_type_hint:"refresh_token"})==="acknowledged";
       return this.#revoked?"revocation-acknowledged":"containment-required";
     }catch{return "containment-required";}
+    finally{this.#stage="revocation-attempted";}
   }
   async replay(){
     if(!this.#live()||!this.#baseline||!this.#revoked||this.#stage!=="revocation-attempted"||this.#clock()>=this.#original.until)return "blocked";
-    this.#stage="replay-attempted";
+    this.#stage="replay-running";
     let access="inconclusive",refresh="inconclusive";
     try{access=await this.#bearer(this.#original.access);}catch{}
     try{
+      if(!this.#usable()){this.#stage="replay-attempted";return "containment-required";}
       const result=await this.#io("refresh",{client_id:this.#client,resource,grant_type:"refresh_token",refresh_token:this.#original.refresh});
       if(result?.error==="invalid_grant"&&!result.access_token&&!result.refresh_token)refresh="rejected";
-      else if(result?.access_token||result?.refresh_token){this.#extra=result;refresh="accepted";}
+      else if(result?.access_token||result?.refresh_token){this.#capture(result);refresh="accepted";}
     }catch{}
-    if(access==="rejected"&&refresh==="rejected"&&this.#live()&&this.#clock()<this.#original.until){this.#stage="passed";this.#original=undefined;return "passed";}
-    return "containment-required";
+    if(access==="rejected"&&refresh==="rejected"&&this.#live()&&this.#clock()<this.#original.until){this.#stage="passed";this.#original=undefined;this.#recovery.clear();return "passed";}
+    this.#stage="replay-attempted";return "containment-required";
+  }
+  // Explicit mock-only cleanup, never an acceptance result. One attempt per known credential.
+  async contain(authorized){
+    if(authorized!==true||!["exchange-attempted","issued","baseline-attempted","revocation-attempted","replay-attempted"].includes(this.#stage)||!this.#recovery.size)return "blocked";
+    this.#stage="containment-running";
+    let acknowledged=true;
+    for(const [token,hint] of this.#recovery){
+      try{if(await this.#io("contain",{client_id:this.#client,token,token_type_hint:hint})!=="acknowledged")acknowledged=false;}catch{acknowledged=false;}
+    }
+    this.#stage="containment-attempted";
+    return acknowledged?"containment-acknowledged":"containment-unresolved";
   }
 }
