@@ -1,13 +1,16 @@
 // Mock-only state machine. No network transport, browser integration or runtime entry point.
 import { createHash, randomBytes } from "node:crypto";
+import { preparePkce } from "./mock-web-crypto-pkce.mjs";
 
 const resource = "https://pmcp.gunesis.net/mcp";
 const issuer = "https://black-surf-581c.cloudflareaccess.com";
 const tokenValue = v => typeof v === "string" && /^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(v);
 const challenge = verifier => createHash("sha256").update(verifier).digest("base64url");
 export class MockOAuthAcceptance {
-  #io; #browser; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #recovery = new Map(); #unknownGrant = false; #baseline = false; #revoked = false;
-  constructor({io, marker, lock, clock, deadline, browser}) {
+  #io; #browser; #asyncBrowser; #crypto; #cryptoTimeout; #marker; #lock; #clock; #deadline; #stage = "initial"; #client; #pending; #original; #recovery = new Map(); #unknownGrant = false; #baseline = false; #revoked = false;
+  constructor({io, marker, lock, clock, deadline, browser, asyncBrowser=false, cryptoApi=globalThis.crypto, cryptoTimeout=3000}) {
+    if(asyncBrowser&&(!browser||!Number.isSafeInteger(cryptoTimeout)||cryptoTimeout<1||cryptoTimeout>10000))throw Error("mock-async-config");
+    this.#asyncBrowser=asyncBrowser;this.#crypto=cryptoApi;this.#cryptoTimeout=cryptoTimeout;
     this.#io=io; this.#browser=browser; this.#marker=marker; this.#lock=lock; this.#clock=clock; this.#deadline=deadline;
   }
   get stage(){return this.#stage;}
@@ -40,7 +43,7 @@ export class MockOAuthAcceptance {
     }catch{return "registration-uncertain";}
   }
   begin(authorized){
-    if(authorized!==true||!this.#live()||this.#stage!=="registered")return;
+    if(this.#asyncBrowser||authorized!==true||!this.#live()||this.#stage!=="registered")return;
     let verifier,c;
     for(let i=0;i<32;i++){verifier=randomBytes(32).toString("hex");c=challenge(verifier);if(/^[A-Za-z0-9]/.test(c))break;}
     if(!this.#live()||! /^[A-Za-z0-9]/.test(c))return;
@@ -52,16 +55,56 @@ export class MockOAuthAcceptance {
     this.#stage="callback-pending";
     return {client_id:this.#client,redirect_uri:resource,resource,response_type:"code",state,code_challenge:c,code_challenge_method:"S256"};
   }
-  async callback(query,authorized,clean){
+  // Cancellation cannot interrupt native digest, so its result is excluded and
+  // the adapter also receives the signal to prevent a late storage write.
+  async #bounded(operation,external){
+    const controller=new AbortController();
+    const abort=()=>controller.abort();
+    let timer,rejectAbort;
+    const stopped=new Promise((_,reject)=>{rejectAbort=()=>reject(Error("mock-crypto-cancelled"));controller.signal.addEventListener("abort",rejectAbort,{once:true});});
+    external?.addEventListener("abort",abort,{once:true});
+    if(external?.aborted)abort();
+    try{
+      timer=setTimeout(abort,this.#cryptoTimeout);
+      return await Promise.race([stopped,operation(controller.signal)]);
+    }finally{
+      clearTimeout(timer);external?.removeEventListener("abort",abort);
+      controller.signal.removeEventListener("abort",rejectAbort);
+      controller.abort();
+    }
+  }
+  async beginAsync(authorized,signal){
+    if(!this.#asyncBrowser||authorized!==true||!this.#live()||this.#stage!=="registered"||signal?.aborted)return;
+    this.#stage="preparation-running";
+    const until=Math.min(this.#clock()+300000,this.#deadline);
+    try{
+      const p=await this.#bounded(async inner=>{
+        const value=await preparePkce(this.#crypto);
+        if(inner.aborted||!this.#live()||this.#clock()>=until)return;
+        if(!await this.#browser.prepare({...value,clientId:this.#client},true,inner,until))return;
+        if(inner.aborted||!this.#live()||this.#clock()>=until)return;
+        return value;
+      },signal);
+      if(!p||signal?.aborted||!this.#live()||this.#clock()>=until)return;
+      this.#pending={state:p.state,until};
+      this.#stage="callback-pending";
+      return {client_id:this.#client,redirect_uri:resource,resource,response_type:"code",state:p.state,code_challenge:p.challenge,code_challenge_method:"S256"};
+    }catch{return;}
+    finally{if(this.#stage==="preparation-running")this.#stage="transaction-failed";}
+  }
+  async callback(query,authorized,clean,signal){
     const fresh=this.#stage==="initial"&&!!this.#browser;
     if(!fresh&&this.#stage!=="callback-pending")return "blocked";
     const pending=this.#pending;this.#pending=undefined;this.#stage="exchange-running";
     try{
       let code,verifier,until=pending?.until;
       if(this.#browser){
-        const consumed=this.#browser.consume(query,clean,authorized,pending?.state,fresh);
-        if(!consumed||(!fresh&&consumed.clientId!==this.#client))return "callback-rejected";
+        const consumed=this.#asyncBrowser
+          ?await this.#bounded(inner=>this.#browser.consume(query,clean,authorized,pending?.state,inner),signal).catch(()=>undefined)
+          :this.#browser.consume(query,clean,authorized,pending?.state,fresh);
+        if(!consumed||signal?.aborted||(!fresh&&consumed.clientId!==this.#client))return "callback-rejected";
         if(fresh){this.#client=consumed.clientId;until=consumed.until;}
+        else if(this.#asyncBrowser)until=Math.min(until,consumed.until);
         ({code,verifier}=consumed);
       }else{
         if(clean()!==true||authorized!==true||!this.#live()||this.#clock()>=pending.until)return "callback-rejected";
@@ -71,7 +114,7 @@ export class MockOAuthAcceptance {
         code=params.get("code");verifier=pending.verifier;
       }
       const started=this.#clock();
-      if(!this.#live()||!Number.isSafeInteger(until)||started>=until)return "callback-rejected";
+      if(signal?.aborted||!this.#live()||!Number.isSafeInteger(until)||started>=until)return "callback-rejected";
       this.#unknownGrant=true;
       const result=await this.#io("exchange",{client_id:this.#client,resource,redirect_uri:resource,grant_type:"authorization_code",code,code_verifier:verifier});
       this.#capture(result);
