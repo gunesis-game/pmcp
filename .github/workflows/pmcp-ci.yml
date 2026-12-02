@@ -77,6 +77,9 @@ jobs:
           output="$(mktemp -d)"
           trap 'rm -rf "$output"' EXIT
           pnpm exec wrangler deploy --dry-run --config wrangler.json --outdir "$output"
+      - name: One-shot OAuth registration CORS preflight
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'ec95b30396e356f69450c3a9baa317523f441a8d' && github.run_attempt == 1 }}
+        run: env -i PATH="$PATH" node scripts/oauth-registration-options-probe.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   cleanup-git-workflow-history:
