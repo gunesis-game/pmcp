@@ -13,6 +13,7 @@ export class AuthenticationAcceptance {
   readonly #slots=new ConcurrencyLimiter({global:1,principal:1,ingress:2,authentication:1});
   #configuration?:string;
   #verifier?:CloudflareAssertionVerifier;
+  #verificationStage="AUTH_UNAVAILABLE";
 
   static enabled(env:Environment,now=Date.now()):boolean{
     const value=env.PMCP_AUTH_ACCEPTANCE_UNTIL;
@@ -39,11 +40,15 @@ export class AuthenticationAcceptance {
       if(!issuer||!audience||typeof read!=="string"||typeof write!=="string")return response(503,stage);
       const key=JSON.stringify([issuer,audience,read,write,env.PMCP_AUTH_ACCEPTANCE_UNTIL]);
       if(this.#configuration!==key){
-        this.#verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions(read?read.split(","):[],write?write.split(","):[])});
+        this.#verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions(read?read.split(","):[],write?write.split(","):[])},undefined,stage=>{this.#verificationStage=stage+"_UNAVAILABLE";});
         this.#configuration=key;
       }
       stage="AUTH_UNAVAILABLE";
-      const identity=await this.#verifier!.verify(request.headers.get("cf-access-jwt-assertion")??"",edgeAudience);
+      this.#verificationStage="AUTH_UNAVAILABLE";
+      let identity:Awaited<ReturnType<CloudflareAssertionVerifier["verify"]>>;
+      try{identity=await this.#verifier!.verify(request.headers.get("cf-access-jwt-assertion")??"",edgeAudience);}
+      catch(error){stage=this.#verificationStage;throw error;}
+      stage="AUTH_UNAVAILABLE";
       if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503,"WINDOW_INACTIVE");
       if(!(await this.#rate.operation(identity.principal,"acceptance")).allowed)return response(429);
       // Never parse the request body, invoke MCP methods, return raw claims,

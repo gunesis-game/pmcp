@@ -67,3 +67,27 @@ test("temporary failure codes are fixed and absent deadline preserves normal clo
  await check(edge(),{...env,PMCP_ACCESS_ISSUER:"invalid"},"CONFIG_UNAVAILABLE");
  await check(edge(),env,"AUTH_DENIED",401);
 });
+
+test("temporary key retrieval failures disclose only fixed stage codes",async t=>{
+ const issuer="https://test.cloudflareaccess.com",audience="a".repeat(64),resource="https://pmcp.example/mcp";
+ const now=Math.floor(Date.now()/1000);
+ const principal=await TrustedJwt.principal(issuer,"operator");
+ const {privateKey}=await generateKeyPair("RS256");
+ const assertion=await new SignJWT({iss:issuer,aud:[audience],sub:"operator",type:"app",iat:now,exp:now+300}).setProtectedHeader({alg:"RS256",kid:"test"}).sign(privateKey);
+ const env={PMCP_RESOURCE_URL:resource,PMCP_FREE_TIER_VERIFIED:"false",PMCP_AUTH_ACCEPTANCE_UNTIL:String(Date.now()+600000),PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,PMCP_READ_PRINCIPALS:principal,PMCP_WRITE_PRINCIPALS:""};
+ let provider;
+ t.mock.method(globalThis,"fetch",async url=>{assert.equal(String(url),issuer+"/cdn-cgi/access/certs");return provider();});
+ for(const [supply,expected] of [
+  [()=>{throw Error("private provider detail");},"KEY_FETCH_UNAVAILABLE"],
+  [()=>new Response("private provider detail",{status:503}),"KEY_RESPONSE_UNAVAILABLE"],
+  [()=>new Response("invalid private detail",{headers:{"Content-Type":"application/json"}}),"KEY_DECODE_UNAVAILABLE"]
+ ]){
+  provider=supply;
+  const ingress=new CloudflareIngress({async fetch(){assert.fail("unexpected startup");}});
+  const request=Object.assign(new Request(resource,{headers:{host:"pmcp.example","cf-connecting-ip":"192.0.2.1","cf-access-jwt-assertion":assertion}}),{cf:{colo:"TEST"}});
+  const response=await ingress.fetch(request,env,audience);
+  assert.equal(response.status,503);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  assert.equal(await response.text(),expected);
+ }
+});
