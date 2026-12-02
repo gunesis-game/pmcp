@@ -1,12 +1,13 @@
 // Test-only response adapter. The injected dispatcher returns synthetic envelopes;
 // no fetch, URL navigation, provider credentials, or production imports.
 import { Buffer } from "node:buffer";
+import { StrictJson } from "../../src/schema/StrictJson.ts";
 const operations=new Set(["register","exchange","bearer","revoke","refresh","contain"]);
 const jsonOperations=new Set(["register","exchange","refresh"]);
 const maxBytes=32768;
 function decode(response){
  if(typeof response.body!=="string"||Buffer.byteLength(response.body,"utf8")>maxBytes||!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.contentType??""))throw Error("mock-response-invalid");
- const result=JSON.parse(response.body);
+ const result=new StrictJson().decode(response.body,maxBytes);
  if(!result||typeof result!=="object"||Array.isArray(result))throw Error("mock-response-invalid");
  return result;
 }
