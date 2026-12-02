@@ -44,10 +44,11 @@ export class SyntheticBrowserAcceptance {
  #verifier?:CloudflareAssertionVerifier;
  #config?:string;
  #busy=false;
- constructor(private readonly clock:()=>number=Date.now){}
+ readonly #clock:()=>number;
+ constructor(clock:()=>number=Date.now){this.#clock=clock;}
  async fetch(request:Request & {cf?:unknown},env:Env,audience:unknown):Promise<Response|undefined>{
   try{
-   if(env.PMCP_FREE_TIER_VERIFIED!=="false"||env.PMCP_RESOURCE_URL!==resource||this.clock()>=deadline||request.signal.aborted||request.method!=="GET")return;
+   if(env.PMCP_FREE_TIER_VERIFIED!=="false"||env.PMCP_RESOURCE_URL!==resource||this.#clock()>=deadline||request.signal.aborted||request.method!=="GET")return;
    const url=new URL(request.url);
    if(url.origin+url.pathname!==resource||url.hash||!(url.search===start||url.search===transit||callback.test(url.search)))return;
    if(!request.cf||typeof request.cf!=="object"||Array.isArray(request.cf)||!isIP(request.headers.get("cf-connecting-ip")??"")||request.headers.has("cf-worker")||request.headers.has("x-real-ip"))return;
@@ -61,7 +62,7 @@ export class SyntheticBrowserAcceptance {
    }
    this.#busy=true;
    try{await this.#verifier.verify(assertion,audience);}finally{this.#busy=false;}
-   if(this.clock()>=deadline||request.signal.aborted)return;
+   if(this.#clock()>=deadline||request.signal.aborted)return;
    const nonce=Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64");
    return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PMCP synthetic acceptance</title><h1>PMCP synthetic acceptance</h1><p id="result">Checking synthetic browser state.</p><button id="next" hidden>Continue</button><script nonce="'+nonce+'">'+script+'</script></html>',{headers:{
     "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer",
