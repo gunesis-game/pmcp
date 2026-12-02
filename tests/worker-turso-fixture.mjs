@@ -128,7 +128,11 @@ export async function tursoAcceptance(integrated=false){
    };
    const metadata=new Request("https://pmcp.example/.well-known/oauth-protected-resource/mcp",{headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1"}});
    Object.defineProperty(metadata,"cf",{value:{}});
-   const discovered=await worker.fetch(metadata,env);assert.equal(discovered.status,401);await discovered.text();
+   const discovered=await worker.fetch(metadata,env);
+   assert.equal(discovered.status,404);
+   assert.equal(discovered.headers.get("cache-control"),"no-store");
+   assert.equal(await discovered.text(),"Request unavailable.");
+   assert.deepEqual([events.length,keys,wire.length,unexpected],[0,0,0,0]);
    assert.equal((await send("tools/list",undefined,false)).status,401);
    assert.deepEqual([events.length,keys],[0,0]);
    const listed=await send("tools/list");assert.equal(listed.status,200);
