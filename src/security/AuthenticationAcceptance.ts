@@ -2,7 +2,10 @@ import { CloudflareAssertionVerifier } from "./CloudflareAssertionVerifier.ts";
 import { IdentityPermissions } from "./IdentityPermissions.ts";
 import { RateLimiter } from "./RateLimiter.ts";
 import { ConcurrencyLimiter } from "./ConcurrencyLimiter.ts";
-import { OAuthError, OAuthErrorCode, hostHeaderValidationResponse, originValidationResponse } from "@modelcontextprotocol/server";
+import { BoundedResponse } from "./BoundedResponse.ts";
+import { StrictJson } from "../schema/StrictJson.ts";
+import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
+import { Server, createMcpHandler, OAuthError, OAuthErrorCode, hostHeaderValidationResponse, originValidationResponse } from "@modelcontextprotocol/server";
 
 type Environment=Readonly<Record<string,string|undefined>>;
 
@@ -51,12 +54,52 @@ export class AuthenticationAcceptance {
       stage="AUTH_UNAVAILABLE";
       if(request.signal.aborted||!AuthenticationAcceptance.enabled(env))return response(503,"WINDOW_INACTIVE");
       if(!(await this.#rate.operation(identity.principal,"acceptance")).allowed)return response(429);
-      // Never parse the request body, invoke MCP methods, return raw claims,
-      // expose credentials or suggest that knowledge admission is enabled.
+      // Browser evidence is closed. Only explicitly selected protocol mode may
+      // parse a bounded MCP request; neither mode can start knowledge services.
       if(request.signal.aborted||!AuthenticationAcceptance.enabled(env)||identity.expiresAt<=Date.now()/1000)return response(503);
+      if(env.PMCP_AUTH_ACCEPTANCE_MODE==="mcp")return await this.#protocol(request,env,identity.expiresAt);
+      if(env.PMCP_AUTH_ACCEPTANCE_MODE!==undefined)return response(503,"CONFIG_UNAVAILABLE");
       return Response.json({authentication:"verified",read:identity.scopes.includes("pmcp:read"),write:identity.scopes.includes("pmcp:write"),knowledge:"disabled"},{headers:{"Cache-Control":"no-store"}});
     }catch(error){
       return response(error instanceof OAuthError&&error.code===OAuthErrorCode.InvalidToken?401:503,stage);
     }finally{await release?.();}
+  }
+
+  async #protocol(request:Request,env:Environment,expiresAt:number):Promise<Response>{
+    const unavailable=()=>new Response("Request unavailable.",{status:503,headers:{"Cache-Control":"no-store"}});
+    if(request.method!=="POST")return new Response(null,{status:405,headers:{Allow:"POST","Cache-Control":"no-store"}});
+    const remaining=Math.min(Number(env.PMCP_AUTH_ACCEPTANCE_UNTIL)-Date.now(),expiresAt*1000-Date.now(),5000);
+    if(remaining<=0)return unavailable();
+    const signal=AbortSignal.any([request.signal,AbortSignal.timeout(remaining)]);
+    const limit=16384;
+    const reject=(status:number)=>new Response("Request unavailable.",{status,headers:{"Cache-Control":"no-store"}});
+    if(request.headers.has("mcp-session-id")||request.headers.has("upgrade")||request.headers.has("expect"))return reject(400);
+    if(request.headers.has("content-encoding")&&request.headers.get("content-encoding")!=="identity")return reject(415);
+    const length=request.headers.get("content-length");
+    if(length!==null&&(!/^\d+$/.test(length)||Number(length)>limit))return reject(413);
+    let bytes:Buffer;
+    try{
+      const body=request.body?await BoundedResponse.bytes(request.body,limit,signal):undefined;
+      if(body===undefined)return reject(413);
+      if(length!==null&&Number(length)!==body.length)return reject(400);
+      const decoded=new StrictJson().decode(new TextDecoder("utf-8",{fatal:true}).decode(body),limit);
+      if(!decoded||typeof decoded!=="object"||Array.isArray(decoded))return reject(400);
+      bytes=body;
+    }catch{return reject(400);}
+    signal.throwIfAborted();
+    const handler=createMcpHandler(async()=>{
+      const server=new Server({name:"pmcp-acceptance",version:"0.1.0"},{capabilities:{tools:{}},jsonSchemaValidator:new CfWorkerJsonSchemaValidator()});
+      server.setRequestHandler("tools/list",()=>({tools:[]}));
+      // No tools/call handler, no production application, no storage imports.
+      return server;
+    },{responseMode:"json",maxRequestBodySize:limit});
+    try{
+      const result=await handler.fetch(new Request(request.url,{method:"POST",headers:request.headers,body:bytes,signal}));
+      const body=result.body?await BoundedResponse.bytes(result.body,limit,signal):null;
+      if(body===undefined||signal.aborted||!AuthenticationAcceptance.enabled(env)||expiresAt<=Date.now()/1000)return unavailable();
+      const headers=new Headers(result.headers);
+      headers.delete("set-cookie");headers.delete("content-length");headers.set("Cache-Control","no-store");
+      return new Response(body,{status:result.status,headers});
+    }finally{await handler.close();}
   }
 }

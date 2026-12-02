@@ -92,3 +92,35 @@ test("temporary key retrieval failures disclose only fixed stage codes",async t=
   assert.equal(await response.text(),expected);
  }
 });
+
+test("explicit temporary MCP protocol mode initializes and lists no knowledge tools",async t=>{
+ const issuer="https://test.cloudflareaccess.com",audience="a".repeat(64),resource="https://pmcp.example/mcp";
+ const now=Math.floor(Date.now()/1000),principal=await TrustedJwt.principal(issuer,"operator");
+ const {privateKey,publicKey}=await generateKeyPair("RS256");
+ const jwk={...await exportJWK(publicKey),kid:"test",alg:"RS256"};
+ const assertion=await new SignJWT({iss:issuer,aud:[audience],sub:"operator",type:"app",iat:now,exp:now+300}).setProtectedHeader({alg:"RS256",kid:"test"}).sign(privateKey);
+ const env={PMCP_RESOURCE_URL:resource,PMCP_FREE_TIER_VERIFIED:"false",PMCP_AUTH_ACCEPTANCE_UNTIL:String(Date.now()+600000),PMCP_AUTH_ACCEPTANCE_MODE:"mcp",PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,PMCP_READ_PRINCIPALS:principal,PMCP_WRITE_PRINCIPALS:principal};
+ t.mock.method(globalThis,"fetch",async url=>{assert.equal(String(url),issuer+"/cdn-cgi/access/certs");return Response.json({keys:[jwk]});});
+ const ingress=new CloudflareIngress({async fetch(){assert.fail("unexpected knowledge startup");}});
+ const send=(message,config=env,aud=audience,extra={})=>ingress.fetch(Object.assign(new Request(resource,{method:"POST",headers:{host:"pmcp.example","cf-connecting-ip":"192.0.2.1","cf-access-jwt-assertion":assertion,"content-type":"application/json",accept:"application/json, text/event-stream","mcp-protocol-version":"2025-11-25",...extra},body:typeof message==="string"?message:JSON.stringify(message)}),{cf:{colo:"TEST"}}),config,aud);
+ const decode=async response=>{
+  const body=await response.text();
+  return response.headers.get("content-type")?.includes("text/event-stream")?JSON.parse(body.split("\n").find(line=>line.startsWith("data: ")).slice(6)):JSON.parse(body);
+ };
+ const initialize={jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"acceptance-test",version:"1"}}};
+ const init=await send(initialize);
+ assert.equal(init.status,200);
+ assert.equal(init.headers.get("cache-control"),"no-store");
+ assert.equal((await decode(init)).result.serverInfo.name,"pmcp-acceptance");
+ const listing=await send({jsonrpc:"2.0",id:2,method:"tools/list",params:{}});
+ assert.equal(listing.status,200);
+ assert.deepEqual((await decode(listing)).result,{tools:[]});
+ const call=await send({jsonrpc:"2.0",id:3,method:"tools/call",params:{name:"write_knowledge",arguments:{}}});
+ assert.ok((await decode(call)).error);
+ const notice=await send({jsonrpc:"2.0",method:"notifications/initialized"});
+ assert.equal(notice.status,202);
+ assert.equal((await send('{"jsonrpc":"2.0","id":1,"id":2,"method":"tools/list"}')).status,400);
+ assert.equal((await send(initialize,env,"wrong")).status,401);
+ assert.equal((await send(initialize)).status,429);
+ assert.equal((await send(initialize,{...env,PMCP_AUTH_ACCEPTANCE_UNTIL:String(Date.now()-1)})).status,503);
+});
