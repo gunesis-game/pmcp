@@ -35,3 +35,14 @@ test("inline custom rule uses strict JSON and external validation",()=>{
   assert.equal(result.items[0].schemaJson,'{"required":["x"],"type":"object"}');
   assert.throws(()=>new ItemReader().read(source.replace('{"x":1}','{"x":1,"x":2}')),/Duplicate/);
 });
+
+test("none is reserved for rules, not context names or references",()=>{
+  const reader=new ItemReader();
+  const markdown="# Collection: a\n\n## Section: b\nContexts: none\nRules: none\n\nText.\n\n## Context: none\n\nBackground.\n";
+  const result=reader.read(markdown);
+  assert.equal(result.items[0].metadata.contexts,"none");
+  assert.equal(result.items[0].metadata.rules,"none");
+  assert.equal(result.items[1].reference,"none");
+  assert.throws(()=>reader.read(markdown.replace("Rules: none","Rules: none, other")),/Invalid association list/);
+  assert.throws(()=>reader.read(markdown.replace("## Context: none","## Rule: none")),/Reserved rule name/);
+});

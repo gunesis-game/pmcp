@@ -67,7 +67,7 @@ export class ItemReader {
       for (const label of ["contexts","rules"] as const) if (label in m) {
         const refs=m[label]!.split(",").map(x=>x.trim());
         if (label==="rules" && refs.length===1 && refs[0]==="none") continue;
-        if (refs.some(x=>x==="none" || (!local.test(x) && qualified.exec(x)?.[2] !== (label==="contexts"?"context":"rule"))) || new Set(refs).size!==refs.length) throw new Error("Invalid association list.");
+        if (refs.some(x=>(label==="rules" && x==="none") || (!local.test(x) && qualified.exec(x)?.[2] !== (label==="contexts"?"context":"rule"))) || new Set(refs).size!==refs.length) throw new Error("Invalid association list.");
       }
       const forms=["same text as","keep text","already held","reuse"].filter(x=>x in m);
       if (forms.length>1 || (forms.length && block.body)) throw new Error("Body forms are mutually exclusive.");

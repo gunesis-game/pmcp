@@ -217,3 +217,22 @@ test("failure in a later publication batch rolls back all earlier inserts",async
    assert.equal(db.prepare("SELECT count(*) AS n FROM "+table).get().n,0,table);
  }finally{db.close();}
 });
+
+test("context named none supports publication and canonical read-to-write no-op",async()=>{
+ const {db,store}=fixture();
+ try{
+  const actor={principal:"writer",scopes:["pmcp:read","pmcp:write"]};
+  const markdown="# Collection: auth\n\n## Section: login\nContexts: none\nRules: none\n\nInformation.\n\n## Context: none\n\nBackground.\n";
+  const created=await store.write(actor,{operation:"create",markdown});
+  const context=created.changed.find(p=>p.kind==="context");
+  assert.equal(context.name,"none");
+  const readback=await store.read(actor,{references:["auth"]});
+  assert.ok(readback.includes("Contexts: none@"+context.revision));
+  assert.ok(readback.includes("Rules: none"));
+  const before=db.prepare("SELECT total_changes() AS n").get().n;
+  const unchanged=await store.write(actor,{operation:"update",markdown:readback});
+  assert.equal(unchanged.unchanged,true);
+  assert.equal(unchanged.revision,created.revision);
+  assert.equal(db.prepare("SELECT total_changes() AS n").get().n,before);
+ }finally{db.close();}
+});
