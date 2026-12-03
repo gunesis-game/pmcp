@@ -153,3 +153,24 @@ test("batch retrieval emits shared exact dependencies once and preserves local d
   assert.ok(historical.includes(pin));
  }finally{db.close();}
 });
+
+test("batch deduplicates distinct exact payloads across collection boundaries",async()=>{
+ const {db,write,read}=await fixture();
+ try{
+  const other=await write.write(identity,{operation:"create",markdown:"# Collection: other\n\n## Context: distinct\n\nBackground.\n"});
+  const a="external#context/shared",b="other#context/distinct";
+  for(const references of [[a,b],[b,a]]){
+   const first=await read.read(identity,{references:[references[0]]});
+   const source=references[0]+"@"+/## Context: [^@\n]+@([^\n]+)/.exec(first)[1];
+   const batch=await read.read(identity,{references});
+   assert.equal(batch.match(/Background\./g)?.length,1);
+   assert.ok(batch.includes("Same text as: "+source));
+   const before=db.prepare("SELECT total_changes() AS n").get().n;
+   for(const block of batch.trimEnd().split(/\n\n(?=# Collection: )/))assert.equal((await write.write(identity,{operation:"update",markdown:block+"\n"})).unchanged,true);
+   assert.equal(db.prepare("SELECT total_changes() AS n").get().n,before);
+  }
+  assert.match(await read.read(identity,{references:[b]}),/Background\./);
+  const held=await read.read(identity,{references:[a,b],known:[b+"@"+other.changed[0].revision]});
+  assert.match(held,/Background\./);
+ }finally{db.close();}
+});

@@ -178,13 +178,14 @@ export class KnowledgeReader {
     });
     const reserved=new Set(batch.flatMap(entry=>[...entry.required]));
     const emitted=new Set<string>();
+    const payloadSources=new Map<string,string>();
     for(const {group,items,required} of batch){
       signal?.throwIfAborted();
       for(const key of items.keys()){
         if(!required.has(key)&&(reserved.has(key)||emitted.has(key)))items.delete(key);
         else emitted.add(key);
       }
-      blocks.push(this.#renderer.renderSelection(group.snapshot,[...group.roots.values()],items,group.all,held).trimEnd());
+      blocks.push(this.#renderer.renderSelection(group.snapshot,[...group.roots.values()],items,group.all,held,payloadSources).trimEnd());
     }
     return finish();
   }

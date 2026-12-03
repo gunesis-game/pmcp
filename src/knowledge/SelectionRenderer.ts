@@ -9,12 +9,11 @@ type Document=Parameters<CollectionWriter["write"]>[0];
 export class SelectionRenderer {
   readonly #writer=new CollectionWriter();
   readonly #defaultSchema=new StrictJson().encode(defaultSchema);
-  renderSelection(s:CollectionSnapshot,roots:readonly Pin[],items:ReadonlyMap<string,ResolvedItem>,all=false,known:ReadonlySet<string>=new Set()):string{
+  renderSelection(s:CollectionSnapshot,roots:readonly Pin[],items:ReadonlyMap<string,ResolvedItem>,all=false,known:ReadonlySet<string>=new Set(),payloadSources=new Map<string,string>()):string{
     const format=ReferenceFormat.format;
       const local=new Set([...s.sections,...s.contexts,...s.rules].map(format));
       const ordered=[...s.sections,...s.contexts,...s.rules].map(format).filter(key=>items.has(key));
       const order=[...ordered,...[...items.keys()].filter(key=>!local.has(key))];
-      const payloadSources=new Map<string,string>();
       const lexical:Document["items"]=order.map(key=>{
         const item=items.get(key)!,pin=item.reference,dependency=!local.has(key);
         const metadata:Record<string,string>={};
