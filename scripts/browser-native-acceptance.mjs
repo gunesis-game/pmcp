@@ -6,6 +6,7 @@ import {readFileSync} from "node:fs";
 import {stripTypeScriptTypes} from "node:module";
 import {setTimeout as delay} from "node:timers/promises";
 const sources=new Map([
+ ["/peer-module.mjs",'import {MockAsyncBrowserTransaction} from "/tests/fixtures/mock-async-browser-transaction.mjs"; window.PeerAdapter=MockAsyncBrowserTransaction;'],
  ["/tests/fixtures/mock-async-browser-transaction.mjs",readFileSync(new URL("../tests/fixtures/mock-async-browser-transaction.mjs",import.meta.url),"utf8")],
  ["/tests/fixtures/mock-web-crypto-pkce.mjs",readFileSync(new URL("../tests/fixtures/mock-web-crypto-pkce.mjs",import.meta.url),"utf8")],
  ["/src/schema/StrictJson.ts",stripTypeScriptTypes(readFileSync(new URL("../src/schema/StrictJson.ts",import.meta.url),"utf8"))]
@@ -93,6 +94,83 @@ try{
  return peerDenied&&peerAcquired&&shared;
  `);
  console.log("PASS native cross-document Web Locks and shared local storage");
+
+ // Each case starts in a new document, with a fresh synthetic transaction.
+ await navigate(origin+"/start");
+ await execute(`
+ const {preparePkce}=await import("/tests/fixtures/mock-web-crypto-pkce.mjs");
+ const {MockAsyncBrowserTransaction}=await import("/tests/fixtures/mock-async-browser-transaction.mjs");
+ const peer=document.createElement("iframe");peer.src="/peer";
+ await new Promise((resolve,reject)=>{peer.onload=resolve;peer.onerror=reject;document.body.append(peer);});
+ // Import into the peer realm, not the parent realm.
+ const PeerAdapter=await new Promise((resolve,reject)=>{
+  const module=peer.contentDocument.createElement("script");module.type="module";module.src="/peer-module.mjs";
+  module.onload=()=>resolve(peer.contentWindow.PeerAdapter);module.onerror=reject;peer.contentDocument.head.append(module);
+ });
+ const marker="pmcp.phase85.attempt",key="pmcp.phase85.transaction";
+ const options={local:localStorage,session:sessionStorage,clock:Date.now,deadline:Date.now()+60000,locks:navigator.locks};
+ localStorage.setItem(marker,"attempted");
+ const p=await preparePkce(), adapter=new MockAsyncBrowserTransaction(options);
+ if(!await adapter.prepare({...p,clientId:"synthetic-client"},true))return false;
+ // Same-origin iframe shares the top-level session storage area.
+ if(peer.contentWindow.sessionStorage.getItem(key)!==sessionStorage.getItem(key))return false;
+ const href="https://pmcp.gunesis.net/mcp?code=synthetic-code&state="+p.state;
+ let cleaned=0,peerResult;
+ const peerAdapter=new PeerAdapter({...options,local:peer.contentWindow.localStorage,session:peer.contentWindow.sessionStorage,locks:peer.contentWindow.navigator.locks});
+ // Hold a native lock while the competing adapter attempts admission.
+ await navigator.locks.request(marker,async lock=>{
+  if(!lock)throw Error("missing lock");
+  peerResult=await peerAdapter.consume(href,()=>{cleaned++;return true;},true,p.state);
+  if(peerResult!==undefined||!sessionStorage.getItem(key)||localStorage.getItem(marker)!=="attempted")throw Error("competing mutation");
+ });
+ const ownerResult=await adapter.consume(href,()=>{cleaned++;return true;},true,p.state);
+ const retry=await peerAdapter.consume(href,()=>{cleaned++;return true;},true,p.state);
+ peer.remove();
+ return ownerResult?.code==="synthetic-code"&&retry===undefined&&cleaned===3&&sessionStorage.getItem(key)===null&&localStorage.getItem(marker)==="consumed";
+ `);
+ console.log("PASS competing adapter denial and owner admission");
+ for(const scenario of ["duplicate","marker-failure","removal-failure","total-failure"]){
+  await navigate(origin+"/start");
+  await execute(`
+   const scenario=${JSON.stringify(scenario)};
+   const {preparePkce}=await import("/tests/fixtures/mock-web-crypto-pkce.mjs");
+   const {MockAsyncBrowserTransaction}=await import("/tests/fixtures/mock-async-browser-transaction.mjs");
+   const marker="pmcp.phase85.attempt",key="pmcp.phase85.transaction";
+   localStorage.setItem(marker,"attempted");sessionStorage.removeItem(key);
+   const p=await preparePkce();
+   const options={local:localStorage,session:sessionStorage,clock:Date.now,deadline:Date.now()+60000,locks:navigator.locks};
+   if(!await new MockAsyncBrowserTransaction(options).prepare({...p,clientId:"synthetic-client"},true))return false;
+   const href="https://pmcp.gunesis.net/mcp?code=synthetic-code&state="+p.state+(scenario==="duplicate"?"&code=duplicate":"");
+   const originalSet=Storage.prototype.setItem,originalRemove=Storage.prototype.removeItem;
+   Storage.prototype.setItem=function(k,v){
+    if((scenario==="marker-failure"||scenario==="total-failure")&&this===localStorage&&k===marker)throw Error("injected");
+    if(scenario==="total-failure"&&this===sessionStorage&&k===key)throw Error("injected");
+    return originalSet.call(this,k,v);
+   };
+   Storage.prototype.removeItem=function(k){
+    if((scenario==="removal-failure"||scenario==="total-failure")&&this===sessionStorage&&k===key)throw Error("injected");
+    return originalRemove.call(this,k);
+   };
+   let result,cleaned=0;
+   const cleanup=()=>{cleaned++;history.replaceState(null,"","/start");return location.search==="";};
+   try{result=await new MockAsyncBrowserTransaction(options).consume(href,cleanup,true,p.state);}
+   finally{Storage.prototype.setItem=originalSet;Storage.prototype.removeItem=originalRemove;}
+   const before=sessionStorage.getItem(key),mark=localStorage.getItem(marker);
+   const retry=await new MockAsyncBrowserTransaction(options).consume(href,cleanup,true,p.state);
+   if(result!==undefined||retry!==undefined||cleaned!==2||before!==sessionStorage.getItem(key)||mark!==localStorage.getItem(marker))return false;
+   if(scenario==="duplicate")return before===null&&mark==="consumed";
+   if(scenario==="marker-failure")return before===null&&mark==="attempted";
+   if(scenario==="removal-failure")return before!==null&&mark==="consumed";
+   return before!==null&&mark==="attempted";
+  `);
+  console.log("PASS native negative control: "+scenario);
+ }
+ // Total failure deliberately leaves unchanged durable state. Do not exchange.
+ await request("/session/"+session+"/refresh",{});
+ await execute(`
+ return localStorage.getItem("pmcp.phase85.attempt")==="attempted"&&sessionStorage.getItem("pmcp.phase85.transaction")!==null;
+ `);
+ console.log("PASS total invalidation failure residual state confirmed across reload");
 }finally{
  if(session)try{await request("/session/"+session,undefined,"DELETE");}catch{process.exitCode=1;}
  if(driver)driver.kill();
