@@ -78,6 +78,9 @@ jobs:
         run: node scripts/turso-sdk-transport-audit.mjs
       - name: Test
         run: pnpm test
+      - name: Native browser synthetic acceptance
+        timeout-minutes: 2
+        run: node scripts/browser-native-acceptance.mjs
       - name: Cloudflare local runtime smoke test
         run: node scripts/worker-local-smoke.mjs
       - name: Cloudflare local authenticated runtime acceptance
