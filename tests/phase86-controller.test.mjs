@@ -21,6 +21,13 @@ async function boundedToken(io, operation) {
 async function run(io) {
   const evidence = { probes: [], cleanup: false, destroyed: false };
   let started = false, key, accessDigest, refreshDigest;
+  let lastTime = -Infinity;
+  const now = () => {
+    const value = io.now();
+    if (!Number.isFinite(value) || value < lastTime) throw Error('clock');
+    lastTime = value;
+    return value;
+  };
   const digest = (kind, value) => createHmac('sha256', key).update(kind).update('\0').update(value).digest();
   const matches = (kind, value, original) => {
     if (!Buffer.isBuffer(value)) return false;
@@ -34,7 +41,7 @@ async function run(io) {
     try { grant = await boundedToken(io, signal => io.issue(signal)); }
     catch { throw Error('ambiguous-issuance'); }
     if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
-    const t0 = io.now();
+    const t0 = now();
     if (!Buffer.isBuffer(grant.access) || !Buffer.isBuffer(grant.refresh)) throw Error('ambiguous-issuance');
     key = randomBytes(32);
     accessDigest = digest('access',grant.access);
@@ -42,26 +49,27 @@ async function run(io) {
     evidence.fingerprints = {access:accessDigest.subarray(0,16).toString('hex'),refresh:refreshDigest.subarray(0,16).toString('hex')};
     if (!Number.isFinite(grant.expiresIn) || grant.expiresIn < 600) throw Error('expiry');
     if (!matches('access',grant.access,accessDigest)) throw Error('continuity');
-    if (await io.baseline(grant.access) !== 'worker-admitted' || io.now() - t0 > 60) throw Error('baseline');
-    const r = io.now();
-    if (r - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
+    if (await io.baseline(grant.access) !== 'worker-admitted' || now() - t0 > 60) throw Error('baseline');
+    if (now() - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
+    const r = now();
+    if (r - t0 > 120) throw Error('revoke-deadline');
     let first = null, consecutive = 0;
     for (const offset of [5,15,30,60,90,120]) {
       await io.waitUntil(r + offset);
-      if (io.now() !== r + offset) throw Error('schedule');
+      if (now() !== r + offset) throw Error('schedule');
       if (!matches('access',grant.access,accessDigest)) throw Error('continuity');
       const result = await io.probe(grant.access);
-      if (io.now() >= t0 + grant.expiresIn - 300) throw Error('expiry-margin');
+      if (now() >= t0 + grant.expiresIn - 300) throw Error('expiry-margin');
       evidence.probes.push({offset, result});
       if (result === 'access-rejected') {
-        first ??= io.now() - r;
+        first ??= now() - r;
         consecutive++;
       } else if (result !== 'worker-admitted' || first !== null) throw Error('probe');
       if (offset === 60 && (first === null || first > 60)) throw Error('deadline');
     }
     if (consecutive < 3) throw Error('sustained');
     await io.waitUntil(r + 180);
-    if (io.now() !== r + 180) throw Error('schedule');
+    if (now() !== r + 180) throw Error('schedule');
     if (!matches('refresh',grant.refresh,refreshDigest)) throw Error('continuity');
     let refresh;
     try { refresh = await boundedToken(io, signal => io.refresh(signal,grant.refresh)); }
@@ -200,4 +208,26 @@ test('controller rejects original refresh substitution',async()=>{
   assert.equal(result.probes.length,6);
   assert.ok(!calls.includes('refresh'));
   assert.equal(result.cleanup,true);
+});
+
+test('controller rejects nonfinite monotonic clock',async()=>{
+  const {io}=fixture({now:()=>NaN});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.cleanup,true);
+});
+test('controller rejects backward monotonic clock',async()=>{
+  let t=100;
+  const {io}=fixture({now:()=>t--});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.cleanup,true);
+});
+test('revocation completion must meet the 120-second deadline',async()=>{
+  let t=0;
+  const {io,calls}=fixture({now:()=>t,revoke:async()=>{t=121;return true;}});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.cleanup,true);
+  assert.ok(!calls.includes('probe'));
 });
