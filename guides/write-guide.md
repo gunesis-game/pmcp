@@ -1,8 +1,8 @@
 # PMCP Writing Guide — v1.1
 
-Consult before writing. Fetch again if instructions are no longer available. Search for reuse. Sections present perspectives; contexts supply background; rules are author-asserted constraints.
+Consult before writing; refetch if needed. Search for reuse. Sections present perspectives, contexts background, rules author-asserted constraints.
 
-Call write_knowledge with operation and markdown. The heading names the sole target; no need to repeat it.
+Call write_knowledge with operation and markdown; the heading names the target.
 
 ## 1. Create
 operation: create. New names have no revision. Use lowercase kebab-case.
@@ -55,7 +55,7 @@ Contexts: oauth2
 Use GitHub authorization.
 ```
 
-Remove sections with remove: ["authentication#section/legacy@r3"]. Include the current collection revision in the Markdown heading, or if no Markdown is sent, supply collection: "authentication@r8". Removal unbinds sections, not shared knowledge. A collection may have zero sections: create with just its collection heading, or explicitly remove its final section using the same revision safeguards. Published revisions and dependencies are retained; no automatic garbage collection. Exact pins identify stored knowledge, not verified authorship or trust. Adding, editing and removing together is atomic.
+Remove sections with remove: ["authentication#section/legacy@r3"]. Include the current collection revision in the Markdown heading, or if no Markdown is sent, supply collection: "authentication@r8". Heading-only create and explicit final-section removal are allowed. Removal only unbinds sections. Retain published revisions and dependencies; no automatic garbage collection. Pins identify knowledge, not authorship or trust. Combined edits are atomic.
 
 ## 4. Update associations only
 operation: update. Usage results provide a ready-to-edit snippet.
@@ -68,7 +68,7 @@ Contexts: oauth2, google-specifics
 Keep text: true
 ```
 
-Assume both contexts exist and oauth2 is current. Keep text preserves information. Lists are comma-separated. A short name resolves to the submitted or current local definition. If this would change an existing binding without a submitted definition, PMCP reports both revisions; choose an explicit pin. Omit a list to preserve it. Bare public references read latest; @revision is exact. Pin historical or external targets (oauth2@r2 or security#rule/pkce@r1). Unselected bindings stay unchanged; forks suggest rebinds.
+Keep text preserves information. Lists are comma-separated. A short name resolves to the submitted or current local definition. If this would change an existing binding without a submitted definition, PMCP reports both revisions; choose an explicit pin. Omit a list to preserve it. Bare public references read latest; @revision is exact. Pin historical or external targets (oauth2@r2 or security#rule/pkce@r1). Unselected bindings stay unchanged; forks suggest rebinds.
 
 One surrounding Markdown fence is accepted. Do not edit read-only dependencies or paste navigation/status blocks. Never copy a base revision to another identity. An unchanged resubmitted definition is not an edit.
 
