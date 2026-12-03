@@ -1,6 +1,6 @@
 # PMCP — Content-Addressable Knowledge and Rules MCP Server
 
-**Version:** 1.14.0  
+**Version:** See the `version` field in [package.json](package.json), the sole authoritative application version.  
 **Status:** Core implementation and local security acceptance passed; live Turso functional and uncertain-commit acceptance and scoped live Cloudflare MCP connection acceptance recorded. Production knowledge operations remain disabled pending mandatory live revocation/rejection, remaining OAuth interoperability qualification and explicit activation.  
 **Target:** Cloudflare Workers Free, Cloudflare-native OAuth (Access Managed OAuth; live revocation acceptance pending), and existing Turso Free; one deployed stateless application with instance-local safeguards. Node.js 26.13.1 and pnpm 12.24.0 remain the pinned development and acceptance toolchain.
 
