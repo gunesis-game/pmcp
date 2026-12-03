@@ -2,6 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // Offline controller experiment. Synthetic transport only; no live adapter.
+async function boundedToken(io, operation) {
+  const signal = io.tokenSignal();
+  if (signal.aborted) throw Error('aborted');
+  let listener;
+  const abort = new Promise((_, reject) => {
+    listener = () => reject(Error('aborted'));
+    signal.addEventListener('abort', listener, {once:true});
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(() => {
+      if (signal.aborted) throw Error('aborted');
+      return operation(signal);
+    }), abort]);
+  } finally { signal.removeEventListener('abort', listener); }
+}
 async function run(io) {
   const evidence = { probes: [], cleanup: false, destroyed: false };
   let started = false;
@@ -9,7 +24,7 @@ async function run(io) {
     if (await io.preflight() !== true) throw Error('preflight');
     started = true;
     let grant;
-    try { grant = await io.issue(); }
+    try { grant = await boundedToken(io, signal => io.issue(signal)); }
     catch { throw Error('ambiguous-issuance'); }
     if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
     const t0 = io.now();
@@ -34,7 +49,7 @@ async function run(io) {
     await io.waitUntil(r + 180);
     if (io.now() !== r + 180) throw Error('schedule');
     let refresh;
-    try { refresh = await io.refresh(); }
+    try { refresh = await boundedToken(io, signal => io.refresh(signal)); }
     catch { throw Error('ambiguous-refresh'); }
     if (refresh === 'ambiguous' || refresh == null) throw Error('ambiguous-refresh');
     if (refresh !== 'invalid_grant') throw Error('refresh');
@@ -57,6 +72,7 @@ function fixture(overrides = {}) {
   const calls = [];
   const io = {
     now: () => clock,
+    tokenSignal: () => AbortSignal.timeout(30000),
     waitUntil: async t => { calls.push('wait:' + t); clock = t; },
     preflight: async () => true,
     issue: async () => { calls.push('issue'); return {expiresIn:900}; },
@@ -124,4 +140,31 @@ test('malformed issuance stops before baseline', async () => {
   const {io,calls} = fixture({issue:async()=>null});
   assert.equal((await run(io)).ambiguous,true);
   assert.deepEqual(calls,['revoke','destroy']);
+});
+
+test('controller aborts stalled issuance and performs cleanup once', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const {io,calls: trace} = fixture({
+    tokenSignal:()=>controller.signal,
+    issue:async signal=>{assert.equal(signal,controller.signal);calls++;controller.abort();return new Promise(()=>{});}
+  });
+  const result = await run(io);
+  assert.equal(calls,1);
+  assert.equal(result.ambiguous,true);
+  assert.equal(result.outcome,'failed');
+  assert.deepEqual(trace,['revoke','destroy']);
+});
+test('controller aborts stalled refresh without retry', async () => {
+  const controller = new AbortController();
+  let calls=0;
+  const {io} = fixture({
+    tokenSignal:()=>controller.signal,
+    refresh:async signal=>{assert.equal(signal,controller.signal);calls++;controller.abort();return new Promise(()=>{});}
+  });
+  const result=await run(io);
+  assert.equal(calls,1);
+  assert.equal(result.ambiguous,true);
+  assert.equal(result.cleanup,true);
+  assert.equal(result.destroyed,true);
 });
