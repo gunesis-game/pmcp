@@ -1,3 +1,4 @@
+import packageMetadata from "../package.json" with { type: "json" };
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -49,6 +50,7 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     });
     assert.equal(initialized.protocolVersion, "2025-11-25");
     assert.equal(initialized.serverInfo.name, "pmcp");
+    assert.equal(initialized.serverInfo.version, packageMetadata.version);
     assert.ok(initialized.capabilities.tools);
     const listed = await request("tools/list");
     assert.deepEqual(listed.tools, new ToolCatalog().list());
