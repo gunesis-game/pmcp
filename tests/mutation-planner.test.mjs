@@ -121,7 +121,7 @@ test("lexically independent definition failures are aggregated without storage a
 });
 
 test("semantic validation aggregates independent invalid removals",async()=>{
- await assert.rejects(planner().plan({operation:"update",collection:"auth@c1",remove:["auth#section/a@wrong","auth#section/b@wrong"]}),error=>{
+ await assert.rejects(planner().plan({operation:"update",collection:"auth@c1",remove:["auth#section/missing-a@r1","auth#section/missing-b@r1"]}),error=>{
   assert.equal(error.code,"VALIDATION_FAILED");
   assert.match(error.problem,/Removal 1: Invalid explicit removal/);
   assert.match(error.problem,/Removal 2: Invalid explicit removal/);
@@ -149,4 +149,8 @@ test("duplicate resolved context pins aggregate across independent sections",asy
   assert.match(error.problem,/Definition 2 \(section\): Duplicate association/);
   return true;
  });
+});
+
+test("stale explicit removal reports conflict with current pin",async()=>{
+ await assert.rejects(planner().plan({operation:"update",collection:"auth@c1",remove:["auth#section/a@wrong"]}),error=>error.code==="CONFLICT"&&error.problem.includes("auth#section/a@r1"));
 });

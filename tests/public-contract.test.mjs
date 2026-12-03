@@ -99,3 +99,18 @@ test("public oversized acknowledgement rejection leaves no publication",async()=
   assert.equal(db.prepare("SELECT count(*) AS n FROM collections").get().n,0);
  }finally{db.close();}
 });
+
+test("public stale removal and oversized reused payload leave publication unchanged",async()=>{
+ const {db,call,changes}=fixture();
+ try{
+  const created=await call("write_knowledge",{operation:"create",markdown:initial+"\n## Context: large\n\n"+"é".repeat(1025)+"\n"});
+  const revision=/^# Written: auth@([^\n]+)/.exec(created)[1];
+  const large=/auth#context\/large@([^ ]+) —/.exec(created)[1];
+  const before=changes();
+  const conflict=await call("write_knowledge",{operation:"update",collection:"auth@"+revision,remove:["auth#section/login@wrong"]},"CONFLICT");
+  assert.match(conflict,/Retrieve auth#section\/login@/);
+  const invalid=await call("write_knowledge",{operation:"update",markdown:"# Collection: auth\n\n## Section: oversized\nContexts: oauth\nSame text as: auth#context/large@"+large+"\n"},"VALIDATION_FAILED");
+  assert.match(invalid,/Actual: 2050 bytes\. Limit: 2048 bytes/);
+  assert.equal(changes(),before);
+ }finally{db.close();}
+});

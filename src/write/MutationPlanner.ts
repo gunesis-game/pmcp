@@ -118,7 +118,8 @@ export class MutationPlanner {
       const ref=resolver.parse(value,name!,"section");
       const head=existing.get(key(ref));
       if(!value.includes("#section/") || !ref.revision || ref.collection!==name || !head ||
-          head.revision!==ref.revision || removedKeys.has(key(ref)) || submitted.has(key(ref))) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid explicit removal.");
+          removedKeys.has(key(ref)) || submitted.has(key(ref))) throw new KnowledgeFailure("VALIDATION_FAILED","Invalid explicit removal.");
+      if(head.revision!==ref.revision) throw recovery("Removal revision changed.",format(head));
       removedKeys.add(key(ref));removed.push(head);
       }catch(error){
         if(!(error instanceof KnowledgeFailure)||error.code!=="VALIDATION_FAILED")throw error;
@@ -198,7 +199,8 @@ export class MutationPlanner {
       if(item.kind==="section")contexts=await resolver.associations({collection,kind:"context",explicit:m.contexts,previous:base?.contexts,defaults,submitted});
       rules=await resolver.associations({collection,kind:"rule",explicit:m.rules,previous:base?.rules,submitted});
     }
-    if(new TextEncoder().encode(payload).length>(item.kind==="context"?4096:2048))throw new KnowledgeFailure("RESOURCE_LIMIT","Payload limit exceeded.");
+    const actual=new TextEncoder().encode(payload).length,limit=item.kind==="context"?4096:2048;
+    if(actual>limit)throw new KnowledgeFailure("VALIDATION_FAILED","Payload too large. Actual: "+actual+" bytes. Limit: "+limit+" bytes. Use a smaller payload or decompose the knowledge.");
     const result={reference,payload,contexts,rules,...(schemaJson!==undefined?{schemaJson}:{})};
     if(m["already held"] && base && !this.#sameDefinition(base,result))throw new KnowledgeFailure("VALIDATION_FAILED","Already held cannot change a definition.");
     return result;
