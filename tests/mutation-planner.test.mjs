@@ -108,7 +108,7 @@ test("independent new section validation failures are aggregated before dependen
 test("lexically independent definition failures are aggregated without storage access",async()=>{
  let calls=0;
  const planner=new MutationPlanner({snapshot:async()=>{calls++;return undefined;},lookup:async()=>{calls++;return undefined;}});
- const input="# Collection: auth\n\n## Section: a\nContexts: none\n\nA\n\n## Rule: b\n\nBad rule.\n";
+ const input="# Collection: auth\n\n## Section: a\nContexts: invalid_name\n\nA\n\n## Rule: b\n\nBad rule.\n";
  await assert.rejects(planner.plan({operation:"create",markdown:input}),error=>{
   assert.equal(error.code,"VALIDATION_FAILED");
   assert.match(error.problem,/Definition 1 \(section\): Invalid association list/);
