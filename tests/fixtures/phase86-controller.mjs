@@ -25,9 +25,9 @@ export async function run(io) {
     if (!Number.isFinite(grant.expiresIn) || grant.expiresIn < 600) throw Error('expiry');
     if (!credentials.check('access',grant.access)) throw Error('continuity');
     if (await io.baseline(grant.access) !== 'worker-admitted' || now() - t0 > 60) throw Error('baseline');
-    if (now() - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
-    const r = now();
-    if (r - t0 > 120) throw Error('revoke-deadline');
+    const r = now(); // Contract: revocation request, not acknowledgement.
+    if (r - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
+    if (now() - t0 > 120) throw Error('revoke-deadline');
     let first = null, consecutive = 0;
     for (const offset of [5,15,30,60,90,120]) {
       await io.waitUntil(r + offset);

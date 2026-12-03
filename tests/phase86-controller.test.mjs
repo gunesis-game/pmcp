@@ -186,3 +186,19 @@ test('integrated scheduler fails closed on late wake without tolerance',async()=
   assert.equal(result.destroyed,true);
   assert.ok(!calls.includes('probe'));
 });
+
+test('probe deadlines are anchored to revocation request despite acknowledgement delay',async()=>{
+  let t=0,revokes=0;
+  const targets=[];
+  const {io}=fixture({now:()=>t,revoke:async()=>{if(++revokes===1)t+=2;return true;},waitUntil:async target=>{targets.push(target);t=Math.max(t,target);}});
+  assert.equal((await run(io)).outcome,'simulated-pass');
+  assert.deepEqual(targets,[5,15,30,60,90,120,180]);
+});
+test('late revocation acknowledgement cannot shift first probe deadline',async()=>{
+  let t=0;
+  const {io,calls}=fixture({now:()=>t,revoke:async()=>{t+=6;return true;},waitUntil:async target=>{t=Math.max(t,target);}});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.cleanup,true);
+  assert.ok(!calls.includes('probe'));
+});
