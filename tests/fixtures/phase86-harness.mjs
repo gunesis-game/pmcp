@@ -1,3 +1,4 @@
+import {classifyAccess,classifyRefresh} from './phase86-provenance.mjs';
 import {run} from './phase86-controller.mjs';
 import {scheduler} from './phase86-scheduler.mjs';
 
@@ -7,15 +8,18 @@ export async function simulate(options = {}) {
   const preflight = checks.every(k => options[k] === true);
   let clock=0, probes=0, issued=0, refreshed=0, revoked=0, destroyed=0;
   const schedule=scheduler(()=>clock,async ms=>{clock+=ms/1000;});
+  const metadata='https://synthetic.example/.well-known/cloudflare-access-protected-resource/';
+  const admitted={status:503,body:'Request unavailable.',cacheControl:'no-store',redirected:false};
+  const rejected={status:401,challenge:'Bearer error="invalid_token", resource_metadata="'+metadata+'"',redirected:false};
   const evidence=await run({
     now:schedule.now,waitUntil:schedule.waitUntil,
     preflight:async()=>preflight,
     tokenSignal:()=>AbortSignal.timeout(30000),
     issue:async()=>{issued++;return {expiresIn:900,access:Buffer.from('synthetic-access'),refresh:Buffer.from('synthetic-refresh')};},
-    baseline:async()=> 'worker-admitted',
+    baseline:async()=> classifyAccess(options.invalidBaseline===true?{...admitted,body:'unexpected'}:admitted,metadata),
     revoke:async()=>{revoked++;return true;},
-    probe:async()=> ++probes>=4?'access-rejected':'worker-admitted',
-    refresh:async()=>{refreshed++;return 'invalid_grant';},
+    probe:async()=> classifyAccess(++probes>=4?(options.invalidRejection===true?{...rejected,challenge:''}:rejected):admitted,metadata),
+    refresh:async()=>{refreshed++;return classifyRefresh({status:400,redirected:false,body:{error:options.invalidRefresh===true?'unknown':'invalid_grant'}});},
     destroy:async()=>{destroyed++;return true;}
   });
   return {mode:'synthetic-only',preflight,evidence,counts:{issued,refreshed,revoked,destroyed,probes}};

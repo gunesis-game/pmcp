@@ -24,3 +24,23 @@ test('unified offline harness never echoes supplied input',async()=>{
   assert.ok(!JSON.stringify(result).includes('synthetic-access'));
   assert.ok(!JSON.stringify(result).includes('synthetic-refresh'));
 });
+
+test('integrated provenance rejects generic baseline before probes',async()=>{
+  const result=await simulate({...ready,invalidBaseline:true});
+  assert.equal(result.evidence.outcome,'failed');
+  assert.equal(result.counts.probes,0);
+  assert.equal(result.evidence.cleanup,true);
+});
+test('integrated provenance rejects generic 401 without refresh',async()=>{
+  const result=await simulate({...ready,invalidRejection:true});
+  assert.equal(result.evidence.outcome,'failed');
+  assert.equal(result.counts.refreshed,0);
+  assert.equal(result.evidence.cleanup,true);
+});
+test('integrated provenance classifies unexpected refresh as ambiguous',async()=>{
+  const result=await simulate({...ready,invalidRefresh:true});
+  assert.equal(result.evidence.outcome,'failed');
+  assert.equal(result.evidence.assessmentRequired,true);
+  assert.equal(result.counts.refreshed,1);
+  assert.equal(result.evidence.cleanup,true);
+});
