@@ -1,29 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {performance} from 'node:perf_hooks';
-import {setTimeout as sleep} from 'node:timers/promises';
+import {scheduler} from './fixtures/phase86-scheduler.mjs';
 
 // Offline scheduler: reports actual wake time, never invents timing tolerance.
-function scheduler(clock=()=>performance.now()/1000, pause=ms=>sleep(ms)) {
-  let previous=-Infinity;
-  function now() {
-    const t=clock();
-    if(!Number.isFinite(t)||t<previous) throw Error('invalid monotonic clock');
-    previous=t;return t;
-  }
-  return {now,async waitUntil(target) {
-    if(!Number.isFinite(target)) throw Error('invalid target');
-    const start=now();
-    let actual=start;
-    while(actual<target) {
-      await pause(Math.ceil((target-actual)*1000));
-      const next=now();
-      if(next<=actual) throw Error('clock did not advance');
-      actual=next;
-    }
-    return {target,actual,lateness:actual-target};
-  }};
-}
+
 test('scheduler uses absolute target and reports overshoot',async()=>{
   let t=10;
   const s=scheduler(()=>t,async ms=>{t+=ms/1000+0.01;});
