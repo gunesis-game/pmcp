@@ -168,10 +168,23 @@ export class KnowledgeReader {
         for(const root of [...s.sections,...s.contexts,...s.rules])markHeld(root);
       }
     }
-    for(const group of groups.values()){
+    // Reserve local editable definitions and explicitly requested roots before
+    // emitting dependencies, regardless of the order of collection selections.
+    const batch=[...groups.values()].map(group=>{
       const s=group.snapshot;
       const items=this.#collectResolved(group.roots.values(),resolved);
-      blocks.push(this.#renderer.renderSelection(s,[...group.roots.values()],items,group.all,held).trimEnd());
+      const required=new Set([...group.roots.keys(),...[...s.sections,...s.contexts,...s.rules].map(format).filter(key=>items.has(key))]);
+      return {group,items,required};
+    });
+    const reserved=new Set(batch.flatMap(entry=>[...entry.required]));
+    const emitted=new Set<string>();
+    for(const {group,items,required} of batch){
+      signal?.throwIfAborted();
+      for(const key of items.keys()){
+        if(!required.has(key)&&(reserved.has(key)||emitted.has(key)))items.delete(key);
+        else emitted.add(key);
+      }
+      blocks.push(this.#renderer.renderSelection(group.snapshot,[...group.roots.values()],items,group.all,held).trimEnd());
     }
     return finish();
   }

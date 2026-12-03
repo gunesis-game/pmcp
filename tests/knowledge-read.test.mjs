@@ -116,3 +116,40 @@ test("retrieval enforces exact UTF-8 byte boundaries without truncation",async()
   await assert.rejects(read.read(identity,{references,max_bytes:bytes-1}),{code:"RESPONSE_LIMIT"});
  }finally{db.close();}
 });
+
+test("batch retrieval emits shared exact dependencies once and preserves local definitions",async()=>{
+ const {db,write,read,context}=await fixture();
+ try{
+  const pin="external#context/shared@"+context.revision;
+  await write.write(identity,{operation:"create",markdown:"# Collection: consumer\n\n## Section: signup\nContexts: "+pin+"\n\nSignup.\n"});
+  const a="auth#section/login",b="consumer#section/signup",c="external#context/shared";
+  const split=markdown=>markdown.trimEnd().split(/\n\n(?=# Collection: )/).map(block=>block+"\n");
+  const parse=markdown=>split(markdown).map(block=>new ItemReader().read(block));
+  for(const references of [[a,b],[b,a],[a,b,c],[c,b,a]]){
+   const output=await read.read(identity,{references});
+   const docs=parse(output);
+   assert.equal(docs.length,references.length);
+   assert.equal(output.match(/Background\./g)?.length,1);
+   for(const doc of docs.filter(d=>!d.collection.startsWith("external@")))
+    assert.equal(doc.items.find(i=>i.kind==="section").metadata.contexts,pin);
+   if(references.includes(c)){
+    assert.equal(docs.flatMap(d=>d.items).filter(i=>i.dependency&&i.reference===pin).length,0);
+    assert.equal(docs.find(d=>d.collection.startsWith("external@")).items[0].reference,"shared@"+context.revision);
+   }else{
+    assert.equal(docs.flatMap(d=>d.items).filter(i=>i.dependency&&i.reference===pin).length,1);
+   }
+   const before=db.prepare("SELECT total_changes() AS n").get().n;
+   for(const markdown of split(output))assert.equal((await write.write(identity,{operation:"update",markdown})).unchanged,true);
+   assert.equal(db.prepare("SELECT total_changes() AS n").get().n,before);
+  }
+  for(const reference of [a,b])assert.ok((await read.read(identity,{references:[reference]})).includes("Background."));
+  const batch=await read.read(identity,{references:[a,b]});
+  const bytes=Buffer.byteLength(batch,"utf8");
+  assert.ok(bytes<Buffer.byteLength(await read.read(identity,{references:[a]}),"utf8")+Buffer.byteLength(await read.read(identity,{references:[b]}),"utf8"));
+  const next=await write.write(identity,{operation:"update",markdown:"# Collection: external\n\n## Context: shared@"+context.revision+"\n\nNew background.\n"});
+  const historical=await read.read(identity,{references:[a,b,c+"@"+context.revision,c+"@"+next.changed[0].revision]});
+  assert.equal(historical.match(/Background\./g)?.length,1);
+  assert.equal(historical.match(/New background\./g)?.length,1);
+  assert.ok(historical.includes(pin));
+ }finally{db.close();}
+});
