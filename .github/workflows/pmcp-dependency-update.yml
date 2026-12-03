@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       - name: Install verified native Node.js release
         shell: bash
@@ -52,19 +53,49 @@ jobs:
         run: |
           test "$(node --version)" = "v26.13.1"
           test "$(pnpm --version)" = "12.24.0"
+      - name: Classify version-only push
+        id: classify
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          node --input-type=module <<'JS'
+          import { execFileSync } from "node:child_process";
+          import { appendFileSync } from "node:fs";
+          import { isDeepStrictEqual } from "node:util";
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+          let skip = false;
+          if (process.env.EVENT === "push" && /^[0-9a-f]{40}$/.test(process.env.BEFORE) &&
+              !/^0+$/.test(process.env.BEFORE) && git("rev-parse", "HEAD").trim() === process.env.AFTER) {
+            const changed = git("diff", "--name-only", "-z", process.env.BEFORE, process.env.AFTER).split("\0").filter(Boolean);
+            if (changed.length === 1 && changed[0] === "package.json") {
+              const { version: before, ...oldManifest } = JSON.parse(git("show", process.env.BEFORE + ":package.json"));
+              const { version: after, ...newManifest } = JSON.parse(git("show", process.env.AFTER + ":package.json"));
+              skip = typeof before === "string" && typeof after === "string" && before !== after &&
+                isDeepStrictEqual(oldManifest, newManifest);
+            }
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, "skip=" + skip + "\n");
+          JS
       - name: Resolve and install dependencies
+        if: steps.classify.outputs.skip != 'true'
         run: pnpm install --no-frozen-lockfile --ignore-scripts
       - name: Audit every dependency; reject all known vulnerabilities
+        if: steps.classify.outputs.skip != 'true'
         run: pnpm audit --audit-level info
       - name: Confirm generated lockfile works with frozen installation
+        if: steps.classify.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Ensure only the lockfile may change
+        if: steps.classify.outputs.skip != 'true'
         run: |
           set -euo pipefail
           git diff --exit-code -- . ':!pnpm-lock.yaml'
           test -s pnpm-lock.yaml
           test -z "$(git ls-files --others --exclude-standard)"
       - name: Commit audited lockfile directly to main
+        if: steps.classify.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.PMCP_LOCKFILE_TOKEN }}
         shell: bash
