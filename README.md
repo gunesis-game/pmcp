@@ -4,6 +4,14 @@
 **Status:** Core implementation and local security acceptance passed; live Turso functional and uncertain-commit acceptance and scoped live Cloudflare MCP connection acceptance recorded. Production knowledge operations remain disabled pending mandatory live revocation/rejection, remaining OAuth interoperability qualification and explicit activation.  
 **Target:** Cloudflare Workers Free, Cloudflare-native OAuth (Access Managed OAuth; live revocation acceptance pending), and existing Turso Free; one deployed stateless application with instance-local safeguards. Node.js 26.13.1 and pnpm 12.24.0 remain the pinned development and acceptance toolchain.
 
+## Provider non-contact and independent blocker resolution (mandatory)
+
+Cloudflare and Turso are not to be contacted for enquiries, clarification, support, tickets, emails, forum posts, or other direct or indirect requests for assistance on PMCP. Do not propose provider correspondence as the next step or make progress dependent on a provider reply. Public documentation, standards, published source code, existing public discussions and already-authorized read-only evidence may be researched independently; this is not authorization for live operations or account changes.
+
+When blocked, conduct extensive, targeted independent research, building on recorded evidence rather than repeating exhausted investigations. Record sources, findings, limitations and remaining uncertainty. If research does not establish a compliant solution, actively explore and compare alternatives, prioritizing existing approved architecture, Free-tier resources and the simplest supported approach. Evaluate alternatives against all binding security, functional and operational requirements. Research and evaluation do not authorize implementation of a changed architecture, provider, infrastructure, paid resource or security contract; obtain explicit operator approval for any such change. If no compliant alternative is established, document the blocker and evidence without weakening requirements or inventing acceptance.
+
+This operator direction applies to all PMCP work, including issue #5 and Phase 76. Preserve unknown-grant recovery before genuine issuance, independent live grant-specific revocation and exact original access/refresh credential rejection, both production activation gates and `PMCP_FREE_TIER_VERIFIED=false` until separately authorized activation. No blind retries, unauthorized live tests or provider contact. Accepted decisions remain binding.
+
 ## Production OAuth direction — Cloudflare first (mandatory)
 
 **Cloudflare-native OAuth is the approved production authorization direction. Cloudflare Access Managed OAuth is the primary candidate to investigate and validate for PMCP.** Cloudflare Workers Free remains the fixed hosting target and the existing Turso Free database remains the sole durable knowledge store.
