@@ -143,6 +143,13 @@ jobs:
             git fetch origin main
             test "$(git rev-parse FETCH_HEAD)" = "$current"
             git merge-base --is-ancestor "$expected" "$current"
+            # An exact previously committed increment already satisfies this retry.
+            if git show "$current:package.json" | cmp -s - package.json; then
+              if git diff --quiet "$expected" "$current" -- . ':!package.json' ':!README.md' ':!spec/canonical-markdown.md' ':!spec/operational-contract.md' ':!spec/public-responses.md' ':!spec/request-validation.md' ':!spec/security.md'; then
+                echo "Version increment already present; no additional commit."
+                exit 0
+              fi
+            fi
             if ! git diff --quiet "$expected" "$current" -- . ':!README.md' ':!spec/canonical-markdown.md' ':!spec/operational-contract.md' ':!spec/public-responses.md' ':!spec/request-validation.md' ':!spec/security.md'; then
               echo "::error::Main advanced with non-documentation changes; version reconciliation required."
               exit 1
