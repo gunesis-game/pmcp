@@ -23,9 +23,15 @@ const server=createServer((req,res)=>{
 let driver,session;
 const base="http://127.0.0.1:9515";
 async function request(path,body,method=body===undefined?"GET":"POST"){
- const response=await fetch(base+path,{method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ const command=path==="/session"?"create-session":path==="/status"?"status":method==="DELETE"?"delete-session":path.endsWith("/execute/async")?"execute-async":path.split("/").at(-1);
+ let response;
+ try {
+  response=await fetch(base+path,{method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ } catch(error) {
+  throw Error("WebDriver transport "+(error?.name==="TimeoutError"?"timeout":"failure")+": "+command);
+ }
  const result=await response.json();
- if(!response.ok||result.value?.error)throw Error("WebDriver command failed: "+method+" "+path.split("/").at(-1));
+ if(!response.ok||result.value?.error)throw Error("WebDriver command failed: "+command);
  return result.value;
 }
 async function execute(code){
