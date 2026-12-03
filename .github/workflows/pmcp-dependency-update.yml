@@ -97,12 +97,12 @@ jobs:
       - name: Commit audited lockfile directly to main
         if: steps.classify.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ secrets.PMCP_LOCKFILE_TOKEN }}
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ -z "$GH_TOKEN" ]]; then
-            echo "::error::Configure the PMCP_LOCKFILE_TOKEN repository secret."
+            echo "::error::Configure the PMCP_REPO_WRITE_TOKEN repository secret."
             exit 1
           fi
           # No credential is available to dependency installation or audit steps.
