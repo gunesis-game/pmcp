@@ -8,7 +8,10 @@ async function run(io) {
   try {
     if (await io.preflight() !== true) throw Error('preflight');
     started = true;
-    const grant = await io.issue();
+    let grant;
+    try { grant = await io.issue(); }
+    catch { throw Error('ambiguous-issuance'); }
+    if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
     const t0 = io.now();
     if (!Number.isFinite(grant.expiresIn) || grant.expiresIn < 600) throw Error('expiry');
     if (await io.baseline() !== 'worker-admitted' || io.now() - t0 > 60) throw Error('baseline');
@@ -30,10 +33,16 @@ async function run(io) {
     if (consecutive < 3) throw Error('sustained');
     await io.waitUntil(r + 180);
     if (io.now() !== r + 180) throw Error('schedule');
-    if (await io.refresh() !== 'invalid_grant') throw Error('refresh');
+    let refresh;
+    try { refresh = await io.refresh(); }
+    catch { throw Error('ambiguous-refresh'); }
+    if (refresh === 'ambiguous' || refresh == null) throw Error('ambiguous-refresh');
+    if (refresh !== 'invalid_grant') throw Error('refresh');
     evidence.outcome = 'simulated-pass';
-  } catch {
+  } catch (error) {
     evidence.outcome = 'failed';
+    evidence.ambiguous = ['ambiguous-issuance','ambiguous-refresh'].includes(error.message);
+    if (evidence.ambiguous) evidence.assessmentRequired = true;
   } finally {
     if (started) {
       try { evidence.cleanup = await io.revoke() === true; } catch {}
@@ -89,3 +98,30 @@ for (const [name,overrides] of [
     if(name!=='refresh success' && name!=='destruction failure') assert.ok(!calls.includes('refresh'));
   });
 }
+
+test('ambiguous issuance is classified without retry or baseline', async () => {
+  let attempts = 0;
+  const {io,calls} = fixture({issue:async()=>{attempts++;throw Error('private synthetic detail');}});
+  const result = await run(io);
+  assert.equal(attempts,1);
+  assert.equal(result.ambiguous,true);
+  assert.equal(result.assessmentRequired,true);
+  assert.equal(result.cleanup,true);
+  assert.equal(result.destroyed,true);
+  assert.deepEqual(calls,['revoke','destroy']);
+  assert.ok(!JSON.stringify(result).includes('private synthetic detail'));
+});
+test('ambiguous refresh is classified without retry', async () => {
+  let attempts = 0;
+  const {io} = fixture({refresh:async()=>{attempts++;throw Error('synthetic timeout');}});
+  const result = await run(io);
+  assert.equal(attempts,1);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.assessmentRequired,true);
+  assert.equal(result.cleanup,true);
+});
+test('malformed issuance stops before baseline', async () => {
+  const {io,calls} = fixture({issue:async()=>null});
+  assert.equal((await run(io)).ambiguous,true);
+  assert.deepEqual(calls,['revoke','destroy']);
+});
