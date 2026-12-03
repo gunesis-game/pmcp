@@ -139,8 +139,15 @@ jobs:
           expected="$(git rev-parse HEAD)"
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           if [[ "$expected" != "$current" ]]; then
-            echo "::notice::Main advanced; refusing stale version commit. Inspect newer CI for version reconciliation."
-            exit 0
+            git fetch origin main
+            test "$(git rev-parse FETCH_HEAD)" = "$current"
+            git merge-base --is-ancestor "$expected" "$current"
+            if ! git diff --quiet "$expected" "$current" -- . \x27:!README.md\x27 \x27:!spec/canonical-markdown.md\x27 \x27:!spec/operational-contract.md\x27 \x27:!spec/public-responses.md\x27 \x27:!spec/request-validation.md\x27 \x27:!spec/security.md\x27; then
+              echo "::error::Main advanced with non-documentation changes; version reconciliation required."
+              exit 1
+            fi
+            # Only excluded documentation differs; preserve the validated application tree.
+            git switch --detach "$current"
           fi
           git config user.name 'pmcp-version-bot'
           git config user.email 'pmcp-version-bot@users.noreply.github.com'
