@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
 
 // Offline controller experiment. Synthetic transport only; no live adapter.
 async function boundedToken(io, operation) {
@@ -19,7 +20,13 @@ async function boundedToken(io, operation) {
 }
 async function run(io) {
   const evidence = { probes: [], cleanup: false, destroyed: false };
-  let started = false;
+  let started = false, key, accessDigest, refreshDigest;
+  const digest = (kind, value) => createHmac('sha256', key).update(kind).update('\0').update(value).digest();
+  const matches = (kind, value, original) => {
+    if (!Buffer.isBuffer(value)) return false;
+    const candidate = digest(kind,value);
+    try { return timingSafeEqual(candidate,original); } finally { candidate.fill(0); }
+  };
   try {
     if (await io.preflight() !== true) throw Error('preflight');
     started = true;
@@ -28,15 +35,22 @@ async function run(io) {
     catch { throw Error('ambiguous-issuance'); }
     if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
     const t0 = io.now();
+    if (!Buffer.isBuffer(grant.access) || !Buffer.isBuffer(grant.refresh)) throw Error('ambiguous-issuance');
+    key = randomBytes(32);
+    accessDigest = digest('access',grant.access);
+    refreshDigest = digest('refresh',grant.refresh);
+    evidence.fingerprints = {access:accessDigest.subarray(0,16).toString('hex'),refresh:refreshDigest.subarray(0,16).toString('hex')};
     if (!Number.isFinite(grant.expiresIn) || grant.expiresIn < 600) throw Error('expiry');
-    if (await io.baseline() !== 'worker-admitted' || io.now() - t0 > 60) throw Error('baseline');
+    if (!matches('access',grant.access,accessDigest)) throw Error('continuity');
+    if (await io.baseline(grant.access) !== 'worker-admitted' || io.now() - t0 > 60) throw Error('baseline');
     const r = io.now();
     if (r - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
     let first = null, consecutive = 0;
     for (const offset of [5,15,30,60,90,120]) {
       await io.waitUntil(r + offset);
       if (io.now() !== r + offset) throw Error('schedule');
-      const result = await io.probe();
+      if (!matches('access',grant.access,accessDigest)) throw Error('continuity');
+      const result = await io.probe(grant.access);
       if (io.now() >= t0 + grant.expiresIn - 300) throw Error('expiry-margin');
       evidence.probes.push({offset, result});
       if (result === 'access-rejected') {
@@ -48,8 +62,9 @@ async function run(io) {
     if (consecutive < 3) throw Error('sustained');
     await io.waitUntil(r + 180);
     if (io.now() !== r + 180) throw Error('schedule');
+    if (!matches('refresh',grant.refresh,refreshDigest)) throw Error('continuity');
     let refresh;
-    try { refresh = await boundedToken(io, signal => io.refresh(signal)); }
+    try { refresh = await boundedToken(io, signal => io.refresh(signal,grant.refresh)); }
     catch { throw Error('ambiguous-refresh'); }
     if (refresh === 'ambiguous' || refresh == null) throw Error('ambiguous-refresh');
     if (refresh !== 'invalid_grant') throw Error('refresh');
@@ -59,6 +74,7 @@ async function run(io) {
     evidence.ambiguous = ['ambiguous-issuance','ambiguous-refresh'].includes(error.message);
     if (evidence.ambiguous) evidence.assessmentRequired = true;
   } finally {
+    key?.fill(0); accessDigest?.fill(0); refreshDigest?.fill(0);
     if (started) {
       try { evidence.cleanup = await io.revoke() === true; } catch {}
       try { evidence.destroyed = await io.destroy() === true; } catch {}
@@ -75,7 +91,7 @@ function fixture(overrides = {}) {
     tokenSignal: () => AbortSignal.timeout(30000),
     waitUntil: async t => { calls.push('wait:' + t); clock = t; },
     preflight: async () => true,
-    issue: async () => { calls.push('issue'); return {expiresIn:900}; },
+    issue: async () => { calls.push('issue'); return {expiresIn:900,access:Buffer.from('synthetic-access'),refresh:Buffer.from('synthetic-refresh')}; },
     baseline: async () => { calls.push('baseline'); return 'worker-admitted'; },
     revoke: async () => { calls.push('revoke'); return true; },
     probe: async () => { calls.push('probe'); return ++probes >= 4 ? 'access-rejected' : 'worker-admitted'; },
@@ -167,4 +183,21 @@ test('controller aborts stalled refresh without retry', async () => {
   assert.equal(result.ambiguous,true);
   assert.equal(result.cleanup,true);
   assert.equal(result.destroyed,true);
+});
+
+test('controller rejects access substitution before next probe', async()=>{
+  const {io}=fixture({baseline:async access=>{access.fill(0);return 'worker-admitted';}});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.probes.length,0);
+  assert.equal(result.cleanup,true);
+});
+test('controller rejects original refresh substitution',async()=>{
+  const grant={expiresIn:900,access:Buffer.from('synthetic-access'),refresh:Buffer.from('synthetic-refresh')};
+  const {io,calls}=fixture({issue:async()=>grant,baseline:async()=>{grant.refresh.fill(0);return 'worker-admitted';}});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.probes.length,6);
+  assert.ok(!calls.includes('refresh'));
+  assert.equal(result.cleanup,true);
 });
