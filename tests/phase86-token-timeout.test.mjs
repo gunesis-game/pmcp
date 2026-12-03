@@ -2,25 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
 // Synthetic token transport contract; never contacts an endpoint.
+import {boundedToken} from './fixtures/phase86-bounded-token.mjs';
 async function tokenRequest(transport, signal) {
   if (signal.aborted) return 'not-started';
-  let listener;
-  const aborted = new Promise(resolve => {
-    listener = () => resolve('ambiguous');
-    signal.addEventListener('abort', listener, {once:true});
-  });
   try {
-    return await Promise.race([
-      Promise.resolve().then(async () => {
-        if (signal.aborted) return 'not-started';
-        try {
-          const result = await transport(signal);
-          return ['issued','invalid_grant'].includes(result) ? result : 'ambiguous';
-        } catch { return 'ambiguous'; }
-      }),
-      aborted
-    ]);
-  } finally { signal.removeEventListener('abort', listener); }
+    const result = await boundedToken(signal, transport);
+    return ['issued','invalid_grant'].includes(result) ? result : 'ambiguous';
+  } catch { return 'ambiguous'; }
 }
 test('token timeout contract uses a 30-second abort signal', async () => {
   const signal = AbortSignal.timeout(30000);

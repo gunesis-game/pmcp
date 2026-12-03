@@ -1,21 +1,7 @@
+import {boundedToken} from './phase86-bounded-token.mjs';
 import {continuity} from './phase86-continuity.mjs';
 
 // Offline controller only; no live transport.
-async function boundedToken(io, operation) {
-  const signal = io.tokenSignal();
-  if (signal.aborted) throw Error('aborted');
-  let listener;
-  const abort = new Promise((_, reject) => {
-    listener = () => reject(Error('aborted'));
-    signal.addEventListener('abort', listener, {once:true});
-  });
-  try {
-    return await Promise.race([Promise.resolve().then(() => {
-      if (signal.aborted) throw Error('aborted');
-      return operation(signal);
-    }), abort]);
-  } finally { signal.removeEventListener('abort', listener); }
-}
 export async function run(io) {
   const evidence = { probes: [], cleanup: false, destroyed: false };
   let started = false, credentials, grant;
@@ -29,7 +15,7 @@ export async function run(io) {
   try {
     if (await io.preflight() !== true) throw Error('preflight');
     started = true;
-    try { grant = await boundedToken(io, signal => io.issue(signal)); }
+    try { grant = await boundedToken(io.tokenSignal(), signal => io.issue(signal)); }
     catch { throw Error('ambiguous-issuance'); }
     if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
     const t0 = now();
@@ -61,7 +47,7 @@ export async function run(io) {
     if (now() !== r + 180) throw Error('schedule');
     if (!credentials.consumeRefresh(grant.refresh)) throw Error('continuity');
     let refresh;
-    try { refresh = await boundedToken(io, signal => io.refresh(signal,grant.refresh)); }
+    try { refresh = await boundedToken(io.tokenSignal(), signal => io.refresh(signal,grant.refresh)); }
     catch { throw Error('ambiguous-refresh'); }
     if (refresh === 'ambiguous' || refresh == null) throw Error('ambiguous-refresh');
     if (refresh !== 'invalid_grant') throw Error('refresh');
