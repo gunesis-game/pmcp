@@ -42,6 +42,14 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
     return message.result;
   };
   {
+    const initialized = await request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "pmcp-regression", version: "1" }
+    });
+    assert.equal(initialized.protocolVersion, "2025-11-25");
+    assert.equal(initialized.serverInfo.name, "pmcp");
+    assert.ok(initialized.capabilities.tools);
     const listed = await request("tools/list");
     assert.deepEqual(listed.tools, new ToolCatalog().list());
     const invalid = await request("tools/call", { name: "write_knowledge", arguments: { operation: "create" } });
