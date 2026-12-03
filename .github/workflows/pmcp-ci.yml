@@ -136,13 +136,14 @@ jobs:
           if git diff --quiet -- package.json; then exit 0; fi
           git diff --exit-code -- . ':!package.json'
           test -n "$GH_TOKEN"
+          gh auth setup-git
           expected="$(git rev-parse HEAD)"
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           if [[ "$expected" != "$current" ]]; then
             git fetch origin main
             test "$(git rev-parse FETCH_HEAD)" = "$current"
             git merge-base --is-ancestor "$expected" "$current"
-            if ! git diff --quiet "$expected" "$current" -- . \x27:!README.md\x27 \x27:!spec/canonical-markdown.md\x27 \x27:!spec/operational-contract.md\x27 \x27:!spec/public-responses.md\x27 \x27:!spec/request-validation.md\x27 \x27:!spec/security.md\x27; then
+            if ! git diff --quiet "$expected" "$current" -- . ':!README.md' ':!spec/canonical-markdown.md' ':!spec/operational-contract.md' ':!spec/public-responses.md' ':!spec/request-validation.md' ':!spec/security.md'; then
               echo "::error::Main advanced with non-documentation changes; version reconciliation required."
               exit 1
             fi
@@ -153,7 +154,6 @@ jobs:
           git config user.email 'pmcp-version-bot@users.noreply.github.com'
           git add -- package.json
           git commit -m "chore: increment application patch version"
-          gh auth setup-git
           git push origin HEAD:refs/heads/main
   cleanup-git-workflow-history:
     name: cleanup git workflow history
