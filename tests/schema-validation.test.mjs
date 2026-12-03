@@ -82,3 +82,24 @@ test("MCP-shaped tool boundary rejects invalid requests before calling a handler
   assert.equal((await boundary.callTool("write_guide")).isError, true);
   assert.equal((await boundary.callTool("unknown")).isError, true);
 });
+
+test("request feedback reports all distinct detected problems without exposing input", async () => {
+  let calls = 0;
+  const boundary = new ToolBoundary(new Map([["search_knowledge", () => { calls++; return { markdown: "# Search results" }; }]]), { limiter: new RateLimiter(), principal: "feedback-test", scopes: ["pmcp:read"] });
+  const result = await boundary.callTool("search_knowledge", {
+    query: 1, where_used: false, kinds: "invalid", scope: false, limit: "invalid", cursor: 2,
+    unexpected: "PRIVATE-INPUT"
+  });
+  assert.equal(result.isError, true);
+  assert.equal(result.content.length, 1);
+  const markdown = result.content[0].text;
+  assert.match(markdown, /^# Error: INVALID_REQUEST\n/);
+  for (const property of ["query", "where_used", "kinds", "scope", "limit", "cursor"]) {
+    assert.ok(markdown.includes("Problem: " + property + " must"), markdown);
+  }
+  assert.match(markdown, /Problem: Remove unsupported request properties\./);
+  assert.equal((markdown.match(/^Problem: /gm) ?? []).length, 7);
+  assert.match(markdown, /Fix: \{"kinds":\["collection"\]\}/);
+  assert.doesNotMatch(markdown, /PRIVATE-INPUT/);
+  assert.equal(calls, 0);
+});

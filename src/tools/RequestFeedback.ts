@@ -33,7 +33,8 @@ export class RequestFeedback {
     }
     if (!messages.size) messages.add("Supply the required arguments and a valid combination for this operation.");
     return "# Error: INVALID_REQUEST\n\n" +
-      [...messages].slice(0, 4).map(message => "Problem: " + message).join("\n") +
+      // The fixed hint vocabulary already bounds the number and size of problems.
+      [...messages].map(message => "Problem: " + message).join("\n") +
       "\nFix: " + (examples[name] ?? "{}") + "\n";
   }
 }
