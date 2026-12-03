@@ -1,3 +1,4 @@
+import packageMetadata from "../../package.json" with { type: "json" };
 import { TransportLimits } from "./TransportLimits.ts";
 import { BoundedResponse } from "../security/BoundedResponse.ts";
 import { StrictJson } from "../schema/StrictJson.ts";
@@ -172,7 +173,7 @@ export class McpEndpoint {
       const boundary = new ToolBoundary(await this.#handlersFor(verified, context),
         { limiter: this.#limiter, principal: verified.principal, scopes: verified.scopes }, this.#telemetry, this.#deadline);
       const mcpServer = new Server(
-        { name: "pmcp", version: "0.1.0" },
+        { name: "pmcp", version: packageMetadata.version },
         { capabilities: { tools: {} }, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() }
       );
       mcpServer.setRequestHandler("tools/list", () => boundary.listTools());
