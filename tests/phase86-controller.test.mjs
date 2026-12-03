@@ -1,5 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import {performance} from 'node:perf_hooks';
+import {setTimeout as sleep} from 'node:timers/promises';
+function scheduler(clock=()=>performance.now()/1000, pause=ms=>sleep(ms)) {
+  let previous=-Infinity;
+  function now() {
+    const t=clock();
+    if(!Number.isFinite(t)||t<previous) throw Error('invalid monotonic clock');
+    previous=t;return t;
+  }
+  return {now,async waitUntil(target) {
+    if(!Number.isFinite(target)) throw Error('invalid target');
+    const start=now();
+    let actual=start;
+    while(actual<target) {
+      await pause(Math.ceil((target-actual)*1000));
+      const next=now();
+      if(next<=actual) throw Error('clock did not advance');
+      actual=next;
+    }
+    return {target,actual,lateness:actual-target};
+  }};
+}
+
 import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
 
 // Offline controller experiment. Synthetic transport only; no live adapter.
@@ -252,4 +275,23 @@ test('controller clears owned synthetic credential buffers',async()=>{
   assert.equal((await run(io)).outcome,'simulated-pass');
   assert.ok(grant.access.every(v=>v===0));
   assert.ok(grant.refresh.every(v=>v===0));
+});
+
+test('integrated absolute scheduler preserves synthetic probe sequence',async()=>{
+  let t=0;
+  const schedule=scheduler(()=>t,async ms=>{t+=ms/1000;});
+  const {io}=fixture({now:schedule.now,waitUntil:schedule.waitUntil});
+  const result=await run(io);
+  assert.equal(result.outcome,'simulated-pass');
+  assert.deepEqual(result.probes.map(p=>p.offset),[5,15,30,60,90,120]);
+});
+test('integrated scheduler fails closed on late wake without tolerance',async()=>{
+  let t=0;
+  const schedule=scheduler(()=>t,async ms=>{t+=ms/1000+0.01;});
+  const {io,calls}=fixture({now:schedule.now,waitUntil:schedule.waitUntil});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.cleanup,true);
+  assert.equal(result.destroyed,true);
+  assert.ok(!calls.includes('probe'));
 });
