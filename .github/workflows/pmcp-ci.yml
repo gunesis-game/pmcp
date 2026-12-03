@@ -98,7 +98,7 @@ jobs:
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
       - name: Commit next application patch version
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
           BEFORE: ${{ github.event.before }}
@@ -123,7 +123,8 @@ jobs:
             if (paths.length === 1 && paths[0] === "package.json" && isDeepStrictEqual(restOld, restNew)) process.exit(0);
             throw Error("Mixed application and version change requires reconciliation");
           }
-          if (!paths.some(p => /^(src\/|guides\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|wrangler\.json$|spec\/.*\.json$)/.test(p))) process.exit(0);
+          const auditedDependencyCommit = git("log", "-1", "--format=%s%n%ae") === "chore: commit audited pnpm lockfile\npmcp-dependency-bot@users.noreply.github.com\n" && paths.every(p => p === "pnpm-lock.yaml");
+          if (!auditedDependencyCommit && !paths.some(p => /^(src\/|guides\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|wrangler\.json$|spec\/.*\.json$)/.test(p))) process.exit(0);
           const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(current.version);
           if (!match) throw Error("Expected numeric application version");
           const next = match[1] + "." + match[2] + "." + (BigInt(match[3]) + 1n);
@@ -138,8 +139,8 @@ jobs:
           expected="$(git rev-parse HEAD)"
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           if [[ "$expected" != "$current" ]]; then
-            echo "::error::Main advanced; refusing stale version commit."
-            exit 1
+            echo "::notice::Main advanced; refusing stale version commit. Inspect newer CI for version reconciliation."
+            exit 0
           fi
           git config user.name 'pmcp-version-bot'
           git config user.email 'pmcp-version-bot@users.noreply.github.com'
