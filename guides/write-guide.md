@@ -55,7 +55,7 @@ Contexts: oauth2
 Use GitHub authorization.
 ```
 
-Remove sections with remove: ["authentication#section/legacy@r3"]. Include the current collection revision in the Markdown heading, or if no Markdown is sent, supply collection: "authentication@r8". Removal unbinds sections, not shared knowledge. Adding, editing and removing together is atomic.
+Remove sections with remove: ["authentication#section/legacy@r3"]. Include the current collection revision in the Markdown heading, or if no Markdown is sent, supply collection: "authentication@r8". Removal unbinds sections, not shared knowledge. A collection may have zero sections: create with just its collection heading, or explicitly remove its final section using the same revision safeguards. Published revisions and dependencies are retained; no automatic garbage collection. Exact pins identify stored knowledge, not verified authorship or trust. Adding, editing and removing together is atomic.
 
 ## 4. Update associations only
 operation: update. Usage results provide a ready-to-edit snippet.

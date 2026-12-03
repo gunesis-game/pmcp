@@ -133,3 +133,28 @@ test("shared information renders once with exact pins and round trips unchanged"
   assert.equal(held.split("\n").filter(line=>line==="Login.").length,1);
  }finally{db.close();}
 });
+
+test("initial-release policy: empty collections and retained exact revisions",async()=>{
+ const {db,call,changes}=fixture();
+ try{
+  const created=await call("write_knowledge",{operation:"create",markdown:"# Collection: empty\n"});
+  const first=/^# Written: empty@([^\n]+)/.exec(created)[1];
+  const full=await call("get_knowledge",{references:["empty"]});
+  assert.equal(full,"# Collection: empty@"+first+"\nSelection: all\n");
+  const before=changes();
+  assert.equal(await call("write_knowledge",{operation:"replace",markdown:full}),"# Unchanged\n- empty@"+first+"\n");
+  assert.equal(changes(),before);
+  const added=await call("write_knowledge",{operation:"update",markdown:initial.replace("auth","empty")});
+  const revision=/^# Written: empty@([^\n]+)/.exec(added)[1];
+  const populated=await call("get_knowledge",{references:["empty"]});
+  const pins=["login","signup"].map(name=>"empty#section/"+name+"@"+new RegExp("## Section: "+name+"@([^\\n]+)").exec(populated)[1]);
+  await call("write_knowledge",{operation:"replace",markdown:"# Collection: empty@"+revision+"\nSelection: all\n"},"VALIDATION_FAILED");
+  await call("write_knowledge",{operation:"update",collection:"empty@"+revision,remove:pins});
+  const current=await call("get_knowledge",{references:["empty"]});
+  assert.doesNotMatch(current,/## Section:/);
+  assert.match(current,/## Context: oauth@/);
+  assert.equal(await call("get_knowledge",{references:["empty@"+first]}),full);
+  assert.equal(await call("get_knowledge",{references:["empty@"+revision]}),populated);
+  assert.match(await call("get_knowledge",{references:[pins[0]]}),/Login\./);
+ }finally{db.close();}
+});
