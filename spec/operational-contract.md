@@ -355,8 +355,10 @@ Open decision register:
 | --- | --- |
 | Effective compatibility date and alternate endpoints | Committed 2026-11-16, workers_dev=false, preview_urls=false verified; effective values not captured. Accept only targeted new read-only evidence; no repeat comprehensive inventory. |
 | Live discovery interception following origin route hardening | Local production fixture accepted, live behavior not independently exercised after change. Retain evidence limitation; no renewed acceptance window without explicit approval. |
-| Grant-specific Managed OAuth revocation | Mandatory; operator explicitly declined waiver (Phase 76). Blocked pending an authorized, narrowly scoped live revocation procedure and independent evidence. |
-| Revoked access and refresh credential rejection | Mandatory; operator explicitly declined waiver (Phase 76). Blocked pending independent live rejection evidence for each previously issued credential type, distinct from renewed authorization. |
+| Grant-specific Managed OAuth revocation | Replaced while single-principal by demonstrated application-scoped `revoke_tokens` containment (Phase 86 below). The original Phase 76 criterion is historically unmet, not passed, and is reinstated before any additional principal or sharing. Blocked pending the separately authorized Phase 86 smoke test. |
+| Unknown-grant recovery before genuine issuance | Replaced by the Phase 86 ambiguous-issuance residual-risk exception. Suspected compromise is excluded and subject to pre-authorized containment. Historically unmet, not passed. |
+| Grant identification | Suspended while single-principal (Phase 86). Historically unmet, not passed; reinstated before any additional principal or sharing. |
+| Revoked access and refresh credential rejection | Mandatory (Phase 76, retained by Phase 86). Blocked pending one separately authorized smoke test: the exact original access token rejected at Access before expiry with bounded persistence, and single-shot rejection of the unused original refresh token, distinct from renewed authorization. |
 | Abandoned precommit session/writer-lock cleanup | Closed by explicit operator-approved availability-risk amendment (Phase 74 below), not proof of a bounded cleanup duration. Preserve all transaction integrity and fail-closed requirements. |
 | Financial acceptance | Closed by explicit operator-approved financial-risk amendment (Phase 75 below), not proof of an absolute provider spending ceiling. Preserve Free subscriptions, no paid overages, no added payment methods and existing resource safeguards. |
 | Production activation | Prohibited until applicable acceptance conditions satisfied and separate explicit operator authorization. |
@@ -700,3 +702,71 @@ Implementation dca4b5b5c6cfee2d33e46e91ab82596971ddba32 modifies only RequestFee
 ### Binding initial-release product policies — 2026-12-03
 
 Operator explicitly approved intentional empty collections with existing removal and revision safeguards; retention of all published revisions and dependencies without automatic garbage collection; and preservation of exact origins without additional trust or attribution claims. These decisions supersede earlier open product-policy statements. Preserve independent authorization, immutable revisions, exact dependency pins, existing resource limits and the five-tool interface. No security metadata or new attribution storage, deletion tool, paid resources, or additional infrastructure. Phase 74–76, unknown-grant recovery prerequisite, both activation gates and PMCP_FREE_TIER_VERIFIED=false remain binding. No genuine OAuth operations or production activation authorized. Regression acceptance remains subject to CI.
+
+### Phase 86 binding operator-approved single-principal OAuth revocation rescoping — 2026-12-03
+
+**Operator decision:** Option B selected (operator selection recorded in [issue #5](https://github.com/gunesis-game/pmcp/issues/5#issuecomment-7393332542)). The operator explicitly stated: “I explicitly approve the Phase 86 single-principal OAuth revocation rescoping amendment as drafted in issue #5. Record it in the operational contract.” The optional operator browser Access session post-revocation control is accepted as drafted.
+
+**Scope.** This narrowly supersedes Phase 76 for as long as PMCP has a single principal: exactly one Access Allow identity, and identical single-entry `PMCP_READ_PRINCIPALS` and `PMCP_WRITE_PRINCIPALS`. Phase 76 and the original S1–S3 criteria are kept as history: they are historically unmet, not passed. This is a risk-proportionality decision for a single-principal deployment. It is not proof of provider grant isolation, recovery or propagation behaviour. Research record: issues #5 and #9–#14.
+
+- **S1 grant identification (#9):** suspended. A private, credential-free client inventory, kept outside Git, lists the MCP clients that hold grants.
+- **S2 unknown-grant recovery (#10):** replaced by the ambiguous-issuance exception below.
+- **S3 grant-specific revocation (#11):** replaced by application-scoped `POST /accounts/{account_id}/access/apps/{app_id}/revoke_tokens` containment. It must be demonstrated in the S4/S5 smoke test; per-user `revoke_user` is not preferred, because it reaches all applications.
+- **S4/S5 exact original credential rejection (#12, #13):** retained as mandatory. One smoke test qualifies only the tested path; it is not a universal propagation guarantee.
+- **S6 evidence (#14):** retained in reduced form, with public-disclosure review.
+
+**Ambiguous-issuance exception.** An issuance outcome is ambiguous when a registration, token or refresh response is lost, times out, is malformed or is otherwise uncertain.
+- Accepted residual risk: after assessment finds no evidence of compromise, the resulting grant may stay valid until it lapses.
+- The configured grant duration inherits the 24-hour application session (recorded in “Operator-supplied deployed Worker and Access configuration evidence — 2026-12-01” and “Phase 79 effective OAuth callback permissions”). Absolute versus sliding semantics, in-flight issuance timing and provider enforcement are unverified. This is not a verified 24-hour bound, and not proof that nobody holds the credentials.
+- On ambiguity: stop all issuance, record the event without credentials, and assess. No blind retries, and no lengthening of the grant, application or policy session durations.
+- Containment for an ambiguous outcome without evidence of compromise is a separate operator decision.
+
+**Suspected compromise is never accepted risk. Pre-authorized containment, in this order:**
+1. Application-scoped `revoke_tokens`.
+2. Confirm that `PMCP_FREE_TIER_VERIFIED` is `false`. If production is ever activated, restore it to `false`, and/or set both principal variables to empty, through a Git commit with existing CI and Workers Builds. Empty principal lists deny every identity (`tests/identity-permissions.test.mjs`).
+3. If revocation fails or can't be verified, step 2 is the independent fail-closed fallback. It doesn't depend on Cloudflare revocation semantics: `CloudflareIngress` rejects every request with 503 before application or database initialization.
+
+Verify the fallback through CI, the deployed version identity and the response-provenance check below. Do not assume the automatic build succeeded. Restoring service requires separate explicit operator approval after assessment; reactivation still requires production activation approval.
+
+**Reinstatement.** S1–S3 are reinstated before any additional principal, shared access or independently administered client is added. Reassess on expanded permissions, Cloudflare or Access session or provider changes, and any credential compromise.
+
+**Smoke-test parameters.** Separate explicit live-test authorization is still required.
+- **Issuance budget:**
+  - One public DCR registration, already accepted as possibly persistent (Phase 85), registering `refresh_token` explicitly.
+  - One authorization-code exchange.
+  - One refresh attempt.
+  - Zero retries. Token-request client timeout: 30 s; a timeout is ambiguous.
+- **Before testing:** abort if `expires_in` is under 600 s, or if the client clock offset exceeds 2 s.
+- **Sequence (T0 = token response received, R = revocation request):**
+  1. One baseline request with access token A by T0+60 s.
+  2. `revoke_tokens` by T0+120 s.
+  3. Probes with A at R+5, R+15, R+30, R+60, R+90 and R+120 s.
+  4. One refresh attempt with the unused original refresh token at R+180 s, with the same `client_id`, endpoint and auth method.
+- **Pass criteria:** first rejection by R+60 s; at least three consecutive rejections, ending with the R+120 s probe; every probe finished before T0+`expires_in`−300 s; refresh returns `invalid_grant`.
+- **Stop and fail:** a baseline not admitted, any success after a rejection, a `revoke_tokens` failure, a refresh success or ambiguous refresh, or any unexpected response.
+- **Cleanup on every outcome:**
+  - A final application-scoped `revoke_tokens`.
+  - Destroy the local credential material and the HMAC key.
+  - Record the cleanup outcome and update the private client inventory.
+  - The operator re-authenticates their own clients.
+
+**Evidence limitation (post-revocation telemetry).** While `PMCP_FREE_TIER_VERIFIED=false`, `CloudflareIngress` returns 503 before `SecurityLog` exists, and Candidate D sets `invocation_logs=false`. Admitted requests therefore leave no persisted Worker telemetry, so positive Worker-log bracketing is unavailable in the current configuration. Enforcement-boundary evidence uses response provenance instead:
+- **Admission:** the Worker's fixed 503 `Request unavailable.` with `Cache-Control: no-store` shows that Access admitted the request without activating production.
+- **Rejection:** Access's 401 with `WWW-Authenticate` `error="invalid_token"` and `resource_metadata=…/.well-known/cloudflare-access-protected-resource/` shows rejection at the Access boundary.
+- **Post-revocation positive control (optional, operator-classified):** an operator browser Access session request returning the Worker 503. This is a browser Access session, not a Managed OAuth grant.
+
+Stronger server-side bracketing would need a temporary return to Candidate C invocation logs or an ingress log event. Each is a separately authorized change.
+
+**S6 reduced evidence record** (raw credentials, headers, identity, IP or location, raw configuration and raw logs are never put in Git):
+- Authorization reference.
+- Client ID, auth method and granted `grant_types`.
+- Truncated per-run HMAC-SHA256 fingerprints.
+- UTC timings with clock offset.
+- Baseline, probe and refresh status codes with response provenance.
+- `revoke_tokens` status.
+- Before/after digests of `oauth_configuration` and the Access policy.
+- Cleanup outcome.
+- Disclosure review.
+- Status shown as suspended/replaced (S1–S3) versus passed (S4–S5).
+
+**Preserved.** Phase 74, Phase 75, the Phase 85 no-provider-contact rule, the registration-persistence and authorization-code confidentiality acceptances, Candidate D, the Cloudflare and Turso Free-tier architecture, both activation gates and `PMCP_FREE_TIER_VERIFIED=false` all remain binding. No provider contact, genuine registration or issuance, live test, revocation, configuration mutation, new infrastructure or production activation is authorized by this amendment.
