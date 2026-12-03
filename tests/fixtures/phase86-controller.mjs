@@ -1,4 +1,4 @@
-import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
+import {continuity} from './phase86-continuity.mjs';
 
 // Offline controller only; no live transport.
 async function boundedToken(io, operation) {
@@ -18,19 +18,13 @@ async function boundedToken(io, operation) {
 }
 export async function run(io) {
   const evidence = { probes: [], cleanup: false, destroyed: false };
-  let started = false, key, accessDigest, refreshDigest, grant;
+  let started = false, credentials, grant;
   let lastTime = -Infinity;
   const now = () => {
     const value = io.now();
     if (!Number.isFinite(value) || value < lastTime) throw Error('clock');
     lastTime = value;
     return value;
-  };
-  const digest = (kind, value) => createHmac('sha256', key).update(kind).update('\0').update(value).digest();
-  const matches = (kind, value, original) => {
-    if (!Buffer.isBuffer(value)) return false;
-    const candidate = digest(kind,value);
-    try { return timingSafeEqual(candidate,original); } finally { candidate.fill(0); }
   };
   try {
     if (await io.preflight() !== true) throw Error('preflight');
@@ -40,12 +34,10 @@ export async function run(io) {
     if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
     const t0 = now();
     if (!Buffer.isBuffer(grant.access) || !Buffer.isBuffer(grant.refresh)) throw Error('ambiguous-issuance');
-    key = randomBytes(32);
-    accessDigest = digest('access',grant.access);
-    refreshDigest = digest('refresh',grant.refresh);
-    evidence.fingerprints = {access:accessDigest.subarray(0,16).toString('hex'),refresh:refreshDigest.subarray(0,16).toString('hex')};
+    credentials = continuity(grant.access,grant.refresh);
+    evidence.fingerprints = credentials.evidence();
     if (!Number.isFinite(grant.expiresIn) || grant.expiresIn < 600) throw Error('expiry');
-    if (!matches('access',grant.access,accessDigest)) throw Error('continuity');
+    if (!credentials.check('access',grant.access)) throw Error('continuity');
     if (await io.baseline(grant.access) !== 'worker-admitted' || now() - t0 > 60) throw Error('baseline');
     if (now() - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
     const r = now();
@@ -54,7 +46,7 @@ export async function run(io) {
     for (const offset of [5,15,30,60,90,120]) {
       await io.waitUntil(r + offset);
       if (now() !== r + offset) throw Error('schedule');
-      if (!matches('access',grant.access,accessDigest)) throw Error('continuity');
+      if (!credentials.check('access',grant.access)) throw Error('continuity');
       const result = await io.probe(grant.access);
       if (now() >= t0 + grant.expiresIn - 300) throw Error('expiry-margin');
       evidence.probes.push({offset, result: ['access-rejected','worker-admitted'].includes(result) ? result : 'unexpected'});
@@ -67,7 +59,7 @@ export async function run(io) {
     if (consecutive < 3) throw Error('sustained');
     await io.waitUntil(r + 180);
     if (now() !== r + 180) throw Error('schedule');
-    if (!matches('refresh',grant.refresh,refreshDigest)) throw Error('continuity');
+    if (!credentials.consumeRefresh(grant.refresh)) throw Error('continuity');
     let refresh;
     try { refresh = await boundedToken(io, signal => io.refresh(signal,grant.refresh)); }
     catch { throw Error('ambiguous-refresh'); }
@@ -79,7 +71,7 @@ export async function run(io) {
     evidence.ambiguous = ['ambiguous-issuance','ambiguous-refresh'].includes(error instanceof Error ? error.message : '');
     if (evidence.ambiguous) evidence.assessmentRequired = true;
   } finally {
-    key?.fill(0); accessDigest?.fill(0); refreshDigest?.fill(0);
+    credentials?.dispose();
     if (Buffer.isBuffer(grant?.access)) grant.access.fill(0);
     if (Buffer.isBuffer(grant?.refresh)) grant.refresh.fill(0);
     if (started) {
