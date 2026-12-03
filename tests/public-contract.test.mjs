@@ -114,3 +114,22 @@ test("public stale removal and oversized reused payload leave publication unchan
   assert.equal(changes(),before);
  }finally{db.close();}
 });
+
+test("shared information renders once with exact pins and round trips unchanged",async()=>{
+ const {db,call,changes}=fixture();
+ try{
+  const created=await call("write_knowledge",{operation:"create",markdown:initial.replace("Signup.","Login.").replace("Background.","Login.")});
+  const revision=/^# Written: auth@([^\n]+)/.exec(created)[1];
+  const full=await call("get_knowledge",{references:["auth"]});
+  const source="auth#section/login@"+/## Section: login@([^\n]+)/.exec(full)[1];
+  assert.equal(full.split("\n").filter(line=>line==="Login.").length,1);
+  assert.equal(full.split("\n").filter(line=>line==="Same text as: "+source).length,2);
+  const before=changes();
+  for(const operation of ["update","replace"])assert.equal(await call("write_knowledge",{operation,markdown:full}),"# Unchanged\n- auth@"+revision+"\n");
+  assert.equal(changes(),before);
+  const held=await call("get_knowledge",{references:["auth"],known:[source]});
+  assert.match(held,/Already held: true/);
+  assert.ok(!held.includes("Same text as: "+source));
+  assert.equal(held.split("\n").filter(line=>line==="Login.").length,1);
+ }finally{db.close();}
+});

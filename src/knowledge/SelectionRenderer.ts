@@ -14,6 +14,7 @@ export class SelectionRenderer {
       const local=new Set([...s.sections,...s.contexts,...s.rules].map(format));
       const ordered=[...s.sections,...s.contexts,...s.rules].map(format).filter(key=>items.has(key));
       const order=[...ordered,...[...items.keys()].filter(key=>!local.has(key))];
+      const payloadSources=new Map<string,string>();
       const lexical:Document["items"]=order.map(key=>{
         const item=items.get(key)!,pin=item.reference,dependency=!local.has(key);
         const metadata:Record<string,string>={};
@@ -24,7 +25,11 @@ export class SelectionRenderer {
         // Explicit exact known declarations only; no inferred possession from summaries.
         const held=known.has(key);
         if(held)metadata["already held"]="true";
-        return {kind:pin.kind,reference:dependency?key:pin.name+"@"+pin.revision,dependency,metadata,...(!held?{payload:item.payload}:{})};
+        // Only exact, previously emitted literal information is a reuse source.
+        const source=!held&&pin.kind!=="rule"?payloadSources.get(item.payload):undefined;
+        if(source)metadata["same text as"]=source;
+        else if(!held&&pin.kind!=="rule")payloadSources.set(item.payload,key);
+        return {kind:pin.kind,reference:dependency?key:pin.name+"@"+pin.revision,dependency,metadata,...(!held&&!source?{payload:item.payload}:{})};
       });
       const selection=all?"all":roots.map(p=>p.kind+"/"+p.name).filter((v,i,a)=>a.indexOf(v)===i).join(", ");
     return this.#writer.write({collection:s.name+"@"+s.revision,metadata:{selection},items:lexical});
