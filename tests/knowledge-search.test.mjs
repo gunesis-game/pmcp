@@ -222,3 +222,18 @@ test("search advertises exact UTF-8 bytes of canonical standalone retrieval",asy
   }
  }finally{db.close();}
 });
+
+test("collection descriptions remain available independently of optional full sizing",async()=>{
+ const {db,search}=await fixture();
+ try{
+  const sections=Array.from({length:33},(_,i)=>"## Section: part-"+i+"\n\n"+(i===0?"Useful first section.":"Additional section.")+"\n").join("\n");
+  await search.write(identity,{operation:"create",markdown:"# Collection: large\nContexts: framing\n\n"+sections+"\n## Context: framing\n\nShared background.\n"});
+  const result=await search.search(identity,{scope:["large"],kinds:["collection"]});
+  assert.match(result,/## Result: large\nRevision: [^\n]+\nBytes: unknown\n\nUseful first section\./);
+  const contextOnly=await search.search(identity,{scope:["private"],kinds:["collection"]});
+  assert.match(contextOnly,/Bytes: \d+\n\nOAuth secret\./);
+  const small=await search.search(identity,{scope:["auth"],kinds:["collection"]});
+  assert.match(small,/Bytes: \d+\n\nOAuth login\./);
+  assert.equal(Number(/^Bytes: (\d+)$/m.exec(small)[1]),Buffer.byteLength(await search.read(identity,{references:["auth"]}),"utf8"));
+ }finally{db.close();}
+});

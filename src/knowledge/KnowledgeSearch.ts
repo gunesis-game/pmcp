@@ -75,10 +75,17 @@ export class KnowledgeSearch {
               // Optional sizing must not exhaust the shared lookup budget.
               let complete=roots.length<=32&&lookups<=384;
               if(complete)for(const root of roots)if(!await closure(root,visited,true)){complete=false;break;}
-              if(complete){
-                size=new TextEncoder().encode(renderer.renderSelection(snapshot,roots,visited,true)).length;
-                const payload=snapshot.sections.map(pin=>visited.get(ReferenceFormat.format(pin))?.payload).find(value=>value?.trim());
-                if(payload)description=this.#escapeExcerpt([...payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join(""));
+              if(complete)size=new TextEncoder().encode(renderer.renderSelection(snapshot,roots,visited,true)).length;
+              // A useful excerpt does not require sizing the entire collection.
+              // Inspect a bounded prefix, preferring sections, and only use a
+              // payload after its own authorized dependency closure succeeds.
+              for(const root of roots.slice(0,32)){
+                const selection=complete?visited:new Map<string,ResolvedItem>();
+                if(!complete&&!await closure(root,selection,true))continue;
+                const payload=selection.get(ReferenceFormat.format(root))?.payload;
+                if(!payload?.trim())continue;
+                description=this.#escapeExcerpt([...payload.replace(/[\r\n\t]+/g," ")].slice(0,160).join(""));
+                break;
               }
             }
           }
