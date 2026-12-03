@@ -20,7 +20,7 @@ async function boundedToken(io, operation) {
 }
 async function run(io) {
   const evidence = { probes: [], cleanup: false, destroyed: false };
-  let started = false, key, accessDigest, refreshDigest;
+  let started = false, key, accessDigest, refreshDigest, grant;
   let lastTime = -Infinity;
   const now = () => {
     const value = io.now();
@@ -37,7 +37,6 @@ async function run(io) {
   try {
     if (await io.preflight() !== true) throw Error('preflight');
     started = true;
-    let grant;
     try { grant = await boundedToken(io, signal => io.issue(signal)); }
     catch { throw Error('ambiguous-issuance'); }
     if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
@@ -60,7 +59,7 @@ async function run(io) {
       if (!matches('access',grant.access,accessDigest)) throw Error('continuity');
       const result = await io.probe(grant.access);
       if (now() >= t0 + grant.expiresIn - 300) throw Error('expiry-margin');
-      evidence.probes.push({offset, result});
+      evidence.probes.push({offset, result: ['access-rejected','worker-admitted'].includes(result) ? result : 'unexpected'});
       if (result === 'access-rejected') {
         first ??= now() - r;
         consecutive++;
@@ -79,10 +78,12 @@ async function run(io) {
     evidence.outcome = 'simulated-pass';
   } catch (error) {
     evidence.outcome = 'failed';
-    evidence.ambiguous = ['ambiguous-issuance','ambiguous-refresh'].includes(error.message);
+    evidence.ambiguous = ['ambiguous-issuance','ambiguous-refresh'].includes(error instanceof Error ? error.message : '');
     if (evidence.ambiguous) evidence.assessmentRequired = true;
   } finally {
     key?.fill(0); accessDigest?.fill(0); refreshDigest?.fill(0);
+    if (Buffer.isBuffer(grant?.access)) grant.access.fill(0);
+    if (Buffer.isBuffer(grant?.refresh)) grant.refresh.fill(0);
     if (started) {
       try { evidence.cleanup = await io.revoke() === true; } catch {}
       try { evidence.destroyed = await io.destroy() === true; } catch {}
@@ -230,4 +231,25 @@ test('revocation completion must meet the 120-second deadline',async()=>{
   assert.equal(result.outcome,'failed');
   assert.equal(result.cleanup,true);
   assert.ok(!calls.includes('probe'));
+});
+
+test('unexpected probe payload is never recorded verbatim',async()=>{
+  const {io}=fixture({probe:async()=> 'private synthetic payload'});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.probes[0].result,'unexpected');
+  assert.ok(!JSON.stringify(result).includes('private synthetic payload'));
+});
+test('nonstandard exception still produces sanitized failure',async()=>{
+  const {io}=fixture({baseline:async()=>{throw null;}});
+  const result=await run(io);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.cleanup,true);
+});
+test('controller clears owned synthetic credential buffers',async()=>{
+  const grant={expiresIn:900,access:Buffer.from('synthetic-access'),refresh:Buffer.from('synthetic-refresh')};
+  const {io}=fixture({issue:async()=>grant});
+  assert.equal((await run(io)).outcome,'simulated-pass');
+  assert.ok(grant.access.every(v=>v===0));
+  assert.ok(grant.refresh.every(v=>v===0));
 });
