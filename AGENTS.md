@@ -4,9 +4,10 @@ This file tells an AI agent where to look. It adds no rules of its own: the bind
 
 ## Always
 
-1. Read [docs/directives.md](docs/directives.md) before any change. It is binding: provider non-contact, fixed Cloudflare/Turso providers, direct-to-`main` commits, dependency and CI policy, production readiness rules.
-2. Read [docs/decisions.md](docs/decisions.md) before security, provider, deployment, acceptance or product-policy work. Follow its links to the verbatim record when you need exact wording; the record is authoritative.
-3. Check [docs/status.md](docs/status.md) and the linked GitHub issues before proposing work, so you do not repeat accepted or exhausted investigations.
+1. **Use GitHub MCP for all repository work** — issues, file changes, commits and CI checks. Open work lives only in GitHub issues; the docs list issue numbers, not their content. If GitHub MCP is unavailable or failing, stop and report the failing call; do not work from documentation alone. Binding rule: [engineering rules](docs/directives.md#engineering-rules).
+2. Read [docs/directives.md](docs/directives.md) before any change. It is binding: provider non-contact, fixed Cloudflare/Turso providers, direct-to-`main` commits, dependency and CI policy, production readiness rules.
+3. Read [docs/decisions.md](docs/decisions.md) before security, provider, deployment, acceptance or product-policy work. Follow its links to the verbatim record when you need exact wording; the record is authoritative.
+4. Check [docs/status.md](docs/status.md) and read the GitHub issues it links, through GitHub MCP, before proposing work, so you do not repeat accepted or exhausted investigations.
 
 Never: contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
 
