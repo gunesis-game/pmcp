@@ -32,6 +32,9 @@ jobs:
       - name: Check native browser callback and PowerShell handoff
         shell: pwsh
         run: ./tests/fixtures/windows-oauth-synthetic.ps1
+      - name: Check cleanup after controller loss and an unacknowledged operation
+        shell: pwsh
+        run: ./tests/fixtures/windows-oauth-controller-loss.ps1
   workspace:
     needs: windows-oauth-synthetic
     runs-on: ubuntu-latest
