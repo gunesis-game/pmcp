@@ -2,8 +2,8 @@
 import {classifyAccess, classifyRefresh} from './phase86-provenance.mjs';
 
 const issuer = 'https://black-surf-581c.cloudflareaccess.com';
-const oauth = issuer + '/cdn-cgi/access/oauth/';
-const resource = 'https://pmcp.gunesis.net/mcp';
+export const oauth = issuer + '/cdn-cgi/access/oauth/';
+export const resource = 'https://pmcp.gunesis.net/mcp';
 const metadata = 'https://pmcp.gunesis.net/.well-known/cloudflare-access-protected-resource/mcp';
 const redirect = 'http://127.0.0.1:53635/pmcp-oauth/callback';
 const grants = ['authorization_code', 'refresh_token'];
