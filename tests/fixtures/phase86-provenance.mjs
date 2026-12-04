@@ -1,17 +1,34 @@
 // Offline response classification; no network or raw evidence retention.
+function bearerParameters(header) {
+  const bearer=/^Bearer[ \t]+([^\r\n]+)$/i.exec(header);
+  if (!bearer) return null;
+  const attributes=new Map();
+  const value=/[ \t]*(realm|error|error_description|resource_metadata)[ \t]*=[ \t]*"([^"\\\x00-\x1f\x7f]*)"[ \t]*(,|$)/iy;
+  const parameters=bearer[1];
+  while (value.lastIndex<parameters.length) {
+    const match=value.exec(parameters);
+    if (!match) return null;
+    const key=match[1].toLowerCase();
+    if (attributes.has(key) || (match[3]===',' && value.lastIndex===parameters.length)) return null;
+    attributes.set(key,match[2]);
+  }
+  return attributes;
+}
+
 export function classifyAccess(response, expectedMetadata) {
   if (!response || response.redirected !== false) return 'unexpected';
   if (response.status === 503 && response.body === 'Request unavailable.' &&
       response.cacheControl === 'no-store') return 'worker-admitted';
-  // Deliberately conservative subset of Bearer challenge syntax.
   if (response.status !== 401 || typeof response.challenge !== 'string' ||
       typeof expectedMetadata !== 'string') return 'unexpected';
   let url;
   try {url=new URL(expectedMetadata);} catch {return 'unexpected';}
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-      url.pathname !== '/.well-known/cloudflare-access-protected-resource/') return 'unexpected';
-  const match=/^Bearer\s+error="invalid_token",\s*resource_metadata="([^"\r\n]+)"$/i.exec(response.challenge);
-  return match && match[1]===expectedMetadata ? 'access-rejected':'unexpected';
+      !['/.well-known/cloudflare-access-protected-resource/',
+        '/.well-known/cloudflare-access-protected-resource/mcp'].includes(url.pathname)) return 'unexpected';
+  const attributes=bearerParameters(response.challenge);
+  return attributes?.get('error')==='invalid_token' && attributes.get('resource_metadata')===expectedMetadata
+    ? 'access-rejected':'unexpected';
 }
 export function classifyRefresh(response) {
   if (!response || response.redirected !== false || response.status !== 400 ||

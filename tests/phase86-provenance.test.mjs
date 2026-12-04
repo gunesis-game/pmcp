@@ -12,6 +12,20 @@ test('Access rejection requires exact metadata pointer and invalid token',()=>as
 test('generic 401 and mismatched challenge fail closed',()=>{
   for(const challenge of ['',rejection.challenge.replace('invalid_token','invalid_request'),rejection.challenge.replace('synthetic.example','other.example'),rejection.challenge+', error="invalid_token"'])assert.equal(classifyAccess({...rejection,challenge},metadata),'unexpected');
 });
+test('accepts the observed Cloudflare challenge shape for the exact MCP metadata pointer',()=>{
+  const pointer=metadata+'mcp';
+  const challenge='Bearer realm="OAuth", error="invalid_token", error_description="Missing or invalid access token", resource_metadata="'+pointer+'"';
+  assert.equal(classifyAccess({...rejection,challenge},pointer),'access-rejected');
+  assert.equal(classifyAccess({...rejection,challenge},metadata),'unexpected');
+  for (const bad of [
+    challenge+',' , challenge+', error="invalid_token"',
+    challenge.replace('Bearer ','Basic '),
+    challenge.replace('resource_metadata=','resource-meta='),
+    challenge.replace('invalid_token','insufficient_scope'),
+    challenge+', Basic realm="other"',
+    challenge.replace('Missing or invalid access token','Missing or invalid access token\n'),
+  ]) assert.equal(classifyAccess({...rejection,challenge:bad},pointer),'unexpected');
+});
 test('refresh requires explicit invalid_grant without issued credentials',()=>{
   const response={status:400,redirected:false,body:{error:'invalid_grant'}};
   assert.equal(classifyRefresh(response),'invalid_grant');
