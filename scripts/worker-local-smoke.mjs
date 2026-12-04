@@ -20,7 +20,7 @@ try{
   while(Date.now()<deadline){
     if(spawnError)throw spawnError;
     if(child.exitCode!==null||child.signalCode!==null)throw Error("Wrangler exited before local readiness.");
-    try{response=await fetch("http://127.0.0.1:18765/mcp",{signal:AbortSignal.timeout(1000)});break;}
+    try{response=await fetch("http://127.0.0.1:18765/mcp",{signal:AbortSignal.timeout(Math.min(15000,Math.max(1,deadline-Date.now())))});break;}
     catch{await sleep(250);}
   }
   assert.ok(response,"Local Worker readiness deadline exceeded.");
