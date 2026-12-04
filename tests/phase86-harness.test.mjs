@@ -90,3 +90,17 @@ test('offline entry point refuses live mode and does not echo input',()=>{
   assert.equal(r.stdout,'');
   assert.ok(!r.stderr.includes('synthetic-private-marker'));
 });
+
+test('integrated callback rejects wrong state before token exchange',async()=>{
+  const result=await simulate({...ready,invalidCallback:true});
+  assert.equal(result.evidence.outcome,'failed');
+  assert.equal(result.counts.issued,0);
+  assert.equal(result.counts.refreshed,0);
+});
+test('unacknowledged synthetic administrative operation stops probes and performs cleanup',async()=>{
+  const result=await simulate({...ready,unacknowledgedRevoke:true});
+  assert.equal(result.evidence.outcome,'failed');
+  assert.equal(result.counts.revoked,2);
+  assert.equal(result.counts.probes,0);
+  assert.equal(result.evidence.cleanup,true);
+});

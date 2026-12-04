@@ -1,5 +1,7 @@
 import {phase86Client,oauth,resource,redirect} from './phase86-client-wire.mjs';
 import {phase86Https} from './phase86-https.mjs';
+import {listenForPhase86Code} from './phase86-callback.mjs';
+import {createHash, randomBytes} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {run} from './phase86-controller.mjs';
 import {scheduler} from './phase86-scheduler.mjs';
@@ -37,16 +39,47 @@ export async function simulate(options = {}) {
     outgoing.destroy=()=>{};
     return outgoing;
   }));
+  let callback, code, verifier;
+  // Mock administrative boundary accepts operation names only, never OAuth credentials.
+  const admin = async operation => {
+    if (operation !== (revoked === 0 ? 'initial' : 'cleanup') && operation !== 'cleanup') throw Error('admin-operation');
+    revoked++;
+    return options.unacknowledgedRevoke !== true || operation === 'cleanup';
+  };
   const evidence=await run({
     now:schedule.now,waitUntil:schedule.waitUntil,
-    preflight:async()=>preflight,
+    preflight:async()=>{
+      if (!preflight) return false;
+      try {
+        await client.register(AbortSignal.timeout(30000));
+        const state=randomBytes(32).toString('base64url');
+        verifier=randomBytes(32);
+        const challenge=createHash('sha256').update(verifier.toString('base64url')).digest('base64url');
+        const authorization=new URL(client.authorizationUrl(state,challenge));
+        callback=await listenForPhase86Code(state,{port:0,timeout:2000});
+        const target=new URL('/pmcp-oauth/callback',callback.origin);
+        target.searchParams.set('state',authorization.searchParams.get('state'));
+        target.searchParams.set('code','synthetic-code');
+        if(options.invalidCallback===true) target.searchParams.set('state','x'.repeat(43));
+        const response=await fetch(target,{redirect:'follow',signal:AbortSignal.timeout(2000)});
+        await response.text();
+        if(!response.ok) throw Error('callback');
+        code=await callback.takeCode();
+        return true;
+      } catch {
+        callback?.close();
+        code?.fill(0);
+        verifier?.fill(0);
+        return false;
+      }
+    },
     tokenSignal:()=>AbortSignal.timeout(30000),
-    issue:async signal=>{issued++;await client.register(signal);client.authorizationUrl('s'.repeat(43),'c'.repeat(43));return client.exchange('synthetic-code','v'.repeat(43),signal);},
+    issue:async signal=>{issued++;try{return await client.exchange(code.toString(),verifier.toString('base64url'),signal);}finally{code.fill(0);verifier.fill(0);callback.close();}},
     baseline:access=>client.probe(access),
-    revoke:async()=>{revoked++;return true;},
+    revoke:async()=>admin(revoked===0?'initial':'cleanup'),
     probe:access=>client.probe(access),
     refresh:(signal,original)=>client.refresh(original,signal),
-    destroy:async()=>{destroyed++;return true;}
+    destroy:async()=>{callback?.close();code?.fill(0);verifier?.fill(0);destroyed++;return true;}
   });
   return {mode:'synthetic-only',preflight,evidence,counts:{issued,refreshed,revoked,destroyed,probes}};
 }
