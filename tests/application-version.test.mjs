@@ -69,3 +69,40 @@ test("premature version commit cannot bypass outstanding dedicated audit",t=>{
   f.version("0.1.1");f.commit("chore: increment application patch version","pmcp-version-bot@users.noreply.github.com");
   assert.throws(f.pending,/Unrecognized version change/);
 });
+
+test("independent version writers cannot both advance the same main head",t=>{
+  const root=mkdtempSync(join(tmpdir(),"pmcp-version-race-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const remote=join(root,"remote.git"),seed=join(root,"seed");
+  const run=(cwd,...args)=>execFileSync("git",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"]});
+  run(root,"init","--bare","--initial-branch=main",remote);
+  run(root,"clone",remote,seed);
+  const setup=cwd=>{run(cwd,"config","user.name","pmcp-version-bot");run(cwd,"config","user.email","pmcp-version-bot@users.noreply.github.com");};
+  setup(seed);
+  writeFileSync(join(seed,"package.json"),JSON.stringify({name:"pmcp",version:"0.1.0"}));
+  run(seed,"add",".");run(seed,"commit","-m","baseline");
+  const baseline=run(seed,"rev-parse","HEAD").trim();
+  writeFileSync(join(seed,"worker.ts"),"application change");
+  run(seed,"add",".");run(seed,"commit","-m","application");run(seed,"push","origin","HEAD:refs/heads/main");
+  const workers=["first","second"].map(name=>{
+    const cwd=join(root,name);
+    run(root,"clone",remote,cwd);setup(cwd);
+    const git=(...args)=>run(cwd,...args);
+    assert.equal(pendingVersion(git,baseline),"0.1.1");
+    // Distinct commit messages are not permitted; distinct committer dates
+    // produce competing commits with the same authorized version-only tree.
+    writeFileSync(join(cwd,"package.json"),JSON.stringify({name:"pmcp",version:"0.1.1"}));
+    git("add","package.json");
+    execFileSync("git",["commit","-m","chore: increment application patch version"],{cwd,env:{...process.env,GIT_AUTHOR_DATE:name==="first"?"2026-01-01T00:00:00Z":"2026-01-01T00:00:01Z",GIT_COMMITTER_DATE:name==="first"?"2026-01-01T00:00:00Z":"2026-01-01T00:00:01Z"},stdio:"pipe"});
+    return git;
+  });
+  const [first,second]=workers;
+  assert.notEqual(first("rev-parse","HEAD"),second("rev-parse","HEAD"));
+  first("push","origin","HEAD:refs/heads/main");
+  assert.throws(()=>second("push","origin","HEAD:refs/heads/main"));
+  second("fetch","origin","main");
+  second("switch","--detach","FETCH_HEAD");
+  assert.equal(pendingVersion(second,baseline),null);
+  assert.equal(second("rev-parse","HEAD"),first("rev-parse","HEAD"));
+  assert.equal(JSON.parse(second("show","HEAD:package.json")).version,"0.1.1");
+});
