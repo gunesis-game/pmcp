@@ -35,6 +35,22 @@ The production Worker's authentication configuration (`PMCP_ACCESS_ISSUER`, `PMC
 - Documentation-only paths are excluded from CI, version increments and Workers Builds; see [docs map — documentation-only paths](README.md#documentation-only-paths).
 - Production configuration history: [Production Worker configuration](records/cloudflare-setup-2026-11-30-to-12-01.md#production-worker-configuration--initial-fail-closed-deployment), [runtime secret delivery](records/cloudflare-setup-2026-11-30-to-12-01.md#runtime-secret-delivery--completed-2026-12-01), [observability (Candidate D)](records/observability-phases-79-84.md#phase-84-operator-authorized-candidate-d-implementation--2026-12-02).
 
+## CI evidence
+
+GitHub keeps only the four newest completed workflow runs ([retention rule](directives.md#engineering-rules)), so a run URL stops working within a few pushes and must not be cited as the only evidence. After every other PMCP CI step succeeds on `main`, the **Record CI evidence note** step appends a plain-text note to the exact tested commit under `refs/notes/ci-evidence`. The note records the commit, run URL and attempt, UTC time, Node and pnpm versions, the test summary counts, the final line of the high-level dependency audit and the list of passed steps. If the note cannot be recorded, the run fails.
+
+The notes ref is not a branch. Pushing it never moves `main`, triggers no GitHub workflow or Workers Build, and does not affect the upload guard or the version increment. Notes are appended, never overwritten, and never force-pushed. The step uses `PMCP_REPO_WRITE_TOKEN` only in that step, like the version increment.
+
+To read the evidence for a commit:
+
+```sh
+git fetch origin refs/notes/ci-evidence:refs/notes/ci-evidence
+git notes --ref=ci-evidence show <commit>
+git log --notes=ci-evidence -5   # recent commits with their evidence
+```
+
+When citing CI acceptance in a record or issue, cite the commit SHA and its evidence note; the run link may be added for convenience. Runs deleted before 2026-12-04 have no note; their summaries in [records](records/README.md) remain the only evidence.
+
 ## Historical setup evidence
 
 The Cloudflare Free account verification and Managed OAuth integration prerequisite (2026-11-30) are recorded in [records/cloudflare-setup-2026-11-30-to-12-01.md](records/cloudflare-setup-2026-11-30-to-12-01.md). They are historical evidence, not current deployment status.

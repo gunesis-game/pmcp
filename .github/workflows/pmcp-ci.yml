@@ -91,7 +91,10 @@ jobs:
       - name: Frozen install with release-age verification
         run: pnpm install --frozen-lockfile
       - name: Audit all dependencies
-        run: pnpm audit --audit-level high
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm audit --audit-level high 2>&1 | tee "$RUNNER_TEMP/pmcp-audit.txt"
       - name: Verify official Wrangler CLI starts without install scripts
         env:
           WRANGLER_SEND_METRICS: 'false'
@@ -99,7 +102,10 @@ jobs:
       - name: Inspect pinned Turso SDK transport behaviour
         run: node scripts/turso-sdk-transport-audit.mjs
       - name: Test
-        run: pnpm test
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm test 2>&1 | tee "$RUNNER_TEMP/pmcp-test.tap"
       - name: Native browser synthetic acceptance
         timeout-minutes: 2
         run: node scripts/browser-native-acceptance.mjs
@@ -118,6 +124,73 @@ jobs:
           pnpm exec wrangler deploy --dry-run --config wrangler.json --outdir "$output"
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
+      - name: Record CI evidence note
+        # Workflow runs are deleted by the four-run retention policy. Durable
+        # evidence is a git note on the exact tested commit under
+        # refs/notes/ci-evidence. The notes ref is not a branch: it never moves
+        # main, triggers no workflow or Workers Build and leaves the upload
+        # guard unaffected. Notes are appended, never overwritten or forced.
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          note="$RUNNER_TEMP/pmcp-evidence.txt"
+          node --input-type=module - "$RUNNER_TEMP/pmcp-test.tap" "$RUNNER_TEMP/pmcp-audit.txt" > "$note" <<'JS'
+          import {readFileSync} from "node:fs";
+          import {execFileSync} from "node:child_process";
+          const [tap,audit]=process.argv.slice(2).map(file=>readFileSync(file,"utf8"));
+          const counts={};
+          for(const match of tap.matchAll(/^(?:#|ℹ) (tests|pass|fail|cancelled|skipped|todo) (\d+)$/gmu))counts[match[1]]=Number(match[2]);
+          for(const key of ["tests","pass","fail","cancelled","skipped","todo"])
+            if(!Number.isSafeInteger(counts[key]))throw Error("Missing test summary: "+key);
+          if(counts.tests<1||counts.fail||counts.cancelled||counts.pass+counts.skipped+counts.todo!==counts.tests)throw Error("Unexpected test summary.");
+          const auditLine=audit.split("\n").map(line=>line.trim()).filter(Boolean).at(-1)?.slice(0,200)??"";
+          if(!auditLine)throw Error("Missing audit output.");
+          const env=process.env;
+          for(const key of ["GITHUB_SHA","GITHUB_REF","GITHUB_EVENT_NAME","GITHUB_WORKFLOW","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","RUN_URL"])
+            if(!env[key])throw Error("Missing "+key+".");
+          console.log([
+            "PMCP CI evidence v1",
+            "commit: "+env.GITHUB_SHA,
+            "ref: "+env.GITHUB_REF,
+            "event: "+env.GITHUB_EVENT_NAME,
+            "workflow: "+env.GITHUB_WORKFLOW,
+            "run: "+env.RUN_URL+" (attempt "+env.GITHUB_RUN_ATTEMPT+")",
+            "recorded_utc: "+new Date().toISOString(),
+            "toolchain: node "+process.version+", pnpm "+execFileSync("pnpm",["--version"],{encoding:"utf8"}).trim(),
+            "tests: "+["tests","pass","fail","cancelled","skipped","todo"].map(key=>key+" "+counts[key]).join(", "),
+            "audit (high): "+auditLine,
+            "passed steps: Windows synthetic OAuth checks, frozen install, dependency audit, Wrangler start, Turso SDK transport audit, tests, native browser acceptance, local Worker smoke, local authenticated Worker acceptance, production dry run, dependency files unchanged"
+          ].join("\n"));
+          JS
+          cat "$note"
+          test -n "$GH_TOKEN"
+          gh auth setup-git
+          git config user.name 'pmcp-evidence-bot'
+          git config user.email 'pmcp-evidence-bot@users.noreply.github.com'
+          ref=refs/notes/ci-evidence
+          # Concurrent main runs may append at the same time. Refetch and
+          # append again on a rejected fast-forward; never force push.
+          for attempt in 1 2 3; do
+            git update-ref -d "$ref" 2>/dev/null || true
+            if git ls-remote --exit-code origin "$ref" > /dev/null; then
+              git fetch --no-tags origin "+$ref:$ref"
+            fi
+            git notes --ref=ci-evidence append -F "$note" "$sha"
+            if git push origin "$ref:$ref"; then
+              echo "Recorded CI evidence note for $sha."
+              exit 0
+            fi
+            echo "Evidence ref changed concurrently; refetching ($attempt/3)."
+          done
+          echo "::error::Could not record the CI evidence note."
+          exit 1
       - name: Commit next application patch version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
