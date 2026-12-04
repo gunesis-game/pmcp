@@ -131,7 +131,16 @@ export class KnowledgeSearch {
         const payload=[...item.payload];
         // Locate the match in the original text before normalizing whitespace.
         const offset=query?item.payload.toLowerCase().indexOf(query):-1;
-        const start=offset<0?0:Math.max(0,[...item.payload.slice(0,offset)].length-Math.min(32,Math.max(0,160-[...query].length)));
+        // Lowercasing can expand a Unicode code point (for example U+0130).
+        // Translate the folded UTF-16 offset back to the original code-point index.
+        let matchIndex=0,foldedOffset=0;
+        if(offset>=0)for(const char of payload){
+          const end=foldedOffset+char.toLowerCase().length;
+          if(offset<end)break;
+          foldedOffset=end;
+          matchIndex++;
+        }
+        const start=offset<0?0:Math.max(0,matchIndex-Math.min(32,Math.max(0,160-[...query].length)));
         const excerpt=this.#escapeExcerpt(payload.slice(start,start+160).join("").replace(/[\r\n\t]+/g," "));
         let size:string|number="unknown";
         if(this.#source.snapshot){

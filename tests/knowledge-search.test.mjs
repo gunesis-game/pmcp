@@ -237,3 +237,16 @@ test("collection descriptions remain available independently of optional full si
   assert.equal(Number(/^Bytes: (\d+)$/m.exec(small)[1]),Buffer.byteLength(await search.read(identity,{references:["auth"]}),"utf8"));
  }finally{db.close();}
 });
+
+test("search excerpt maps expanded Unicode lowercase offsets to original code points",async()=>{
+ const {db,search}=await fixture();
+ try{
+  const needle="Distinctive"+"x".repeat(140);
+  await search.write(identity,{operation:"create",markdown:"# Collection: folded\n\n## Context: detail\n\n"+"İ".repeat(200)+" "+needle+" follows.\n"});
+  const result=await search.search(identity,{query:needle,scope:["folded"],kinds:["context"]});
+  assert.match(result,/## Result: folded#context\/detail/);
+  const excerpt=result.trimEnd().split("\n\n").at(-1);
+  assert.ok(excerpt.includes(needle),excerpt);
+  assert.ok([...excerpt].length<=160);
+ }finally{db.close();}
+});
