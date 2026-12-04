@@ -21,7 +21,19 @@ on:
 permissions:
   contents: read
 jobs:
+  windows-oauth-synthetic:
+    name: Windows browser and PowerShell synthetic acceptance
+    runs-on: windows-2025
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check native browser callback and PowerShell handoff
+        shell: pwsh
+        run: ./tests/fixtures/windows-oauth-synthetic.ps1
   workspace:
+    needs: windows-oauth-synthetic
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -137,7 +149,7 @@ jobs:
           git push origin HEAD:refs/heads/main
   cleanup-git-workflow-history:
     name: cleanup git workflow history
-    needs: [workspace]
+    needs: [workspace, windows-oauth-synthetic]
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     permissions:
       actions: write
