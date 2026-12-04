@@ -15,10 +15,12 @@ When a new binding decision is recorded: append the record to the newest file in
 | No Cloudflare contact (Phase 85) | In force | [record](records/phase-85-registration-and-risk-acceptance.md#phase-85-binding-no-provider-contact-amendment--2026-12-03-sast) |
 | Cloudflare-first OAuth direction; WorkOS excluded; no self-hosted authorization server | In force | [directives](directives.md#production-oauth-direction--cloudflare-first-mandatory) |
 | Engineering rules, direct-to-main workflow, dependency and CI policy | In force | [directives](directives.md#engineering-rules) |
-| Product-first realignment: browser acceptance-tool development suspended (Phase 85) | In force | [record](records/phase-85-synthetic-oauth-client.md#phase-85-product-first-engineering-realignment--2026-12-03-sast) |
+| Product-first realignment: browser acceptance-tool development suspended (Phase 85) | In force except the approved Phase 86 Windows live workflow | [record](records/phase-85-synthetic-oauth-client.md#phase-85-product-first-engineering-realignment--2026-12-03-sast) |
 | Documentation-only changes must not trigger CI or Worker builds | In force | [watch paths](records/cloudflare-access-acceptance-2026-12-02.md#deployment-watch-path-policy--2026-12-02), [CI trigger policy](records/phase-85-registration-and-risk-acceptance.md#phase-85-documentation-only-github-workflow-trigger-policy--2026-12-03-sast) |
 | CI evidence is recorded as git notes on `refs/notes/ci-evidence` for each tested `main` commit; run links are not durable evidence; four-run retention unchanged | In force | [record](records/phase-86-89-oauth-revocation.md#ci-evidence-retention-decision--2026-12-04), [deployment](deployment.md#ci-evidence) |
 | package.json is the sole application version authority; automatic patch versioning | In force; end-to-end qualification pending | [directives](directives.md#application-versioning-policy), [#8](https://github.com/gunesis-game/pmcp/issues/8) |
+
+| Phase 86 Windows hosted live acceptance; fully unattended, manual on demand, existing authentication only | In force; development approved, live execution gated | [current execution directive](directives.md#current-phase-86-execution-specification-binding), [Windows amendment](records/phase-86-89-oauth-revocation.md#operator-approved-windows-hosted-live-acceptance-amendment--2026-12-04) |
 
 ## Security and identity
 
