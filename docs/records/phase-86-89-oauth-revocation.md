@@ -1,0 +1,87 @@
+# Phase 86–89 OAuth revocation rescoping and execution qualification (2026-12-03 onward)
+
+> **Decision record — verbatim, append-only history.** Moved unchanged from the former `spec/operational-contract.md` on 2026-12-04; section anchors are unchanged.
+> Scope: Binding Phase 86 single-principal OAuth revocation amendment (issue #5) and Phase 89 execution qualification. Active.
+> Current binding summary: [decision register](../decisions.md) · All records: [records index](README.md) · Docs map: [docs/README.md](../README.md)
+
+### Phase 86 binding operator-approved single-principal OAuth revocation rescoping — 2026-12-03
+
+**Operator decision:** Option B selected (operator selection recorded in [issue #5](https://github.com/gunesis-game/pmcp/issues/5#issuecomment-7393332542)). The operator explicitly stated: “I explicitly approve the Phase 86 single-principal OAuth revocation rescoping amendment as drafted in issue #5. Record it in the operational contract.” The optional operator browser Access session post-revocation control is accepted as drafted.
+
+**Scope.** This narrowly supersedes Phase 76 for as long as PMCP has a single principal: exactly one Access Allow identity, and identical single-entry `PMCP_READ_PRINCIPALS` and `PMCP_WRITE_PRINCIPALS`. Phase 76 and the original S1–S3 criteria are kept as history: they are historically unmet, not passed. This is a risk-proportionality decision for a single-principal deployment. It is not proof of provider grant isolation, recovery or propagation behaviour. Research record: issues #5 and #9–#14.
+
+- **S1 grant identification (#9):** suspended. A private, credential-free client inventory, kept outside Git, lists the MCP clients that hold grants.
+- **S2 unknown-grant recovery (#10):** replaced by the ambiguous-issuance exception below.
+- **S3 grant-specific revocation (#11):** replaced by application-scoped `POST /accounts/{account_id}/access/apps/{app_id}/revoke_tokens` containment. It must be demonstrated in the S4/S5 smoke test; per-user `revoke_user` is not preferred, because it reaches all applications.
+- **S4/S5 exact original credential rejection (#12, #13):** retained as mandatory. One smoke test qualifies only the tested path; it is not a universal propagation guarantee.
+- **S6 evidence (#14):** retained in reduced form, with public-disclosure review.
+
+**Ambiguous-issuance exception.** An issuance outcome is ambiguous when a registration, token or refresh response is lost, times out, is malformed or is otherwise uncertain.
+- Accepted residual risk: after assessment finds no evidence of compromise, the resulting grant may stay valid until it lapses.
+- The configured grant duration inherits the 24-hour application session (recorded in “Operator-supplied deployed Worker and Access configuration evidence — 2026-12-01” and “Phase 79 effective OAuth callback permissions”). Absolute versus sliding semantics, in-flight issuance timing and provider enforcement are unverified. This is not a verified 24-hour bound, and not proof that nobody holds the credentials.
+- On ambiguity: stop all issuance, record the event without credentials, and assess. No blind retries, and no lengthening of the grant, application or policy session durations.
+- Containment for an ambiguous outcome without evidence of compromise is a separate operator decision.
+
+**Suspected compromise is never accepted risk. Pre-authorized containment, in this order:**
+1. Application-scoped `revoke_tokens`.
+2. Confirm that `PMCP_FREE_TIER_VERIFIED` is `false`. If production is ever activated, restore it to `false`, and/or set both principal variables to empty, through a Git commit with existing CI and Workers Builds. Empty principal lists deny every identity (`tests/identity-permissions.test.mjs`).
+3. If revocation fails or can't be verified, step 2 is the independent fail-closed fallback. It doesn't depend on Cloudflare revocation semantics: `CloudflareIngress` rejects every request with 503 before application or database initialization.
+
+Verify the fallback through CI, the deployed version identity and the response-provenance check below. Do not assume the automatic build succeeded. Restoring service requires separate explicit operator approval after assessment; reactivation still requires production activation approval.
+
+**Reinstatement.** S1–S3 are reinstated before any additional principal, shared access or independently administered client is added. Reassess on expanded permissions, Cloudflare or Access session or provider changes, and any credential compromise.
+
+**Smoke-test parameters.** Separate explicit live-test authorization is still required.
+- **Issuance budget:**
+  - One public DCR registration, already accepted as possibly persistent (Phase 85), registering `refresh_token` explicitly.
+  - One authorization-code exchange.
+  - One refresh attempt.
+  - Zero retries. Token-request client timeout: 30 s; a timeout is ambiguous.
+- **Before testing:** abort if `expires_in` is under 600 s, or if the client clock offset exceeds 2 s.
+- **Sequence (T0 = token response received, R = revocation request):**
+  1. One baseline request with access token A by T0+60 s.
+  2. `revoke_tokens` by T0+120 s.
+  3. Probes with A at R+5, R+15, R+30, R+60, R+90 and R+120 s.
+  4. One refresh attempt with the unused original refresh token at R+180 s, with the same `client_id`, endpoint and auth method.
+- **Pass criteria:** first rejection by R+60 s; at least three consecutive rejections, ending with the R+120 s probe; every probe finished before T0+`expires_in`−300 s; refresh returns `invalid_grant`.
+- **Stop and fail:** a baseline not admitted, any success after a rejection, a `revoke_tokens` failure, a refresh success or ambiguous refresh, or any unexpected response.
+- **Cleanup on every outcome:**
+  - A final application-scoped `revoke_tokens`.
+  - Destroy the local credential material and the HMAC key.
+  - Record the cleanup outcome and update the private client inventory.
+  - The operator re-authenticates their own clients.
+
+**Evidence limitation (post-revocation telemetry).** While `PMCP_FREE_TIER_VERIFIED=false`, `CloudflareIngress` returns 503 before `SecurityLog` exists, and Candidate D sets `invocation_logs=false`. Admitted requests therefore leave no persisted Worker telemetry, so positive Worker-log bracketing is unavailable in the current configuration. Enforcement-boundary evidence uses response provenance instead:
+- **Admission:** the Worker's fixed 503 `Request unavailable.` with `Cache-Control: no-store` shows that Access admitted the request without activating production.
+- **Rejection:** Access's 401 with `WWW-Authenticate` `error="invalid_token"` and `resource_metadata=…/.well-known/cloudflare-access-protected-resource/` shows rejection at the Access boundary.
+- **Post-revocation positive control (optional, operator-classified):** an operator browser Access session request returning the Worker 503. This is a browser Access session, not a Managed OAuth grant.
+
+Stronger server-side bracketing would need a temporary return to Candidate C invocation logs or an ingress log event. Each is a separately authorized change.
+
+**S6 reduced evidence record** (raw credentials, headers, identity, IP or location, raw configuration and raw logs are never put in Git):
+- Authorization reference.
+- Client ID, auth method and granted `grant_types`.
+- Truncated per-run HMAC-SHA256 fingerprints.
+- UTC timings with clock offset.
+- Baseline, probe and refresh status codes with response provenance.
+- `revoke_tokens` status.
+- Before/after digests of `oauth_configuration` and the Access policy.
+- Cleanup outcome.
+- Disclosure review.
+- Status shown as suspended/replaced (S1–S3) versus passed (S4–S5).
+
+**Preserved.** Phase 74, Phase 75, the Phase 85 no-provider-contact rule, the registration-persistence and authorization-code confidentiality acceptances, Candidate D, the Cloudflare and Turso Free-tier architecture, both activation gates and `PMCP_FREE_TIER_VERIFIED=false` all remain binding. No provider contact, genuine registration or issuance, live test, revocation, configuration mutation, new infrastructure or production activation is authorized by this amendment.
+
+### Phase 89 Cloud Browser execution qualification — 2026-12-04
+
+**Disposition: NO-GO for live Phase 86 execution.** A read-only ChatGPT Work Cloud Browser session was opened on the public capability documentation. The actual browser controls exposed user takeover, origin-bound secure form filling via opaque credential handles, and read-only page evaluation. The sign-in feature concerns website credentials. PMCP Managed OAuth authorization was not initiated or tested in this browser. OpenAI documents persistent browser data and sessions, user-input pauses, and cookie clearing. These features do not establish an isolated callback receiver, suppression of callback URLs in browser history or automation observations, transient token custody, or guaranteed destruction after interruption. The current PMCP callback allowlist provides no approved independent receiver. Sources: [Cloud Browser documentation](https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt), [issue #5](https://github.com/gunesis-game/pmcp/issues/5).
+
+A follow-up synthetic connectivity test bound a one-shot HTTP listener to the Work execution environment's IPv4 loopback address. A direct Cloud Browser navigation to that exact address and port returned `ERR_CONNECTION_REFUSED` while the listener was running. This rules out assuming shared loopback between the two exposed environments. No OAuth URL, code, token or real callback was used. An operator-controlled host with a browser and listener on the same machine remains a candidate under RFC 8252, subject to operator availability, exact redirect approval, callback confidentiality and an independently qualified revocation controller. Cloudflare documents explicit redirect entries and broader loopback allowances separately. No callback change is proposed for the tested Cloud Browser and Work executor combination. Sources: [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3), [Managed OAuth settings](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/#managed-oauth-settings).
+
+Cloud Browser is a candidate for interactive authorization only as one component of an independently qualified route. The browser controls expose no autonomous callback listener or privileged scheduling interface. Background task continuation does not establish the Phase 86 clock, deadlines, or final cleanup on cancellation. The existing Cloudflare administrative connection can inspect the application-scoped revoke endpoint and keeps its administrative authentication separate from the browser. Endpoint availability and read access do not prove write permission or provide a deadline-bound invocation from an independent replay executor. Cloudflare documents that the operation revokes all tokens for the application. [Cloudflare API](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/applications/methods/revoke_tokens/).
+
+Before considering live execution, establish callback ownership and confidentiality, a credential-isolated replay executor with automatic timing, and an independently authorized administrative controller capable of receiving a credential-free trigger and performing containment and cleanup on interruption. Demonstrate that only sanitized evidence crosses these boundaries. Existing Phase 86 synthetic rehearsal remains valid in scope. Browser takeover or manual connector coordination does not close these prerequisites. S3 application containment and S4–S6 live evidence remain pending. No live OAuth operation, callback change, provider mutation or production activation was performed.
+
+Read-only baseline at `97fa0e9fa4860847c18d88528465580d0530bba4`: package 0.1.1, [CI 47373496152](https://github.com/gunesis-game/pmcp/actions/runs/47373496152) successful with 400/400 and no known vulnerabilities. Successful Cloudflare build `667ef5f0-6a64-4e04-ace1-988dc450467d` matched the commit and upload of version #137, `52893495-b54b-4b20-8862-5c5f9c64e227`. Active version `3fa83b16-5a2b-479f-a410-76c1b3b5a295` remained at 100%; both versions reported `PMCP_FREE_TIER_VERIFIED=false`, and script workers.dev and previews were disabled. This is a baseline snapshot, not immediate live-test preflight or promotion authorization.
+
+The Windows browser and PowerShell callback check runs in PMCP CI alongside the existing Ubuntu synthetic acceptance. The first [Windows job](https://github.com/gunesis-game/pmcp/actions/runs/47388880092/job/145236543055) verified wrong-state rejection, a clean redirect in headless Chrome, and a completion signal that contained neither the dummy code nor state. It used only loopback and no Cloudflare credentials. [Issue #5](https://github.com/gunesis-game/pmcp/issues/5) holds the execution plan and evidence. Phase 86 live revocation acceptance remains pending.

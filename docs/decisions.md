@@ -1,0 +1,47 @@
+# Decision register — binding decisions in force
+
+> [Docs map](README.md) · [Directives](directives.md) · **Decisions** · [Status](status.md) · [Architecture](architecture.md) · [Deployment](deployment.md) · [Records](records/README.md)
+
+**Purpose:** one table of every operator decision that currently constrains PMCP, with its status and a link to the verbatim record. Read before any security, provider, deployment, acceptance or product-policy work. The record text is authoritative; this table is a navigation summary and never amends a decision.
+
+When a new binding decision is recorded: append the record to the newest file in [records/](records/README.md), then add or update its row here in the same commit.
+
+## Provider and process
+
+| Decision | Status | Record |
+| --- | --- | --- |
+| Provider non-contact and independent blocker resolution; Cloudflare and Turso fixed | In force | [directives](directives.md#provider-non-contact-and-independent-blocker-resolution-mandatory) |
+| No Turso contact (2026-12-02) | In force | [record](records/risk-decisions-phases-68-77.md#binding-operator-restriction-no-turso-contact--2026-12-02) |
+| No Cloudflare contact (Phase 85) | In force | [record](records/phase-85-registration-and-risk-acceptance.md#phase-85-binding-no-provider-contact-amendment--2026-12-03-sast) |
+| Cloudflare-first OAuth direction; WorkOS excluded; no self-hosted authorization server | In force | [directives](directives.md#production-oauth-direction--cloudflare-first-mandatory) |
+| Engineering rules, direct-to-main workflow, dependency and CI policy | In force | [directives](directives.md#engineering-rules) |
+| Product-first realignment: browser acceptance-tool development suspended (Phase 85) | In force | [record](records/phase-85-synthetic-oauth-client.md#phase-85-product-first-engineering-realignment--2026-12-03-sast) |
+| Documentation-only changes must not trigger CI or Worker builds | In force | [watch paths](records/cloudflare-access-acceptance-2026-12-02.md#deployment-watch-path-policy--2026-12-02), [CI trigger policy](records/phase-85-registration-and-risk-acceptance.md#phase-85-documentation-only-github-workflow-trigger-policy--2026-12-03-sast) |
+| package.json is the sole application version authority; automatic patch versioning | In force; end-to-end qualification pending | [directives](directives.md#application-versioning-policy), [#8](https://github.com/gunesis-game/pmcp/issues/8) |
+
+## Security and identity
+
+| Decision | Status | Record |
+| --- | --- | --- |
+| Identity-based repository-wide read/write permissions (Cloudflare authorization model, 2026-11-30) | In force | [spec/security.md](../spec/security.md#approved-cloudflare-authorization-model--2026-11-30) |
+| Approved initial identity grants (single principal) | In force | [record](records/cloudflare-setup-2026-11-30-to-12-01.md#approved-initial-identity-grants--2026-12-01) |
+| Trust Turso-managed session routing within the official SDK | In force | [record](records/cloudflare-setup-2026-11-30-to-12-01.md#approved-turso-provider-routing-trust--2026-12-01) |
+| Effective OAuth callback permissions (loopback/localhost disabled, exact redirect allowlist) | In force | [record](records/observability-phases-79-84.md#phase-79-effective-oauth-callback-permissions--2026-12-02) |
+| Observability Candidate D: invocation logs disabled, query-string redaction kept | In force | [record](records/observability-phases-79-84.md#phase-84-operator-authorized-candidate-d-implementation--2026-12-02) |
+| Bounded residual risk: one acceptance-test OAuth client may stay registered | In force | [record](records/phase-85-registration-and-risk-acceptance.md#phase-85-bounded-residual-registration-state-risk-acceptance--2026-12-03-sast) |
+| Bounded residual risk: one short-lived PKCE authorization code in browser history | In force | [record](records/phase-85-registration-and-risk-acceptance.md#phase-85-bounded-callback-authorization-code-confidentiality-risk-acceptance--2026-12-03-sast) |
+| Phase 76: live OAuth revocation and revoked-credential rejection mandatory | Superseded in part by Phase 86 while single-principal; reinstated before any additional principal or sharing | [record](records/risk-decisions-phases-68-77.md#phase-76-binding-operator-decision-retain-live-oauth-revocation-requirements--2026-12-02) |
+| Phase 86: single-principal OAuth revocation rescoping (S1 suspended, S2/S3 replaced, S4/S5 mandatory, S6 reduced) | In force; live smoke test pending | [record](records/phase-86-89-oauth-revocation.md#phase-86-binding-operator-approved-single-principal-oauth-revocation-rescoping--2026-12-03), [#5](https://github.com/gunesis-game/pmcp/issues/5) |
+
+## Risk acceptances and product policy
+
+| Decision | Status | Record |
+| --- | --- | --- |
+| Phase 73 consolidated acceptance decision register | Historical register; rows updated by Phases 74–86 | [record](records/risk-decisions-phases-68-77.md#phase-73-consolidated-acceptance-decision-register--2026-12-02) |
+| Phase 74: abandoned-session availability risk accepted | Gate closed by amendment | [record](records/risk-decisions-phases-68-77.md#phase-74-binding-operator-approved-abandoned-session-availability-risk-amendment--2026-12-02) |
+| Phase 75: financial risk accepted; no paid resources, overages or payment methods | Gate closed by amendment | [record](records/risk-decisions-phases-68-77.md#phase-75-binding-operator-approved-financial-risk-amendment--2026-12-02) |
+| Initial-release product policies: empty collections allowed, all revisions retained, exact origins preserved | In force | [record](records/product-corrections-2026-12-03.md#binding-initial-release-product-policies--2026-12-03) |
+
+## Production activation
+
+Production activation is **prohibited** until all applicable acceptance gates are satisfied and the operator gives separate explicit activation authorization. Keep both activation gates and `PMCP_FREE_TIER_VERIFIED=false`. Tracked in [#7](https://github.com/gunesis-game/pmcp/issues/7) and [#8](https://github.com/gunesis-game/pmcp/issues/8); the security gate is [#5](https://github.com/gunesis-game/pmcp/issues/5).
