@@ -101,38 +101,11 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
-          BEFORE: ${{ github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
-          # Only a successful, exact current application push may advance the version.
-          node --input-type=module <<'JS'
-          import { execFileSync } from "node:child_process";
-          import { readFileSync, writeFileSync } from "node:fs";
-          import { isDeepStrictEqual } from "node:util";
-          const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
-          const before = process.env.BEFORE;
-          if (!/^[0-9a-f]{40}$/.test(before) || /^0+$/.test(before)) throw Error("Missing push baseline");
-          const paths = git("diff", "--name-only", "-z", before, "HEAD").split("\0").filter(Boolean);
-          const old = JSON.parse(git("show", before + ":package.json"));
-          const raw = readFileSync("package.json", "utf8");
-          const current = JSON.parse(raw);
-          if (old.version !== current.version) {
-            const {version: a, ...restOld} = old;
-            const {version: b, ...restNew} = current;
-            if (paths.length === 1 && paths[0] === "package.json" && isDeepStrictEqual(restOld, restNew)) process.exit(0);
-            throw Error("Mixed application and version change requires reconciliation");
-          }
-          const auditedDependencyCommit = git("log", "-1", "--format=%s%n%ae") === "chore: commit audited pnpm lockfile\npmcp-dependency-bot@users.noreply.github.com\n" && paths.every(p => p === "pnpm-lock.yaml");
-          if (!auditedDependencyCommit && !paths.some(p => /^(src\/|guides\/|schemas\/|worker\.ts$|pmcp\.ts$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|wrangler\.json$|spec\/.*\.json$)/.test(p))) process.exit(0);
-          const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(current.version);
-          if (!match) throw Error("Expected numeric application version");
-          const next = match[1] + "." + match[2] + "." + (BigInt(match[3]) + 1n);
-          const updated = raw.replace(/("version"\s*:\s*")[^"]+(")/, (_, a, b) => a + next + b);
-          const expected = {...current, version: next};
-          if (!isDeepStrictEqual(JSON.parse(updated), expected)) throw Error("Unexpected manifest change");
-          writeFileSync("package.json", updated);
-          JS
+          # Only a successful, exact validated application tree may advance the version.
+          node scripts/application-version.mjs
           if git diff --quiet -- package.json; then exit 0; fi
           git diff --exit-code -- . ':!package.json'
           test -n "$GH_TOKEN"
