@@ -124,7 +124,7 @@ jobs:
             throw Error("Mixed application and version change requires reconciliation");
           }
           const auditedDependencyCommit = git("log", "-1", "--format=%s%n%ae") === "chore: commit audited pnpm lockfile\npmcp-dependency-bot@users.noreply.github.com\n" && paths.every(p => p === "pnpm-lock.yaml");
-          if (!auditedDependencyCommit && !paths.some(p => /^(src\/|guides\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|wrangler\.json$|spec\/.*\.json$)/.test(p))) process.exit(0);
+          if (!auditedDependencyCommit && !paths.some(p => /^(src\/|guides\/|schemas\/|worker\.ts$|pmcp\.ts$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|wrangler\.json$|spec\/.*\.json$)/.test(p))) process.exit(0);
           const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(current.version);
           if (!match) throw Error("Expected numeric application version");
           const next = match[1] + "." + match[2] + "." + (BigInt(match[3]) + 1n);
