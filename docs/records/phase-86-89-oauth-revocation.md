@@ -95,3 +95,7 @@ Operator decision: keep the four-run retention policy unchanged and record durab
 ### Phase 86 scheduler dispatch tolerance — 2026-12-04
 
 Operator explicitly approved a maximum 250 millisecond scheduler dispatch tolerance, without extending any hard acceptance deadline. Dispatch must not precede its target or exceed target plus 0.250 seconds; record actual monotonic dispatch times. All existing offsets, completion deadlines, expiry margins, credential continuity, cleanup and separate live authorization remain binding. Synthetic-only CI; no live operations authorized.
+
+### Operator-approved Windows hosted live acceptance amendment — 2026-12-04
+
+The operator accepted the proposed narrow amendment: permit manually triggered, operator-authorized Phase 86 live acceptance through the existing GitHub-hosted Windows runner. Preserve all credential confidentiality, timing, revocation, cleanup, Free-tier and production activation requirements. Ordinary CI remains synthetic-only. This supersedes the synthetic-only restriction solely for the separately gated live workflow. Development and qualification are authorized; actual live execution, callback changes and credential provisioning require separate explicit authorization. Secure interactive authentication and whole-runner interruption recovery remain unqualified; no live execution is permitted until these prerequisites are established. Track implementation and acceptance in issue #5.
