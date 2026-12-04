@@ -13,19 +13,12 @@
 
 | Item | Issue |
 | --- | --- |
-| Phase 86 OAuth revocation acceptance (application-scoped containment, exact original access/refresh rejection, reduced evidence) | [#5](https://github.com/gunesis-game/pmcp/issues/5), research [#9](https://github.com/gunesis-game/pmcp/issues/9)–[#14](https://github.com/gunesis-game/pmcp/issues/14) |
+| Phase 86 OAuth revocation acceptance (S3 application-scoped containment, S4/S5 exact original access/refresh rejection, S6 reduced evidence; S1/S2 suspended or replaced while single-principal) | [#5](https://github.com/gunesis-game/pmcp/issues/5) (research history in closed [#9](https://github.com/gunesis-game/pmcp/issues/9)–[#14](https://github.com/gunesis-game/pmcp/issues/14)) |
 | Production acceptance, controlled promotion/rollback and activation authorization | [#7](https://github.com/gunesis-game/pmcp/issues/7) |
 | Release tracking, version qualification and definition of done | [#8](https://github.com/gunesis-game/pmcp/issues/8) |
 | Exclude new documentation paths from Workers Builds (operator dashboard action) | [#15](https://github.com/gunesis-game/pmcp/issues/15) |
 | Decision: retire the suspended mock OAuth browser acceptance suite | [#18](https://github.com/gunesis-game/pmcp/issues/18) |
 | Extract duplicated test setup into shared helpers | [#19](https://github.com/gunesis-game/pmcp/issues/19) |
-
-## Documentation follow-ups
-
-Documentation defects found during the 2026-12-04 restructuring, tracked as GitHub issues labelled `documentation`:
-
-- [#16](https://github.com/gunesis-game/pmcp/issues/16): map the internal knowledge model (document, frame) to the public vocabulary.
-- [#17](https://github.com/gunesis-game/pmcp/issues/17): resolve contradictory statements about the direct HTTP knowledge API.
 
 ## Deployment acceptance (partially verified)
 
@@ -42,4 +35,4 @@ Workflow runs older than the four newest are deleted by the repository retention
 - Deployment boundary checks are complete (#6). Live anonymous discovery (#7) verified a 401 Bearer `resource_metadata` challenge and confirmed that its advertised URL and the standard well-known URL both return metadata for the exact `/mcp` resource. Live authenticated MCP revision negotiation and the remaining production acceptance checks are tracked in [issue #7](https://github.com/gunesis-game/pmcp/issues/7).
 - Complete applicable mandatory acceptance and obtain separate explicit production activation authorization. Keep both activation gates and PMCP_FREE_TIER_VERIFIED=false. No Cloudflare or Turso correspondence, new infrastructure, paid resources, billing changes or unauthorized genuine OAuth operations.
 
-The direct HTTP knowledge API remains design-only. Do not add another transport without explicit approval.
+The direct HTTP knowledge API remains design-only ([transport status](architecture.md#public-boundary)). Do not add another transport without explicit approval.

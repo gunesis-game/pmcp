@@ -6,7 +6,7 @@
 
 ## Deployment
 
-Cloudflare Workers Free is the deployment target. Cloudflare-native OAuth is the approved authorization direction; evaluate Access Managed OAuth first under the mandatory policy above. The existing Node executable and loopback listener remain a local acceptance host, not the Cloudflare production runtime. WorkerApplication prepares the portable composition. Cloudflare runtime and scoped live identity/MCP connection acceptance are recorded; production knowledge operations remain disabled. The following listener configuration describes the local Node acceptance host, not the Cloudflare production ingress.
+Cloudflare Workers Free is the deployment target. Cloudflare Access Managed OAuth is the selected production authentication ([directives](directives.md#production-oauth-direction--cloudflare-first-mandatory)); its live revocation acceptance is tracked in [#5](https://github.com/gunesis-game/pmcp/issues/5). The existing Node executable and loopback listener remain a local acceptance host, not the Cloudflare production runtime. WorkerApplication prepares the portable composition. Cloudflare runtime and scoped live identity/MCP connection acceptance are recorded; production knowledge operations remain disabled. The following listener configuration describes the local Node acceptance host, not the Cloudflare production ingress.
 
 The listener binds IPv4 loopback only, behind a trusted HTTPS reverse proxy preserving the configured public Host header. Forwarded identity headers are ignored; all proxy traffic shares the socket peer ingress quota.
 
@@ -31,7 +31,7 @@ The production Worker's authentication configuration (`PMCP_ACCESS_ISSUER`, `PMC
 
 ## Deployment pipeline
 
-- GitHub CI (`.github/workflows/pmcp-ci.yml`) validates, tests and dry-runs only. Deployment uploads are owned by the Cloudflare Workers Builds Git integration ([watch-path policy](records/cloudflare-access-acceptance-2026-12-02.md#deployment-watch-path-policy--2026-12-02)).
+- GitHub CI (`.github/workflows/pmcp-ci.yml`) validates, tests and dry-runs the Worker bundle; it never deploys. On successful `main` runs it also writes the [CI evidence note](#ci-evidence) and commits the [automatic patch version increment](directives.md#application-versioning-policy) with `PMCP_REPO_WRITE_TOKEN`. Deployment uploads are owned by the Cloudflare Workers Builds Git integration ([watch-path policy](records/cloudflare-access-acceptance-2026-12-02.md#deployment-watch-path-policy--2026-12-02)).
 - Documentation-only paths are excluded from CI, version increments and Workers Builds; see [docs map — documentation-only paths](README.md#documentation-only-paths).
 - Production configuration history: [Production Worker configuration](records/cloudflare-setup-2026-11-30-to-12-01.md#production-worker-configuration--initial-fail-closed-deployment), [runtime secret delivery](records/cloudflare-setup-2026-11-30-to-12-01.md#runtime-secret-delivery--completed-2026-12-01), [observability (Candidate D)](records/observability-phases-79-84.md#phase-84-operator-authorized-candidate-d-implementation--2026-12-02).
 
