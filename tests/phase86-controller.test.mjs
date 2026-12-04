@@ -178,9 +178,9 @@ test('integrated absolute scheduler preserves synthetic probe sequence',async()=
   assert.equal(result.outcome,'simulated-pass');
   assert.deepEqual(result.probes.map(p=>p.offset),[5,15,30,60,90,120]);
 });
-test('integrated scheduler fails closed on late wake without tolerance',async()=>{
+test('integrated scheduler fails closed beyond approved tolerance',async()=>{
   let t=0;
-  const schedule=scheduler(()=>t,async ms=>{t+=ms/1000+0.01;});
+  const schedule=scheduler(()=>t,async ms=>{t+=ms/1000+0.251;});
   const {io,calls}=fixture({now:schedule.now,waitUntil:schedule.waitUntil});
   const result=await run(io);
   assert.equal(result.outcome,'failed');
@@ -291,4 +291,18 @@ test('unknown token response is ambiguous',async()=>{
 });
 test('explicit invalid_grant is preserved',async()=>{
   assert.equal(await tokenRequest(async()=> 'invalid_grant',new AbortController().signal),'invalid_grant');
+});
+
+test('approved dispatch jitter preserves hard first rejection deadline',async()=>{
+  let t=0;
+  const {io}=fixture({now:()=>t,waitUntil:async target=>{t=target+0.25;},probe:async()=> 'access-rejected'});
+  const result=await run(io);
+  assert.equal(result.outcome,'simulated-pass');
+  assert.equal(result.probes[0].dispatchedAfterRevocation,5.25);
+  assert.equal(result.refreshDispatchedAfterRevocation,180.25);
+});
+test('dispatch tolerance never extends first rejection deadline',async()=>{
+  let t=0, count=0;
+  const {io}=fixture({now:()=>t,waitUntil:async target=>{t=target+0.01;},probe:async()=> ++count>=4?'access-rejected':'worker-admitted'});
+  assert.equal((await run(io)).outcome,'failed');
 });

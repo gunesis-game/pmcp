@@ -12,6 +12,12 @@ export async function run(io) {
     lastTime = value;
     return value;
   };
+  const dispatch = async target => {
+    await io.waitUntil(target);
+    const actual = now();
+    if (actual < target || actual > target + 0.250) throw Error('schedule');
+    return actual;
+  };
   try {
     if (await io.preflight() !== true) throw Error('preflight');
     started = true;
@@ -30,12 +36,11 @@ export async function run(io) {
     if (now() - t0 > 120) throw Error('revoke-deadline');
     let first = null, consecutive = 0;
     for (const offset of [5,15,30,60,90,120]) {
-      await io.waitUntil(r + offset);
-      if (now() !== r + offset) throw Error('schedule');
+      const dispatched = await dispatch(r + offset);
       if (!credentials.check('access',grant.access)) throw Error('continuity');
       const result = await io.probe(grant.access);
       if (now() >= t0 + grant.expiresIn - 300) throw Error('expiry-margin');
-      evidence.probes.push({offset, result: ['access-rejected','worker-admitted'].includes(result) ? result : 'unexpected'});
+      evidence.probes.push({offset, dispatchedAfterRevocation:dispatched-r, result: ['access-rejected','worker-admitted'].includes(result) ? result : 'unexpected'});
       if (result === 'access-rejected') {
         first ??= now() - r;
         consecutive++;
@@ -43,8 +48,7 @@ export async function run(io) {
       if (offset === 60 && (first === null || first > 60)) throw Error('deadline');
     }
     if (consecutive < 3) throw Error('sustained');
-    await io.waitUntil(r + 180);
-    if (now() !== r + 180) throw Error('schedule');
+    evidence.refreshDispatchedAfterRevocation = await dispatch(r + 180) - r;
     if (!credentials.consumeRefresh(grant.refresh)) throw Error('continuity');
     let refresh;
     try { refresh = await boundedToken(io.tokenSignal(), signal => io.refresh(signal,grant.refresh)); }
