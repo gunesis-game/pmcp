@@ -9,7 +9,7 @@ This file tells an AI agent where to look. It adds no rules of its own: the bind
 3. Read [docs/decisions.md](docs/decisions.md) before security, provider, deployment, acceptance or product-policy work. Follow its links to the verbatim record when you need exact wording; the record is authoritative.
 4. Check [docs/status.md](docs/status.md) and read the GitHub issues it links, through GitHub MCP, before proposing work, so you do not repeat accepted or exhausted investigations.
 
-Never: contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
+Never: commit, push or edit GitHub as the operator — always act under your own identity ([rule](docs/directives.md#ai-agent-commit-identity)); contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
 
 ## Find the right document
 

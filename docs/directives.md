@@ -4,7 +4,7 @@
 
 **Purpose:** the standing rules every PMCP change must follow. Read this before any change. The text below is binding operator direction moved verbatim from the README on 2026-12-04; only link targets were updated. Individual decisions with dates and scope are listed in the [decision register](decisions.md).
 
-Contents: [provider non-contact](#provider-non-contact-and-independent-blocker-resolution-mandatory) · [Cloudflare-first OAuth](#production-oauth-direction--cloudflare-first-mandatory) · [engineering rules](#engineering-rules) · [production readiness](#production-readiness-and-defensive-hardening) · [versioning](#application-versioning-policy) · [automation credentials](#repository-automation-commit-credentials) · [documentation rules](#documentation-rules)
+Contents: [provider non-contact](#provider-non-contact-and-independent-blocker-resolution-mandatory) · [Cloudflare-first OAuth](#production-oauth-direction--cloudflare-first-mandatory) · [engineering rules](#engineering-rules) · [production readiness](#production-readiness-and-defensive-hardening) · [versioning](#application-versioning-policy) · [automation credentials](#repository-automation-commit-credentials) · [AI agent identity](#ai-agent-commit-identity) · [documentation rules](#documentation-rules)
 
 ## Provider non-contact and independent blocker resolution (mandatory)
 
@@ -98,6 +98,15 @@ End-to-end qualification of automatic versioning is tracked in [#8](https://gith
 **Binding credential purpose:** `PMCP_REPO_WRITE_TOKEN` is the shared repository automation write credential for any authorized job that commits back to `gunesis-game/pmcp`, including automatic package version increments and audited lockfile updates. Its name describes its repository-wide automation purpose. Do not restrict this credential to lockfile updates, request a separate token, or expand permissions merely because a different authorized job needs to commit. Authorization to use this credential does not independently authorize arbitrary repository changes: each job must enforce its approved change scope, isolate the credential to its commit operation, and preserve direct-main, concurrency and no-force-push safeguards.
 
 Create a fine-grained personal access token restricted to `gunesis-game/pmcp` with repository Contents: Read and write (Metadata: Read is implicit). Add it under Settings → Secrets and variables → Actions as `PMCP_REPO_WRITE_TOKEN`. Use a short expiry and rotate it. A GitHub App installation token can replace the PAT with appropriate integration changes. The default GITHUB_TOKEN cannot trigger normal push-based CI. Do not paste tokens into repository files or chat. Main branch protection must permit the authorized token to push without force; do not weaken other protection rules. To retry after a failed audit or concurrent main update, use Actions → PMCP dependency update → Run workflow on main. Dependency changes are not accepted for deployment until the audited lockfile commit passes normal CI.
+
+## AI agent commit identity
+
+Recorded 2026-12-05 on explicit operator direction ([record](records/phase-86-89-oauth-revocation.md#ai-agent-commit-identity-decision--2026-12-05)).
+
+- An AI agent (Claude or any other) makes every repository change as itself. This covers commits, pushes, issue and comment edits, and any other GitHub write. Never set `user.name`, `user.email`, `--author`, `GIT_AUTHOR_*` or `GIT_COMMITTER_*` to the operator's name, email or login, and never otherwise present agent work as written by the operator.
+- Claude commits use the author and committer `Claude <noreply@anthropic.com>`. Other agents use their own documented bot identity. `Co-Authored-By` and session trailers that identify the agent are permitted.
+- Use the access the agent's own GitHub integration provides. Do not copy or reuse the operator's personal credentials to act on the agent's behalf.
+- This does not change the identity of existing automation (`pmcp-version-bot`, CI evidence notes) or the [automation credential](#repository-automation-commit-credentials) rules.
 
 ## Operator working context
 

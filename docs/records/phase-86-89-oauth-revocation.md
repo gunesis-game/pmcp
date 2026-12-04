@@ -99,3 +99,9 @@ Operator explicitly approved a maximum 250 millisecond scheduler dispatch tolera
 ### Operator-approved Windows hosted live acceptance amendment — 2026-12-04
 
 The operator accepted the proposed narrow amendment: permit manually triggered, operator-authorized Phase 86 live acceptance through the existing GitHub-hosted Windows runner. Preserve all credential confidentiality, timing, revocation, cleanup, Free-tier and production activation requirements. Ordinary CI remains synthetic-only. This supersedes the synthetic-only restriction solely for the separately gated live workflow. Development and qualification are authorized; actual live execution, callback changes and credential provisioning require separate explicit authorization. Secure interactive authentication and whole-runner interruption recovery remain unqualified; no live execution is permitted until these prerequisites are established. Track implementation and acceptance in issue #5.
+
+### AI agent commit identity decision — 2026-12-05
+
+Operator direction (verbatim): "add to repo steering about Claude needing to make GitHub repo changes as itself and not use my own details".
+
+Context: during the 2026-12-05 documentation consolidation, Claude first prepared a commit using the operator's name and email, and the session's safety check refused the push. The change was then committed as `Claude <noreply@anthropic.com>` (`4c89344`) and pushed with the operator's approval. Decision: AI agents make all repository changes under their own identity, never the operator's details; the binding rule is in [directives — AI agent commit identity](../directives.md#ai-agent-commit-identity). No change to activation gates, providers, credentials or existing automation identities.
