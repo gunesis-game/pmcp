@@ -2,7 +2,7 @@ name: PMCP dependency update
 on:
   push:
     branches: [main]
-    paths: ['package.json', 'pnpm-workspace.yaml']
+    paths: ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,30 +53,16 @@ jobs:
         run: |
           test "$(node --version)" = "v26.13.1"
           test "$(pnpm --version)" = "12.24.0"
-      - name: Classify version-only push
+      - name: Classify outstanding dependency audit
         id: classify
-        env:
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          EVENT: ${{ github.event_name }}
         run: |
           node --input-type=module <<'JS'
-          import { execFileSync } from "node:child_process";
-          import { appendFileSync } from "node:fs";
-          import { isDeepStrictEqual } from "node:util";
-          const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
-          let skip = false;
-          if (process.env.EVENT === "push" && /^[0-9a-f]{40}$/.test(process.env.BEFORE) &&
-              !/^0+$/.test(process.env.BEFORE) && git("rev-parse", "HEAD").trim() === process.env.AFTER) {
-            const changed = git("diff", "--name-only", "-z", process.env.BEFORE, process.env.AFTER).split("\0").filter(Boolean);
-            if (changed.length === 1 && changed[0] === "package.json") {
-              const { version: before, ...oldManifest } = JSON.parse(git("show", process.env.BEFORE + ":package.json"));
-              const { version: after, ...newManifest } = JSON.parse(git("show", process.env.AFTER + ":package.json"));
-              skip = typeof before === "string" && typeof after === "string" && before !== after &&
-                isDeepStrictEqual(oldManifest, newManifest);
-            }
-          }
-          appendFileSync(process.env.GITHUB_OUTPUT, "skip=" + skip + "\n");
+          import {execFileSync} from "node:child_process";
+          import {appendFileSync} from "node:fs";
+          import {versionState} from "./scripts/application-version.mjs";
+          const git=(...args)=>execFileSync("git",args,{encoding:"utf8"});
+          const state=versionState(git);
+          appendFileSync(process.env.GITHUB_OUTPUT,"skip="+!state.auditPending+"\n");
           JS
       - name: Resolve and install dependencies
         if: steps.classify.outputs.skip != 'true'

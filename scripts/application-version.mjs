@@ -15,7 +15,7 @@ export function nextPatch(version){
   if(!m)throw Error("Expected numeric application version");
   return m[1]+"."+m[2]+"."+(BigInt(m[3])+1n);
 }
-export function pendingVersion(git,baseline=initialBaseline){
+export function versionState(git,baseline=initialBaseline){
   // First-parent history is the direct-main release lineage.
   const commits=git("rev-list","--first-parent","--reverse",baseline+"..HEAD").trim().split("\n").filter(Boolean);
   const ancestry=git("rev-list","--first-parent","HEAD").trim().split("\n");
@@ -23,25 +23,35 @@ export function pendingVersion(git,baseline=initialBaseline){
   let anchor=baseline;
   let previous=baseline;
   let audited=false;
+  let auditPending=false;
   let version=manifest(git,baseline).version;
   for(const commit of commits){
     const old=manifest(git,previous);
     const current=manifest(git,commit);
+    const changed=paths(git,previous,commit);
     if(current.version!==version){
       const {version:a,...restOld}=old;
       const {version:b,...restNew}=current;
-      const changed=paths(git,previous,commit);
-      if(b!==nextPatch(version)||changed.length!==1||changed[0]!=="package.json"||
+      if(auditPending||b!==nextPatch(version)||changed.length!==1||changed[0]!=="package.json"||
           !isDeepStrictEqual(restOld,restNew)||git("log","-1","--format=%s%n%ae",commit)!==versionBot)
         throw Error("Unrecognized version change requires reconciliation");
       anchor=commit;version=b;audited=false;
     }else if(git("log","-1","--format=%s%n%ae",commit)===dependencyBot&&
-        paths(git,previous,commit).every(p=>p==="pnpm-lock.yaml")){
+        changed.every(p=>p==="pnpm-lock.yaml")){
       audited=true;
+      auditPending=false;
+    }else if(changed.some(p=>p==="package.json"||p==="pnpm-workspace.yaml"||p==="pnpm-lock.yaml")){
+      auditPending=true;
     }
     previous=commit;
   }
-  return audited||paths(git,anchor,"HEAD").some(p=>applicationPath.test(p))?nextPatch(version):null;
+  const next=audited||paths(git,anchor,"HEAD").some(p=>applicationPath.test(p))?nextPatch(version):null;
+  return {auditPending,next};
+}
+export function pendingVersion(git,baseline=initialBaseline){
+  const state=versionState(git,baseline);
+  if(state.auditPending)throw Error("Dedicated dependency audit pending");
+  return state.next;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const git=(...args)=>execFileSync("git",args,{encoding:"utf8"});
