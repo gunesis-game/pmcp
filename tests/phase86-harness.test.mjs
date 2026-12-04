@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {simulate} from './fixtures/phase86-harness.mjs';
+import {reducedEvidence} from './fixtures/phase86-evidence.mjs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 const ready={singlePrincipal:true,inactive:true,configVerified:true,clockVerified:true,cleanupReady:true};
 test('unified offline harness completes synthetic acceptance and cleanup',async()=>{
   const result=await simulate(ready);
@@ -43,4 +46,47 @@ test('integrated provenance classifies unexpected refresh as ambiguous',async()=
   assert.equal(result.evidence.assessmentRequired,true);
   assert.equal(result.counts.refreshed,1);
   assert.equal(result.evidence.cleanup,true);
+});
+
+// --- Reduced synthetic evidence projection (merged from phase86-evidence.test.mjs) ---
+test('synthetic evidence never claims live qualification',async()=>{
+  const result=await simulate({singlePrincipal:true,inactive:true,configVerified:true,clockVerified:true,cleanupReady:true});
+  const e=reducedEvidence(result);
+  assert.equal(e.outcome,'simulated-pass');
+  assert.equal(e.authorization,'not-used');
+  assert.equal(e.criteria.S4,'pending');
+  assert.equal(e.criteria.S5,'pending');
+  assert.equal(e.liveEvidence.configurationDigests,null);
+  assert.equal(e.probes.length,6);
+});
+test('evidence projection excludes arbitrary input and malformed fingerprints',()=>{
+  const e=reducedEvidence({preflight:true,evidence:{probes:[{offset:5,result:'private-marker'}],fingerprints:{access:'private-marker'},outcome:'private-marker',extra:'private-marker'}});
+  assert.equal(e.fingerprints.access,null);
+  assert.equal(e.probes[0].result,'unexpected');
+  assert.equal(e.outcome,'failed');
+  assert.ok(!JSON.stringify(e).includes('private-marker'));
+});
+test('failed preflight does not invent observed probes or cleanup',async()=>{
+  const e=reducedEvidence(await simulate());
+  assert.ok(e.probes.every(p=>p.result==='not-observed'));
+  assert.deepEqual(e.cleanup,{revocation:false,destruction:false});
+  assert.equal(e.outcome,'failed');
+});
+
+// --- Offline operator rehearsal entry point (merged from phase86-offline.test.mjs) ---
+const script=fileURLToPath(new URL('../scripts/phase86-offline.mjs',import.meta.url));
+test('offline entry point emits only synthetic evidence',()=>{
+  const r=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:5000});
+  assert.equal(r.status,0);
+  const e=JSON.parse(r.stdout);
+  assert.equal(e.mode,'synthetic-only');
+  assert.equal(e.authorization,'not-used');
+  assert.equal(e.criteria.S4,'pending');
+  assert.equal(e.outcome,'simulated-pass');
+});
+test('offline entry point refuses live mode and does not echo input',()=>{
+  const r=spawnSync(process.execPath,[script,'--live','synthetic-private-marker'],{encoding:'utf8',timeout:5000});
+  assert.equal(r.status,2);
+  assert.equal(r.stdout,'');
+  assert.ok(!r.stderr.includes('synthetic-private-marker'));
 });

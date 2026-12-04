@@ -76,3 +76,19 @@ test("counter failure denies ingress and tool execution", async () => {
   assert.match(result.content[0].text, /^# Error: UNAVAILABLE/);
   assert.doesNotMatch(result.content[0].text, /private backend/);
 });
+
+// --- Rate limiter lifecycle (merged from rate-limit-lifecycle.test.mjs) ---
+const lifecyclePolicy={ingressPerMinute:1,ingressGlobalPerMinute:2,principalPerMinute:2,operations:{write_knowledge:1}};
+test("denied bucket does not charge other buckets; restart resets temporary counters",async()=>{
+ let now=0;
+ const limiter=new RateLimiter(lifecyclePolicy,100,()=>now);
+ assert.equal((await limiter.ingress("a")).allowed,true);
+ assert.equal((await limiter.ingress("a")).allowed,false);
+ assert.equal((await limiter.ingress("b")).allowed,true);
+ assert.equal((await limiter.ingress("c")).allowed,false);
+ assert.equal((await new RateLimiter(lifecyclePolicy).ingress("c")).allowed,true);
+ now=60000;
+ assert.equal((await limiter.ingress("c")).allowed,true);
+ now=0;
+ await assert.rejects(limiter.ingress("c"),/clock/);
+});

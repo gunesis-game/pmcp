@@ -4,6 +4,8 @@ import {scheduler} from './fixtures/phase86-scheduler.mjs';
 
 
 import {run} from './fixtures/phase86-controller.mjs';
+import {continuity} from './fixtures/phase86-continuity.mjs';
+import {boundedToken} from './fixtures/phase86-bounded-token.mjs';
 
 // Offline controller experiment. Synthetic transport only; no live adapter.
 function fixture(overrides = {}) {
@@ -201,4 +203,92 @@ test('late revocation acknowledgement cannot shift first probe deadline',async()
   assert.equal(result.outcome,'failed');
   assert.equal(result.cleanup,true);
   assert.ok(!calls.includes('probe'));
+});
+
+// --- Offline scheduler: reports actual wake time, never invents timing tolerance (merged from phase86-scheduler.test.mjs) ---
+test('scheduler uses absolute target and reports overshoot',async()=>{
+  let t=10;
+  const s=scheduler(()=>t,async ms=>{t+=ms/1000+0.01;});
+  const result=await s.waitUntil(15);
+  assert.equal(result.target,15);
+  assert.ok(result.actual>15);
+  assert.ok(result.lateness>0);
+});
+test('scheduler never sleeps for an already missed target',async()=>{
+  const s=scheduler(()=>20,async()=>assert.fail('unexpected sleep'));
+  assert.deepEqual(await s.waitUntil(15),{target:15,actual:20,lateness:5});
+});
+test('scheduler rejects stalled clock',async()=>{
+  const s=scheduler(()=>10,async()=>{});
+  await assert.rejects(s.waitUntil(15),/did not advance/);
+});
+test('scheduler rejects backward clock',async()=>{
+  let t=10;
+  const s=scheduler(()=>t,async()=>{t--;});
+  await assert.rejects(s.waitUntil(15),/invalid monotonic/);
+});
+test('native monotonic scheduler reports actual wake time',async()=>{
+  const s=scheduler();
+  const target=s.now()+0.005;
+  const result=await s.waitUntil(target);
+  assert.ok(result.actual>=target);
+  assert.ok(result.lateness>=0);
+});
+
+// --- Synthetic credential continuity. Never use real OAuth credentials here (merged from phase86-continuity.test.mjs) ---
+const a=()=>Buffer.from('synthetic-access');
+const r=()=>Buffer.from('synthetic-refresh');
+test('original access continuity rejects substitution',()=>{
+  const c=continuity(a(),r());
+  try {assert.equal(c.check('access',a()),true);assert.equal(c.check('access',r()),false);}
+  finally {c.dispose();}
+});
+test('original refresh is consumed at most once',()=>{
+  const c=continuity(a(),r());
+  try {assert.equal(c.consumeRefresh(a()),false);assert.equal(c.consumeRefresh(r()),true);assert.equal(c.consumeRefresh(r()),false);}
+  finally {c.dispose();}
+});
+test('fingerprints are domain separated and per-run',()=>{
+  const x=continuity(a(),a()),y=continuity(a(),a());
+  try {assert.notEqual(x.evidence().access,x.evidence().refresh);assert.notEqual(x.evidence().access,y.evidence().access);assert.match(x.evidence().access,/^[0-9a-f]{32}$/);}
+  finally {x.dispose();y.dispose();}
+});
+test('disposal disables continuity and evidence',()=>{
+  const c=continuity(a(),r());c.dispose();c.dispose();
+  assert.equal(c.check('access',a()),false);assert.equal(c.consumeRefresh(r()),false);assert.throws(()=>c.evidence(),/disposed/);
+});
+
+// --- Synthetic token transport contract; never contacts an endpoint (merged from phase86-token-timeout.test.mjs) ---
+async function tokenRequest(transport, signal) {
+  if (signal.aborted) return 'not-started';
+  try {
+    const result = await boundedToken(signal, transport);
+    return ['issued','invalid_grant'].includes(result) ? result : 'ambiguous';
+  } catch { return 'ambiguous'; }
+}
+test('token timeout contract uses a 30-second abort signal', async () => {
+  const signal = AbortSignal.timeout(30000);
+  assert.equal(await tokenRequest(async received => {
+    assert.equal(received,signal); return 'issued';
+  },signal),'issued');
+});
+test('stalled token transport aborts without retry', async () => {
+  const controller = new AbortController();
+  let calls=0;
+  const pending=tokenRequest(async () => {calls++;controller.abort();return new Promise(()=>{});},controller.signal);
+  assert.equal(await pending,'ambiguous');
+  assert.equal(calls,1);
+});
+test('pre-aborted token request never calls transport',async()=>{
+  const controller=new AbortController();controller.abort();
+  assert.equal(await tokenRequest(()=>assert.fail('transport invoked'),controller.signal),'not-started');
+});
+test('token transport errors are reduced to ambiguous outcome',async()=>{
+  assert.equal(await tokenRequest(async()=>{throw Error('synthetic private data');},new AbortController().signal),'ambiguous');
+});
+test('unknown token response is ambiguous',async()=>{
+  assert.equal(await tokenRequest(async()=> 'unknown',new AbortController().signal),'ambiguous');
+});
+test('explicit invalid_grant is preserved',async()=>{
+  assert.equal(await tokenRequest(async()=> 'invalid_grant',new AbortController().signal),'invalid_grant');
 });

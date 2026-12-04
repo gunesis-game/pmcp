@@ -9,6 +9,7 @@ import {PmcpApplication} from "../src/application/PmcpApplication.ts";
 import {DatabaseConsumptionBudget} from "../src/storage/DatabaseConsumptionBudget.ts";
 import {DeploymentConfig} from "../src/application/DeploymentConfig.ts";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
+import {WorkerApplication} from "../src/application/WorkerApplication.ts";
 
 test("application composition requires authentication without local security files",async()=>{
  const dir=mkdtempSync(join(tmpdir(),"pmcp-"));
@@ -142,4 +143,16 @@ test("Cloudflare application rejects legacy origin discovery before authenticati
   }
   assert.equal(providerCalls,0);assert.equal(transactions,0);assert.equal(preparations,0);
  }finally{await app.close();}
+});
+
+// --- Portable Worker composition (merged from worker-application.test.mjs) ---
+test("portable Worker composition requires explicit free-tier verification and configuration",async()=>{
+  await assert.rejects(WorkerApplication.create({}),/Free-tier verification required/);
+  await assert.rejects(WorkerApplication.create({PMCP_FREE_TIER_VERIFIED:"true"}),/Missing or invalid PMCP_RESOURCE_URL/);
+});
+
+test("portable Worker composition refuses cancelled startup before provider access",async()=>{
+  const controller=new AbortController();
+  controller.abort();
+  await assert.rejects(WorkerApplication.create({},controller.signal),{name:"AbortError"});
 });
