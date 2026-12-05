@@ -42,6 +42,8 @@ jobs:
           git notes --ref=ci-evidence show "$GITHUB_SHA" | node scripts/phase86-ci-note.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY"
   live:
     name: Windows dry entry
+    outputs:
+      dry_status: ${{ steps.execute.outputs.dry_status }}
     needs: preflight
     if: github.ref == 'refs/heads/main' && inputs.mode == 'dry'
     runs-on: windows-2025
@@ -68,6 +70,7 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $dir
           Join-Path $dir 'node-v26.13.1-win-x64' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Execute synthetic entry only
+        id: execute
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -78,11 +81,47 @@ jobs:
           $current = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha
           if ($LASTEXITCODE -ne 0 -or $current -cne $env:GITHUB_SHA) { throw 'Main drift.' }
           Remove-Item Env:GH_TOKEN
-          node scripts/phase86-live.mjs dry
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $status = @(node scripts/phase86-live.mjs dry)
+          if ($LASTEXITCODE -ne 0 -or $status.Count -ne 1 -or $status[0] -cne 'phase86-dry-pass') { throw 'Dry entry rejected.' }
+          'dry_status=phase86-dry-pass' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+  evidence:
+    needs: [preflight, live]
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'dry' && needs.live.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Construct sanitized dry evidence
+        env:
+          DRY_STATUS: ${{ needs.live.outputs.dry_status }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/phase86-dry-note.mjs > "$RUNNER_TEMP/phase86-dry-note.txt"
+      - name: Append durable dry evidence
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          gh auth setup-git
+          git config user.name 'pmcp-evidence-bot'
+          git config user.email 'pmcp-evidence-bot@users.noreply.github.com'
+          ref=refs/notes/ci-evidence
+          git fetch --no-tags origin "$ref:$ref"
+          git notes --ref=ci-evidence show "$GITHUB_SHA" | node scripts/phase86-ci-note.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+          git notes --ref=ci-evidence append -F "$RUNNER_TEMP/phase86-dry-note.txt" "$GITHUB_SHA"
+          git push origin "$ref:$ref"
+          echo 'Recorded synthetic-only Phase 86 dry evidence.'
   cleanup-git-workflow-history:
     name: cleanup git workflow history
-    needs: [preflight, live]
+    needs: [preflight, live, evidence]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     permissions:
       actions: write
