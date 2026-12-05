@@ -105,3 +105,10 @@ The operator accepted the proposed narrow amendment: permit manually triggered, 
 Operator direction (verbatim): "add to repo steering about Claude needing to make GitHub repo changes as itself and not use my own details".
 
 Context: during the 2026-12-05 documentation consolidation, Claude first prepared a commit using the operator's name and email, and the session's safety check refused the push. The change was then committed as `Claude <noreply@anthropic.com>` (`4c89344`) and pushed with the operator's approval. Decision: AI agents make all repository changes under their own identity, never the operator's details; the binding rule is in [directives — AI agent commit identity](../directives.md#ai-agent-commit-identity). No change to activation gates, providers, credentials or existing automation identities.
+
+### Claude GitHub tooling decision — 2026-12-05
+
+Operator direction (verbatim): "gh CLI is mandatory for Claude because only Claude strugglers for some reason".
+
+Context: on 2026-12-05 Claude's GitHub MCP calls failed intermittently (for example a header-mismatch error on an issue read), while the gh CLI worked through the session's REST access. Decision: Claude uses the gh CLI for all GitHub work (issues, comments, commits verification and CI status), through the REST API where GraphQL is unavailable. Other AI agents keep GitHub MCP as the mandatory tool. The binding rule is in [directives — engineering rules](../directives.md#engineering-rules). No change to commit identity, direct-to-`main` workflow, activation gates or credentials.
+

@@ -17,7 +17,7 @@ Do not read these end to end. Use the [decision register](../decisions.md) to fi
 | 7 | [Phase 85 registration lifecycle and bounded risk acceptances (2026-12-03)](phase-85-registration-and-risk-acceptance.md) | Registration lifecycle and CORS preflight, documentation-only workflow trigger policy, binding no-provider-contact amendment, bounded registration-state and callback-code risk acceptances, genuine OAuth browser acceptance design. | 19 KB |
 | 8 | [Phase 85 synthetic OAuth acceptance client (2026-12-03, suspended)](phase-85-synthetic-oauth-client.md) | CI acceptance of the mock OAuth/browser acceptance client (tests/mock-*), the engineering hold and the product-first realignment that suspended further browser-tool development. | 36 KB |
 | 9 | [Product contract corrections and initial-release policies (2026-12-03)](product-corrections-2026-12-03.md) | Five-tool product corrections (issue #4), recovery acceptance reconciliation and the binding initial-release product policies. | 11 KB |
-| 10 | [Phase 86–89 OAuth revocation rescoping and execution qualification (2026-12-03 onward)](phase-86-89-oauth-revocation.md) | Binding Phase 86 single-principal OAuth revocation amendment (issue #5) and Phase 89 execution qualification. Active. | 13 KB |
+| 10 | [Phase 86–89 OAuth revocation rescoping and execution qualification (2026-12-03 onward)](phase-86-89-oauth-revocation.md) | Binding Phase 86 single-principal OAuth revocation amendment (issue #5), Phase 89 execution qualification, the Windows live acceptance amendment and AI-agent working rules. Active. | 17 KB |
 
 ## Rules
 

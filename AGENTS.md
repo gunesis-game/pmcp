@@ -4,10 +4,11 @@ This file tells an AI agent where to look. It adds no rules of its own: the bind
 
 ## Always
 
-1. **Use GitHub MCP for all repository work** — issues, file changes, commits and CI checks. Open work lives only in GitHub issues; the docs list issue numbers, not their content. If GitHub MCP is unavailable or failing, stop and report the failing call; do not work from documentation alone. Binding rule: [engineering rules](docs/directives.md#engineering-rules).
+1. **Use GitHub MCP for all repository work — Claude uses the gh CLI instead** — issues, file changes, commits and CI checks. Open work lives only in GitHub issues; the docs list issue numbers, not their content. If your GitHub tool is unavailable or failing, stop and report the failing call; do not work from documentation alone. Binding rule: [engineering rules](docs/directives.md#engineering-rules).
 2. Read [docs/directives.md](docs/directives.md) before any change. It is binding: provider non-contact, fixed Cloudflare/Turso providers, direct-to-`main` commits, dependency and CI policy, production readiness rules.
 3. Read [docs/decisions.md](docs/decisions.md) before security, provider, deployment, acceptance or product-policy work. Follow its links to the verbatim record when you need exact wording; the record is authoritative.
-4. Check [docs/status.md](docs/status.md) and read the GitHub issues it links, through GitHub MCP, before proposing work, so you do not repeat accepted or exhausted investigations.
+4. Check [docs/status.md](docs/status.md) and read the GitHub issues it links, through your GitHub tool, before proposing work, so you do not repeat accepted or exhausted investigations.
+5. Follow the [path to production](docs/status.md#path-to-production): work the current stage's issue; do not start a stage before the previous one has passed.
 
 Never: commit, push or edit GitHub as the operator — always act under your own identity ([rule](docs/directives.md#ai-agent-commit-identity)); contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
 
@@ -21,7 +22,7 @@ Never: commit, push or edit GitHub as the operator — always act under your own
 | Authentication, rate limits, deadlines, provider boundaries | [spec/security.md](spec/security.md) |
 | Code layout, knowledge model, budgets, toolchain, libraries | [docs/architecture.md](docs/architecture.md) |
 | Configuration, local host, Cloudflare deployment pipeline | [docs/deployment.md](docs/deployment.md) |
-| OAuth revocation acceptance (Phase 86, active) | [docs/records/phase-86-89-oauth-revocation.md](docs/records/phase-86-89-oauth-revocation.md) and issue #5 |
+| OAuth revocation acceptance (Phase 86, active) | [docs/records/phase-86-89-oauth-revocation.md](docs/records/phase-86-89-oauth-revocation.md), issue #5, live workflow #20, operator decisions #21 |
 | Why something was decided | [docs/decisions.md](docs/decisions.md) → [docs/records/](docs/records/README.md) |
 
 Do not read `docs/records/` end to end; these files are large and historical. Do not read [spec/operational-contract.md](spec/operational-contract.md): it is a redirect index for old links.
