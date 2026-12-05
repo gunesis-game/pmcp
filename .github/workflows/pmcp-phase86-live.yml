@@ -54,21 +54,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-verified pinned Node
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $base = 'https://nodejs.org/dist/v26.13.1/'
-          $name = 'node-v26.13.1-win-x64.zip'
-          $dir = Join-Path $env:RUNNER_TEMP 'pmcp-phase86-node'
-          $null = New-Item -ItemType Directory -Path $dir
-          Invoke-WebRequest -Uri ($base + 'SHASUMS256.txt') -OutFile (Join-Path $dir 'SHASUMS256.txt')
-          $matches = @(Get-Content (Join-Path $dir 'SHASUMS256.txt') | Where-Object { $_ -match ('^[a-f0-9]{64}  ' + [regex]::Escape($name) + '$') })
-          if ($matches.Count -ne 1) { throw 'Node checksum unavailable.' }
-          $expected = $matches[0].Substring(0,64)
-          $archive = Join-Path $dir $name
-          Invoke-WebRequest -Uri ($base + $name) -OutFile $archive
-          if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -cne $expected) { throw 'Node checksum mismatch.' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $dir
-          Join-Path $dir 'node-v26.13.1-win-x64' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        run: ./scripts/ci/install-windows-node.ps1
       - name: Execute synthetic entry only
         id: execute
         env:

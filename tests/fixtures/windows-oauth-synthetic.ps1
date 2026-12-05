@@ -186,6 +186,11 @@ try {
         if ($worker.State -in @('Running','NotStarted','Blocked')) { Stop-Job $worker }
         Remove-Job $worker -Force
     }
+
+    $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../package.json') -Raw | ConvertFrom-Json
+    if ((node --version) -cne ('v' + $manifest.engines.node)) { throw 'Node version mismatch.' }
+    node (Join-Path $PSScriptRoot 'windows-phase86-pin-synthetic.mjs') $driverPort $session
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic ChromeDriver email PIN failed.' }
 } finally {
     try {
         if ($session) { $null = Invoke-Driver 'delete-session' "/session/$session" 'Delete' }

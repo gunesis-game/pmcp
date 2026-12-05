@@ -1,0 +1,155 @@
+import {request} from 'node:http';
+import {setTimeout as delay} from 'node:timers/promises';
+import {oauth, redirect} from '../tests/fixtures/phase86-client-wire.mjs';
+import {Phase86GmailPin} from './phase86-gmail-pin.mjs';
+
+const maxDriverResponse = 32 * 1024;
+const email = 'input[type="email"], input[name="email"]';
+const pin = 'input[autocomplete="one-time-code"], input[name="pin"], input[name="code"], input[name="otp"]';
+
+// Runs in the top-level document through the owned local WebDriver session.
+// Inspection is read-only. The submission call revalidates before touching credentials.
+function accessForm(origin, selector, value) {
+  if (window.top !== window || location.origin !== origin ||
+      !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(location.pathname)) {
+    return 'wrong-page';
+  }
+  const visible = element => !element.disabled && element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility === 'visible';
+  const fields = [...document.querySelectorAll(selector)].filter(visible);
+  if (fields.length === 0) return 'waiting';
+  if (fields.length !== 1) return 'unsafe-form';
+  const field = fields[0];
+  const form = field.form;
+  if (!form || field.readOnly) return 'unsafe-form';
+  const action = new URL(form.action);
+  const buttons = [...form.elements].filter(element => element.type === 'submit' && visible(element));
+  const [button] = buttons;
+  if (form.method !== 'post' || action.origin !== origin || action.username || action.password ||
+      !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname) ||
+      (form.target && form.target !== '_self') || buttons.length !== 1 ||
+      ['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
+        .some(attribute => button.hasAttribute(attribute))) {
+    return 'unsafe-form';
+  }
+  if (value === null) return 'ready';
+  field.value = value;
+  try {
+    if (!form.checkValidity()) return 'unsafe-form';
+    HTMLFormElement.prototype.requestSubmit.call(form, button);
+    return 'submitted';
+  } finally {
+    field.value = '';
+  }
+}
+
+const script = 'return (' + accessForm.toString() + ')(...arguments);';
+
+function driverCommand(port, session, path, body, signal) {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const failed = () => reject(Error('phase86-browser-command-failed'));
+    const outbound = request({
+      host: '127.0.0.1', port, path: '/session/' + session + path,
+      method: payload === undefined ? 'GET' : 'POST', agent: false,
+      headers: payload === undefined ? {} : {
+        'Content-Type':'application/json', 'Content-Length':Buffer.byteLength(payload),
+      },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+    }, response => {
+      const chunks = [];
+      let size = 0;
+      response.on('error', failed);
+      response.on('data', chunk => {
+        size += chunk.length;
+        if (size > maxDriverResponse) {
+          response.destroy();
+          failed();
+        } else {
+          chunks.push(chunk);
+        }
+      });
+      response.on('end', () => {
+        try {
+          const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (response.statusCode !== 200 || !Object.hasOwn(result, 'value')) return failed();
+          resolve(result.value);
+        } catch {
+          failed();
+        }
+      });
+    });
+    outbound.on('error', failed);
+    outbound.end(payload);
+  });
+}
+
+export class Phase86ChromeDriverPin {
+  #command;
+  #authorization;
+  #done;
+  #requestPin;
+  #used = false;
+
+  constructor({port, session, syntheticOrigin, requestPin}) {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535 ||
+        typeof session !== 'string' || !/^[a-f0-9]{32}$/.test(session) ||
+        (syntheticOrigin !== undefined &&
+          (!/^http:\/\/127\.0\.0\.1:[1-9]\d{3,4}$/.test(syntheticOrigin) || typeof requestPin !== 'function'))) {
+      throw Error('phase86-browser-configuration-rejected');
+    }
+    this.#command = (path, body, signal) => driverCommand(port, session, path, body, signal);
+    this.#authorization = new URL(syntheticOrigin ? '/cdn-cgi/access/oauth/authorization' : oauth + 'authorization',
+      syntheticOrigin);
+    this.#done = new URL('/pmcp-oauth/done', syntheticOrigin ?? redirect);
+    this.#requestPin = syntheticOrigin ? requestPin : input => new Phase86GmailPin().request(input);
+  }
+
+  async #form(selector, value, signal) {
+    return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value]}, signal);
+  }
+
+  async #submit(selector, value, signal) {
+    for (;;) {
+      const status = await this.#form(selector, null, signal);
+      if (status === 'ready') break;
+      if (status !== 'waiting') throw Error('phase86-browser-form-rejected');
+      await delay(100, undefined, {signal});
+    }
+    // No retries after a command that might have submitted a form.
+    if (await this.#form(selector, value, signal) !== 'submitted') {
+      throw Error('phase86-browser-submission-rejected');
+    }
+  }
+
+  async authorize(url, mailboxConfiguration, signal) {
+    if (this.#used || !(signal instanceof AbortSignal)) throw Error('phase86-browser-authorization-rejected');
+    this.#used = true;
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(170000)]);
+    try {
+      const target = new URL(url);
+      if (target.origin !== this.#authorization.origin || target.pathname !== this.#authorization.pathname ||
+          target.username || target.password || !target.search || target.hash) {
+        throw Error('phase86-browser-url-rejected');
+      }
+      await this.#command('/url', {url: target.href}, deadline);
+      const received = await this.#requestPin({
+        ...mailboxConfiguration, signal: deadline,
+        requestCode: (mailbox, mailSignal) => this.#submit(email, mailbox, mailSignal),
+      });
+      if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('phase86-browser-pin-rejected');
+      await this.#submit(pin, received, deadline);
+      for (;;) {
+        const current = new URL(await this.#command('/url', undefined, deadline));
+        if (current.href === this.#done.href) return;
+        if (current.origin !== this.#authorization.origin &&
+            (current.origin !== this.#done.origin || current.pathname !== '/pmcp-oauth/callback')) {
+          throw Error('phase86-browser-callback-rejected');
+        }
+        await delay(100, undefined, {signal: deadline});
+      }
+    } catch {
+      throw Error(deadline.aborted ? 'phase86-browser-deadline-exceeded' : 'phase86-browser-authorization-failed');
+    }
+  }
+}

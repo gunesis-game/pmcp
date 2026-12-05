@@ -35,6 +35,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Install checksum-verified pinned Node
+        shell: pwsh
+        run: ./scripts/ci/install-windows-node.ps1
       - name: Check native browser callback and PowerShell handoff
         shell: pwsh
         run: ./tests/fixtures/windows-oauth-synthetic.ps1
