@@ -112,3 +112,12 @@ Operator direction (verbatim): "gh CLI is mandatory for Claude because only Clau
 
 Context: on 2026-12-05 Claude's GitHub MCP calls failed intermittently (for example a header-mismatch error on an issue read), while the gh CLI worked through the session's REST access. Decision: Claude uses the gh CLI for all GitHub work (issues, comments, commits verification and CI status), through the REST API where GraphQL is unavailable. Other AI agents keep GitHub MCP as the mandatory tool. The binding rule is in [directives — engineering rules](../directives.md#engineering-rules). No change to commit identity, direct-to-`main` workflow, activation gates or credentials.
 
+### Read-only Cloudflare API observation — 2026-12-05
+
+Operator direction (verbatim): "Use the CloudFlare mcp", then "Try the new MCP I just added". Claude used the operator-connected Cloudflare API MCP server for GET requests only; nothing was created, changed or revoked, and no OAuth flow was started. Account identifiers are omitted.
+
+- **Worker `pmcp`:** active deployment since 2026-12-03 18:06 UTC is version `3fa83b16-5a2b-479f-a410-76c1b3b5a295` at 100%. The newest upload is version 144, `d40d0ce3-6916-4971-a307-93c21ee5ea0d` (2026-12-04 21:36 UTC), inactive. workers.dev and previews are disabled. Both versions bind `PMCP_FREE_TIER_VERIFIED=false`, `PMCP_ALLOWED_ORIGINS` empty, and secrets only as `secret_text` bindings.
+- **Access:** exactly one application, PMCP (type `mcp`), one Allow policy with an Emails include and no Require or Exclude rules, session 24 hours. Managed OAuth and dynamic client registration are enabled with exactly two allowed redirect URIs (the account dashboard MCP callback and `https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback`); `allow_any_on_localhost` and `allow_any_on_loopback` are false.
+- **Login method:** the only identity provider is type `cloudflare` (sign in with a Cloudflare account), with `restrict_to_account_members` true; the application's `allowed_idps` is empty, so that provider applies. This answers the login-method question in #21: unattended fresh sign-in means automating a Cloudflare account login.
+- **Previously unobserved setting:** the Access application's CORS settings allow all origins, headers and methods. This is an observation for production acceptance (#7), not an assessment.
+
