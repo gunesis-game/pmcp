@@ -33,10 +33,10 @@ try{
   assert.equal(integrated.status,200);
   const report=await integrated.json();
   assert.equal(report.message,"Integrated production entry acceptance passed.");
-  assert.equal(report.metrics.length,12);
+  assert.equal(report.metrics.length,10);
   console.log("Integrated fixture resource profile (synthetic payload bytes, logical provider calls, local elapsed time; not billable usage):");
   for(const metric of report.metrics)console.log(JSON.stringify(metric));
-  console.log("Cloudflare local workerd: configured production entry, OAuth, MCP and actual Turso SDK; shared database budget, authenticated publication and retrieval, independent scopes and credential routing verified against simulated providers.");
+  console.log("Cloudflare local workerd: configured production entry, OAuth, MCP and actual Turso SDK; shared database budget, authenticated publication and retrieval, read and write for every admitted identity, and credential routing verified against simulated providers.");
   console.log("Cloudflare local workerd: outbound allowance exhaustion rolled back staged publication, closed session and permitted a fresh request.");
   const cross=path=>fetch("http://127.0.0.1:18766/cross/"+path,{signal:AbortSignal.timeout(10000)});
   const expect=async(path,code)=>{
