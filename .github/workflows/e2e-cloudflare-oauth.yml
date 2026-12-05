@@ -134,7 +134,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (inputs.mode == 'signin' || inputs.mode == 'live')
     environment: phase86-live
     runs-on: windows-2025
-    timeout-minutes: 5
+    # Worst case: setup about 2 min, wait-for-arm 120 s, sign-in 180 s, code
+    # exchange 30 s, revocation by issuance + 120 s, probes to revocation + 120 s,
+    # refresh at revocation + 180 s with 30 s, then the after read: about
+    # 12.5 min. A slower controller is cut off here; the recovery watch
+    # (420 s after the revoke acknowledgement) then finds no clean completion
+    # and revokes independently.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

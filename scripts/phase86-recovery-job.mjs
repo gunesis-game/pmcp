@@ -124,7 +124,9 @@ export function othersSurvived(before, after) {
 
 async function observe(env, operation, readJobs) {
   if (typeof env.GH_TOKEN !== 'string' || env.GH_TOKEN.length === 0) throw Error('jobs-unavailable');
-  // The independent runner stays available through the controller's job timeout.
+  // The watch outlasts the controller's own budgets after revocation (refresh
+  // at revocation + 180 s, 30 s request). A controller still running when it
+  // ends is unconfirmed, and recovery revokes independently.
   const deadline = AbortSignal.timeout(operation === 'wait-for-arm' ? 120000 : 420000);
   while (!deadline.aborted) {
     let state;
