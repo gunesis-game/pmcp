@@ -71,6 +71,18 @@ function accessForm(origin, selector, value, pinForm, readNonce, expectedNonce) 
 
 const script = 'return (' + accessForm.toString() + ')(...arguments);';
 
+function pinPageOutcome(origin) {
+  if (window.top !== window || location.origin !== origin ||
+      document.readyState !== 'complete' || !document.body) return 'waiting';
+  const text = document.body.innerText;
+  if (/this one-time pin has already been used/i.test(text)) return 'code-used';
+  if (/that account does not have access/i.test(text)) return 'rejected';
+  return 'waiting';
+}
+
+const pinOutcomeScript = 'return (' + pinPageOutcome.toString() + ')(...arguments);';
+
+
 function driverCommand(port, session, path, body, signal) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
@@ -241,18 +253,43 @@ export class Phase86ChromeDriverPin {
       if (this.#correlate) report?.('pin-email-request-matched');
       await this.#submit(pin, received, deadline, report, expectedNonce);
       report?.('pin-submitted');
+      let callbackObserved = false;
       for (;;) {
-        const current = new URL(await this.#command('/url', undefined, deadline));
+        let current;
+        try {
+          current = new URL(await this.#command('/url', undefined, deadline));
+          if (report && current.origin === this.#authorization.origin) {
+            const outcome = await this.#command('/execute/sync',
+              {script:pinOutcomeScript, args:[this.#authorization.origin]}, deadline);
+            if (outcome === 'code-used') report('pin-redirect-cloudflare-code-used');
+            if (outcome === 'rejected') report('pin-redirect-cloudflare-rejected');
+            if (outcome === 'code-used' || outcome === 'rejected') break;
+          }
+        } catch (error) {
+          report?.(deadline.aborted ? 'pin-redirect-deadline-exceeded' : 'pin-redirect-command-failed');
+          throw error;
+        }
         if (current.href === this.#done.href) {
           report?.('callback-browser-redirect-completed');
           return;
         }
-        if (current.origin !== this.#authorization.origin &&
-            (current.origin !== this.#done.origin || current.pathname !== '/pmcp-oauth/callback')) {
-          throw Error('phase86-browser-callback-rejected');
+        if (current.origin !== this.#authorization.origin) {
+          if (current.origin !== this.#done.origin || current.pathname !== '/pmcp-oauth/callback') {
+            report?.(current.origin === this.#done.origin
+              ? 'pin-redirect-unexpected-loopback-path' : 'pin-redirect-unexpected-origin');
+            throw Error('phase86-browser-callback-rejected');
+          }
+          if (!callbackObserved) report?.('pin-redirect-loopback-callback-observed');
+          callbackObserved = true;
         }
-        await delay(100, undefined, {signal: deadline});
+        try {
+          await delay(100, undefined, {signal: deadline});
+        } catch (error) {
+          report?.('pin-redirect-deadline-exceeded');
+          throw error;
+        }
       }
+      throw Error('phase86-browser-callback-rejected');
     } catch {
       throw Error(deadline.aborted ? 'phase86-browser-deadline-exceeded' : 'phase86-browser-authorization-failed');
     }
