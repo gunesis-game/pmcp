@@ -9,3 +9,22 @@ toolchain: node v26.13.1, pnpm 12.24.0
 tests: tests 326, pass 326, fail 0, cancelled 0, skipped 0, todo 0
 audit (high): No known vulnerabilities found
 passed steps: Windows synthetic OAuth checks, frozen install, dependency audit, Wrangler start, Turso SDK transport audit, tests, local Worker smoke, local authenticated Worker acceptance, production dry run, dependency files unchanged
+
+PMCP Phase 86 dry evidence v1
+commit: be91493b6417fd46f327c68c94aad1975db94428
+ref: refs/heads/main
+event: workflow_dispatch
+workflow: PMCP Phase 86 manual acceptance
+run: https://github.com/gunesis-game/pmcp/actions/runs/47504042090 (attempt 1)
+mode: synthetic-only
+authorization: not-used
+outcome: simulated-pass
+provider-contact: none
+cleanup: synthetic revocation and destruction passed
+live-acceptance: pending
+S1: suspended
+S2: replaced
+S3: replaced-unverified
+S4: pending
+S5: pending
+S6: pending
