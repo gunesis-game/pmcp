@@ -81,3 +81,15 @@ Append-only. Continues the OAuth revocation history in [phase-86-89-oauth-revoca
 - The live runner's preflight requires Cloudflare to match the snapshot before sign-in and again before the code exchange. Any change stops the run.
 - No environment variables, no new credential and no change to `PMCP_REPO_WRITE_TOKEN`.
 - An operator manual of Phase 86 procedures is added: [phase-86-operator-manual.md](../phase-86-operator-manual.md).
+
+## S6 disclosure review by fixed field list — 2026-12-05
+
+**Question.** The [S6 reduced evidence record](phase-86-89-oauth-revocation.md#phase-86-binding-operator-approved-single-principal-oauth-revocation-rescoping--2026-12-03) requires a public-disclosure review. The repository is public: a run's logs, step summary and evidence note are public when written, so there is no private place to hold a live run's evidence for review before it is published. The S6 projection (`scripts/phase86-live-evidence.mjs`) builds every field from a fixed allowlist: fixed status values, fixed-length hexadecimal fingerprints and digests, ISO UTC times, bounded numbers and a client ID matching `[A-Za-z0-9_-]{1,128}`; anything else becomes a fixed placeholder. Identity fingerprints are reduced to counts. The agent asked whether the operator approves the fixed field list, including the client ID, as the S6 disclosure review, with each run's record published automatically. The operator answered: "I approve of the fixed field list, including the client ID, as the S6 disclosure review, with each run's record published automatically".
+
+**Decision (binding).**
+- The S6 disclosure review is the review of the fixed field list, not a review of each run's content before publication. A change to the field list or to how a field is reduced needs a new disclosure review.
+- The **Record live evidence** job publishes each `live` run's reduced record to the run summary and the commit's `ci-evidence` note automatically, pass or fail.
+- The registered client ID, its auth method and its grant types are published.
+- The agent reads each published record after the run. Content outside the approved fields is treated as a disclosure incident and reported to the operator.
+- Each record still shows `live-acceptance: pending review`. Acceptance is a separate operator decision after the agent's evidence review, and the authorization reference (the run's approval on #5) is added then.
+- Unchanged: no raw credentials, headers, identity, IP or location, raw configuration or raw logs in Git or logs.
