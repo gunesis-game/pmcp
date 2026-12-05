@@ -43,3 +43,18 @@ Append-only. Continues the OAuth revocation history in [phase-86-89-oauth-revoca
 - Confirmation returns through the recovery job's dedicated step outcome, read by the controller through the Actions jobs API it already uses.
 - The Phase 86 timing contract is unchanged: r is the revocation request time, and an acknowledgement after r + 5 s fails the run on timing. That failure is a demonstrated timing blocker, not a reason to retry or relax the tolerance.
 - No new credential, secret or infrastructure. `signin` and `live` remain refused until the remaining S1–S3 work is implemented.
+
+## Phase 86 preflight read credential — 2026-12-05
+
+**Question.** The live preflight reader ([phase86-cloudflare-observation.mjs](../../scripts/phase86-cloudflare-observation.mjs)) needs a read-only Cloudflare token that was never decided. The [per-identity S1](#per-identity-s1s3-decision--2026-12-05) check that no Access application but PMCP admits the workflow identity also needs to list every Access application and its policies, which is account-wide. Offered: a separate read-only preflight token with Workers Scripts Read and account-wide Access: Apps and Policies Read, held in `phase86-live` and given only to the preflight job.
+
+**Operator answer (verbatim):** "I approve with separate read-only preflight token with Workers Scripts Read and account-wide Access"
+
+**Decision (binding).**
+- A separate read-only preflight token, distinct from the D3 recovery credential, with Workers Scripts Read and account-wide Access: Apps and Policies Read. It is a `phase86-live` environment secret given only to the preflight job, never to the live Windows runner or the recovery runner.
+- The reader stays limited to GET requests on the fixed account: the PMCP Worker's deployments, versions and subdomain settings, the PMCP Access application, and the Access application list.
+- The S1 check fails closed. Any other application with a non-deny policy whose include rules are not all explicit emails of other mailboxes (or service tokens) counts as admitting the workflow identity. Gmail spellings of one mailbox (case, dots, `+` suffix, googlemail.com) compare equal. Exclude and require rules are ignored, which can only overstate admission.
+
+**Gap found while implementing.** The reader also reads the email PIN identity provider (`GET /access/identity_providers/{id}`) to confirm it is the one-time PIN login. Cloudflare's API reference lists only Identity Providers or Organizations, Identity Providers and Groups permissions (or Zero Trust Read/Write) for that endpoint; Access: Apps and Policies Read does not cover it. That permission was described in the question but not named in it, so it is not approved. The preflight cannot pass until the operator decides it.
+
+**Not authorized by this decision.** Creating or storing the token, any Cloudflare request, and any `signin` or `live` run keep their own approvals. `PMCP_FREE_TIER_VERIFIED` stays `false`.
