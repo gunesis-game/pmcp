@@ -28,6 +28,8 @@ When a new binding decision is recorded: append the record to the newest file in
 
 | Phase 86 D2 Option B: reject hosted account-wide sign-in credentials; evaluate safer authentication | In force; specific replacement and qualification pending | [record](records/phase-86-89-oauth-revocation.md#phase-86-d2-option-b--2026-12-05) |
 
+| Acceptance execution exclusively via automated repeatable manually triggered GitHub workflows; no operator-device tests | In force; ordinary synthetic CI unchanged | [record](records/phase-86-89-oauth-revocation.md#operator-decision-github-only-automated-acceptance--2026-12-05) |
+
 ## Security and identity
 
 | Decision | Status | Record |
