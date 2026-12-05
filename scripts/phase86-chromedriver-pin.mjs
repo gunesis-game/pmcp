@@ -12,7 +12,7 @@ const pin = 'input[autocomplete="one-time-code"], input[name="pin"], input[name=
 
 // Runs in the top-level document through the owned local WebDriver session.
 // Inspection is read-only. The submission call revalidates before touching credentials.
-function accessForm(origin, selector, value) {
+function accessForm(origin, selector, value, pinForm) {
   if (window.top !== window || location.origin !== origin ||
       !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(location.pathname)) {
     return 'wrong-page';
@@ -35,7 +35,8 @@ function accessForm(origin, selector, value) {
   if (buttons.length !== 1) return 'submit-count';
   if (['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
     .some(attribute => button.hasAttribute(attribute))) return 'submit-override';
-  if (!/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) {
+  const pinCallback = pinForm && action.pathname === '/cdn-cgi/access/callback';
+  if (!pinCallback && !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) {
     const match = /^\/cdn-cgi\/access\/(verify|verify-pin|verify-otp|otp|pin|code|callback|oauth|sso)(?:\/|$)/.exec(action.pathname);
     if (match?.[1] === 'callback') {
       return action.pathname === '/cdn-cgi/access/callback'
@@ -118,7 +119,7 @@ export class Phase86ChromeDriverPin {
   }
 
   async #form(selector, value, signal) {
-    return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value]}, signal);
+    return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value, selector === pin]}, signal);
   }
 
   async #submit(selector, value, signal, report) {
