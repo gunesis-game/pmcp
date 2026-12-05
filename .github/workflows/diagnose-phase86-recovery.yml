@@ -36,6 +36,7 @@ jobs:
       - name: Check recovery-token read access
         env:
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -45,13 +46,20 @@ jobs:
           } from './scripts/phase86-access-api.mjs';
 
           const token = process.env.PMCP_PHASE86_RECOVERY_TOKEN;
+          const policyToken = process.env.PMCP_PHASE86_PREFLIGHT_TOKEN;
           delete process.env.PMCP_PHASE86_RECOVERY_TOKEN;
+          delete process.env.PMCP_PHASE86_PREFLIGHT_TOKEN;
           if (!/^[A-Za-z0-9_-]{20,512}$/.test(token ?? '')) {
             console.log('Recovery secret: missing or invalid format');
             process.exit(1);
           }
 
-          async function check(label, path, validate, timeoutMs = 10000) {
+          if (!/^[A-Za-z0-9_-]{20,512}$/.test(policyToken ?? '') || policyToken === token) {
+            console.log('Preflight secret: missing, invalid or identical to recovery secret');
+            process.exit(1);
+          }
+
+          async function check(label, path, validate, timeoutMs = 10000, credential = token) {
             const deadline = AbortSignal.timeout(timeoutMs);
             let response;
             try {
@@ -60,7 +68,7 @@ jobs:
                 credentials: 'omit',
                 redirect: 'error',
                 signal: deadline,
-                headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
+                headers: {Authorization: 'Bearer ' + credential, Accept: 'application/json'},
               });
             } catch {
               console.log(label + (deadline.aborted ? ': request timed out' : ': request failed'));
@@ -115,11 +123,9 @@ jobs:
               ? 'accepted'
               : 'workflow identity mismatch';
           }
-          const appOK = await check('PMCP application read', '/access/apps/' + appId,
-            app => app?.id === appId ? validatePolicy(app) : 'application ID mismatch', 30000);
-          const policyOK = await check('PMCP dedicated policy read', '/access/apps/' + appId + '/policies',
-            policies => validatePolicy({policies}), 30000);
+          const appOK = await check('PMCP application read with preflight token', '/access/apps/' + appId,
+            app => app?.id === appId ? validatePolicy(app) : 'application ID mismatch', 30000, policyToken);
           const usersOK = await check('Access users read', '/access/users?per_page=1',
             result => Array.isArray(result) ? 'accepted' : 'user list shape rejected');
-          process.exitCode = tokenOK && (appOK || policyOK) && usersOK ? 0 : 1;
+          process.exitCode = tokenOK && appOK && usersOK ? 0 : 1;
           NODE
