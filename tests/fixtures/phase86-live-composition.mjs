@@ -43,8 +43,11 @@ export async function executePhase86({preflight, authorizeBrowser, revoke, destr
       },
       tokenSignal: () => AbortSignal.timeout(30000),
       issue: async signal => {
-        try { return await client.exchange(code.toString(), verifier.toString('base64url'), signal); }
-        finally { erase(); }
+        try {
+          // Browser sign-in can take minutes. Re-read approved state before exchange.
+          if (await preflight({redirect}) !== true) throw Error('preflight-drift');
+          return await client.exchange(code.toString(), verifier.toString('base64url'), signal);
+        } finally { erase(); }
       },
       baseline: access => client.probe(access),
       probe: access => client.probe(access),
