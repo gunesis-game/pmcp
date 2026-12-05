@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {test} from 'node:test';
-import {Phase86ChromeDriverPin} from '../../scripts/phase86-chromedriver-pin.mjs';
+import {Phase86ChromeDriverPin, accessConsent} from '../../scripts/phase86-chromedriver-pin.mjs';
 
 const session = 'a'.repeat(32);
 const origin = 'http://127.0.0.1:4321';
@@ -78,4 +78,65 @@ test('unrecognised WebDriver errors are reported as other', async () => {
   const {reports, error} = await signIn(await driver(1, 'made up'));
   assert.equal(error, undefined);
   assert.ok(reports.includes('pin-redirect-driver-other'));
+});
+
+// A minimal DOM for the consent script: the form's buttons are named "action", so, as in a browser,
+// the form's own action, method and target properties return those controls, not the form's values.
+function consentPage({method = 'get', action = 'https://pmcp.gunesis.net/cdn-cgi/access/oauth/consent'} = {}) {
+  const submitted = [];
+  class Form {
+    get action() { return action; }
+    get method() { return method; }
+    get target() { return ''; }
+    get elements() { return controls; }
+    requestSubmit(button) { submitted.push(button.value); }
+  }
+  const form = new Form();
+  const button = (text, value) => ({innerText:text, value, name:'action', disabled:false, form,
+    getClientRects:() => [{}], hasAttribute:() => false});
+  const controls = [button('Approve', 'approve'), button('Deny', 'deny')];
+  for (const name of ['action', 'method', 'target', 'elements']) {
+    Object.defineProperty(form, name, {value:{length:controls.length, 0:controls[0], 1:controls[1]}});
+  }
+  const globals = {
+    window:undefined, top:undefined, HTMLFormElement:Form,
+    location:new URL('https://pmcp.gunesis.net/cdn-cgi/access/oauth/consent?oauth_session_nonce=fixture'),
+    getComputedStyle:() => ({visibility:'visible'}),
+    document:{readyState:'complete', body:{innerText:'PMCP wants access. Approve Deny'}, forms:[form],
+      querySelectorAll:() => controls, querySelector:() => null},
+  };
+  const saved = Object.fromEntries(Object.keys(globals).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  return {
+    submitted,
+    run(approve) {
+      try {
+        for (const [name, value] of Object.entries(globals)) {
+          Object.defineProperty(globalThis, name, {value:name === 'window' || name === 'top' ? globalThis : value,
+            configurable:true, writable:true});
+        }
+        return accessConsent([['https://pmcp.gunesis.net', '/cdn-cgi/access/oauth/consent']], 'pmcp.gunesis.net', approve);
+      } finally {
+        for (const [name, descriptor] of Object.entries(saved)) {
+          if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+          else delete globalThis[name];
+        }
+      }
+    },
+  };
+}
+
+test('consent check reads the real form values when controls are named action', () => {
+  const page = consentPage();
+  const ready = page.run(false);
+  assert.equal(ready.state, 'ready');
+  assert.ok(ready.page.includes('method-get'));
+  assert.deepEqual(page.submitted, []);
+  assert.equal(page.run(true).state, 'submitted');
+  assert.deepEqual(page.submitted, ['approve']);
+});
+
+test('consent check still refuses other methods and off-path GET actions behind shadowing controls', () => {
+  assert.equal(consentPage({method:'dialog'}).run(false).state, 'method');
+  assert.equal(consentPage({action:'https://pmcp.gunesis.net/elsewhere'}).run(false).state, 'method');
+  assert.equal(consentPage({action:'https://example.com/cdn-cgi/access/oauth/consent'}).run(false).state, 'action-origin');
 });

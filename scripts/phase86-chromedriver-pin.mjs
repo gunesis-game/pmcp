@@ -104,7 +104,10 @@ const pinOutcomeScript = 'return (' + pinPageOutcome.toString() + ')(...argument
 
 // Runs in the top-level document through the owned local WebDriver session.
 // Returns fixed labels only. Approves only a strict single-form Access consent page.
-function accessConsent(pages, resourceHost, approve) {
+export function accessConsent(pages, resourceHost, approve) {
+  // A control named action, method, target or elements shadows the form property of that name
+  // (Cloudflare's consent buttons are named action, run 47583684590), so read the real values.
+  const property = (form, name) => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, name).get.call(form);
   const allowed = pages.some(([origin, path]) => location.origin === origin &&
     (path.endsWith('/') ? location.pathname.startsWith(path) : location.pathname === path));
   if (window.top !== window || !allowed) return {state:'wrong-page'};
@@ -115,7 +118,7 @@ function accessConsent(pages, resourceHost, approve) {
   const buttons = [...document.querySelectorAll('button, input[type="submit"], [role="button"]')].filter(visible);
   const approving = buttons.filter(button => /^(?:allow|authori[sz]e|approve|grant)(?: access)?$/i.test(label(button)));
   const text = document.body.innerText;
-  const forms = [...document.forms].filter(form => [...form.elements].some(visible));
+  const forms = [...document.forms].filter(form => [...property(form, 'elements')].some(visible));
   const status = performance.getEntriesByType('navigation')[0]?.responseStatus;
   const page = [
     typeof status === 'number' && status >= 200 && status < 600 ? 'status-' + Math.floor(status / 100) + 'xx' : 'status-unknown',
@@ -127,7 +130,8 @@ function accessConsent(pages, resourceHost, approve) {
     ...(document.querySelector('input[type="email"], input[name="email"]') ? ['email-field'] : []),
     ...(document.querySelector('iframe') ? ['iframe'] : []),
     ...(text.toLowerCase().includes(resourceHost) || /\bpmcp\b/i.test(text) ? ['names-resource'] : []),
-    ...(forms.length === 1 ? ['method-' + (['get', 'post', 'dialog'].includes(forms[0].method) ? forms[0].method : 'other')] : []),
+    ...(forms.length === 1 ? ['method-' + (['get', 'post', 'dialog'].includes(property(forms[0], 'method'))
+      ? property(forms[0], 'method') : 'other')] : []),
   ];
   if (approving.length === 0) return {state:'none', page};
   if (approving.length !== 1) return {state:'button-count', page};
@@ -135,14 +139,16 @@ function accessConsent(pages, resourceHost, approve) {
   const form = button.form;
   if (!form) return {state:'no-form', page};
   if (forms.length !== 1 || forms[0] !== form) return {state:'form-count', page};
-  const action = new URL(form.action);
+  const action = new URL(property(form, 'action'));
+  const method = property(form, 'method');
+  const target = property(form, 'target');
   if (action.origin !== location.origin || action.username || action.password) return {state:'action-origin', page};
   // Cloudflare's Managed OAuth consent form submits by GET; that is accepted only to its own OAuth path
   // on this origin (operator decision 2026-12-06). Every other method is refused.
-  if (form.method !== 'post' && !(form.method === 'get' && action.pathname.startsWith('/cdn-cgi/access/oauth/'))) {
+  if (method !== 'post' && !(method === 'get' && action.pathname.startsWith('/cdn-cgi/access/oauth/'))) {
     return {state:'method', page};
   }
-  if (form.target && form.target !== '_self') return {state:'target', page};
+  if (target && target !== '_self') return {state:'target', page};
   if (['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
     .some(attribute => button.hasAttribute(attribute))) return {state:'submit-override', page};
   if (!page.includes('names-resource')) return {state:'resource-unnamed', page};
