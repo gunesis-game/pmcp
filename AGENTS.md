@@ -4,7 +4,7 @@ This file tells an AI agent where to look and how to start a session. It adds no
 
 ## Always
 
-1. **Use GitHub MCP for all repository work — Claude uses the gh CLI instead** — issues, file changes, commits and CI checks. Open work lives only in GitHub issues; the docs list issue numbers, not their content. If your GitHub tool is unavailable or failing, stop and report the failing call; do not work from documentation alone. Binding rule: [engineering rules](docs/directives.md#engineering-rules).
+1. **Use the GitHub tooling specified for your agent.** ChatGPT Codex may use local Git, the GitHub CLI, and the GitHub API for repository work without GitHub MCP. Claude uses the GitHub CLI. Other agents use GitHub MCP — issues, file changes, commits and CI checks. Open work lives only in GitHub issues; the docs list issue numbers, not their content. If your GitHub tool is unavailable or failing, stop and report the failing call; do not work from documentation alone. Binding rule: [engineering rules](docs/directives.md#engineering-rules).
 2. Read [docs/directives.md](docs/directives.md) before any change. It is binding: provider non-contact, fixed Cloudflare/Turso providers, direct-to-`main` commits, dependency and CI policy, production readiness rules.
 3. Read [docs/decisions.md](docs/decisions.md) before security, provider, deployment, acceptance or product-policy work. Follow its links to the verbatim record when you need exact wording; the record is authoritative.
 4. Check [docs/status.md](docs/status.md) and read the GitHub issues it links, through your GitHub tool, before proposing work, so you do not repeat accepted or exhausted investigations.
@@ -22,7 +22,7 @@ Run these checks at the start of every session, before the first GitHub call or 
 2. **Check gh.** Run `gh auth status`. The expected login is `gunesis-game-owner` (keyring) with `repo` and `workflow` scopes.
    - **Override environment overrides.** If an environment variable (such as `GITHUB_TOKEN`, `GH_TOKEN` or `GH_ENTERPRISE_TOKEN`) replaces gh's own keyring login, clear it in every command you run: Git Bash `env -u GITHUB_TOKEN -u GH_TOKEN gh …`, or PowerShell `Remove-Item Env:GITHUB_TOKEN, Env:GH_TOKEN -ErrorAction SilentlyContinue` earlier in the same command. Shell state does not carry between commands, so repeat it every time. Then rerun `gh auth status` and confirm the active account is `gunesis-game-owner`. Do not stop or ask the operator for this.
    - If gh has no valid keyring login at all, stop and ask the operator to run `gh auth login -h github.com`.
-   - Never fall back to GitHub MCP, web pages or documentation when gh fails. Other agents use GitHub MCP; Claude does not ([rule](docs/directives.md#engineering-rules)).
+   - Never fall back to GitHub MCP, web pages or documentation when gh fails. Claude uses the GitHub CLI. ChatGPT Codex has its own tooling exemption ([rule](docs/directives.md#engineering-rules)).
 3. **Sync `main`.** Run `git fetch origin` and `git status -sb`. If the checkout is behind, run `git pull --ff-only` before reading docs or code: a stale checkout gives stale status and decisions. Work only on `main`.
 4. **Read open work** with `gh issue list -R gunesis-game/pmcp`, then [docs/status.md](docs/status.md) and the issues for the area you will touch.
 5. **Check the toolchain.** The full suite needs Node 26.13.1 and pnpm 12.24.0 with dependencies installed ([architecture](docs/architecture.md)). Check `node --version` and whether `node_modules` exists. Tests are split into `tests/unit/` and `tests/integration/`.
