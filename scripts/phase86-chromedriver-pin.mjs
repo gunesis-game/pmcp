@@ -7,7 +7,9 @@ const maxDriverResponse = 32 * 1024;
 const resourceOrigin = new URL(resource).origin;
 
 function unexpectedRedirectLabel(url) {
-  if (url.origin === resourceOrigin) return 'pin-redirect-pmcp-app';
+  if (url.origin === resourceOrigin) {
+    return url.pathname.startsWith('/cdn-cgi/access/') ? 'pin-redirect-pmcp-app-access-path' : 'pin-redirect-pmcp-app';
+  }
   if (url.protocol === 'chrome-error:') return 'pin-redirect-chromium-error';
   if (['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return 'pin-redirect-alternate-loopback';
   if (url.href === 'about:blank') return 'pin-redirect-browser-blank';
@@ -136,6 +138,7 @@ export class Phase86ChromeDriverPin {
   #command;
   #authorization;
   #done;
+  #accessAuthorized;
   #requestPin;
   #used = false;
   #correlate;
@@ -151,6 +154,8 @@ export class Phase86ChromeDriverPin {
     this.#authorization = new URL(syntheticOrigin ? '/cdn-cgi/access/oauth/authorization' : oauth + 'authorization',
       syntheticOrigin);
     this.#done = new URL('/pmcp-oauth/done', syntheticOrigin ?? redirect);
+    // Cloudflare Access sets the application cookie here before continuing the OAuth flow.
+    this.#accessAuthorized = syntheticOrigin ? null : new URL('/cdn-cgi/access/authorized', resourceOrigin);
     this.#correlate = syntheticOrigin === undefined;
     this.#requestPin = syntheticOrigin ? requestPin : input => new Phase86GmailPin().request(input);
   }
@@ -263,7 +268,7 @@ export class Phase86ChromeDriverPin {
       if (this.#correlate) report?.('pin-email-request-matched');
       await this.#submit(pin, received, deadline, report, expectedNonce);
       report?.('pin-submitted');
-      let callbackObserved = false;
+      let callbackObserved = false, accessAuthorizedObserved = false;
       for (;;) {
         let current;
         try {
@@ -283,7 +288,11 @@ export class Phase86ChromeDriverPin {
           report?.('callback-browser-redirect-completed');
           return;
         }
-        if (current.origin !== this.#authorization.origin) {
+        if (this.#accessAuthorized && current.origin === this.#accessAuthorized.origin &&
+            current.pathname === this.#accessAuthorized.pathname) {
+          if (!accessAuthorizedObserved) report?.('pin-redirect-pmcp-access-authorized');
+          accessAuthorizedObserved = true;
+        } else if (current.origin !== this.#authorization.origin) {
           if (current.origin !== this.#done.origin || current.pathname !== '/pmcp-oauth/callback') {
             report?.(current.origin === this.#done.origin
               ? 'pin-redirect-unexpected-loopback-path' : 'pin-redirect-unexpected-origin');
