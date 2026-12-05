@@ -17,7 +17,7 @@ export const revokeBudget = 5000;
 // Wires the qualified Windows-runner boundaries for executePhase86 and
 // qualifyPhase86Signin. The preflight is supplied by the caller. The Gmail
 // credentials are taken out of env here and held only by the sign-in boundary.
-export function phase86Boundaries({env, preflight, mode, browser, channel, signin}) {
+export function phase86Boundaries({env, preflight, mode, browser, channel, signin, report}) {
   if (typeof preflight !== 'function' || !['signin', 'live'].includes(mode)) {
     throw Error('phase86-boundaries-rejected');
   }
@@ -31,9 +31,16 @@ export function phase86Boundaries({env, preflight, mode, browser, channel, signi
   return {
     preflight,
     async authorizeBrowser(url, signal) {
-      await signin(await browser.start(signal)).authorize(url, mailboxConfiguration, signal);
+      report?.('browser-starting');
+      const driver = await browser.start(signal);
+      report?.('browser-ready');
+      await signin(driver).authorize(url, mailboxConfiguration, signal, report);
     },
-    destroy:() => browser.destroy(),
+    async destroy() {
+      const clean = await browser.destroy();
+      report?.(clean === true ? 'browser-cleanup-passed' : 'browser-cleanup-unconfirmed');
+      return clean;
+    },
     ...(mode === 'live' ? {
       identify:() => channel.request('issued', identifyBudget),
       revoke:() => channel.request('revoke', revokeBudget),

@@ -122,7 +122,7 @@ export class Phase86ChromeDriverPin {
     }
   }
 
-  async authorize(url, mailboxConfiguration, signal) {
+  async authorize(url, mailboxConfiguration, signal, report) {
     if (this.#used || !(signal instanceof AbortSignal)) throw Error('phase86-browser-authorization-rejected');
     this.#used = true;
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(170000)]);
@@ -133,15 +133,25 @@ export class Phase86ChromeDriverPin {
         throw Error('phase86-browser-url-rejected');
       }
       await this.#command('/url', {url: target.href}, deadline);
+      report?.('authorization-page-opened');
       const received = await this.#requestPin({
         ...mailboxConfiguration, signal: deadline,
-        requestCode: (mailbox, mailSignal) => this.#submit(email, mailbox, mailSignal),
+        requestCode: async (mailbox, mailSignal) => {
+          report?.('mailbox-ready');
+          await this.#submit(email, mailbox, mailSignal);
+          report?.('email-submitted');
+        },
       });
       if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('phase86-browser-pin-rejected');
+      report?.('matching-pin-parsed');
       await this.#submit(pin, received, deadline);
+      report?.('pin-submitted');
       for (;;) {
         const current = new URL(await this.#command('/url', undefined, deadline));
-        if (current.href === this.#done.href) return;
+        if (current.href === this.#done.href) {
+          report?.('callback-browser-redirect-completed');
+          return;
+        }
         if (current.origin !== this.#authorization.origin &&
             (current.origin !== this.#done.origin || current.pathname !== '/pmcp-oauth/callback')) {
           throw Error('phase86-browser-callback-rejected');

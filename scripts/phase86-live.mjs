@@ -31,7 +31,7 @@ const runnerSecrets = ['PMCP_PHASE86_PREFLIGHT_TOKEN', 'PMCP_PHASE86_GMAIL_ADDRE
 // discarded unexchanged. The preflight compares Cloudflare with the operator-
 // approved snapshot before sign-in and again before the (skipped) exchange.
 // Provider modules load only here, never in dry mode.
-async function runSignin(env, {reader, boundaries, qualify, send} = {}) {
+async function runSignin(env, {reader, boundaries, qualify, send, report} = {}) {
   try {
     const {approvedSnapshot} = await import('./phase86-preflight-snapshot.mjs');
     const {createLivePreflight} = await import('./phase86-live-preflight.mjs');
@@ -41,7 +41,7 @@ async function runSignin(env, {reader, boundaries, qualify, send} = {}) {
     send ??= (await import('../tests/fixtures/phase86-https.mjs')).phase86Https();
     const expected = approvedSnapshot(env);
     const preflight = createLivePreflight(expected, reader({env, approvedVersion:expected.activeVersion}));
-    const result = await qualify({...boundaries({env, preflight, mode:'signin'}), send});
+    const result = await qualify({...boundaries({env, preflight, mode:'signin', ...(report ? {report} : {})}), send});
     if (result?.mode !== 'signin' || result.callback !== 'received' ||
         result.code !== 'discarded-unexchanged' || result.browser !== 'destroyed') {
       return {exitCode:1, message:'phase86-signin-failed'};
@@ -122,7 +122,9 @@ export async function phase86Entry(args, {simulate, project, env = process.env, 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const result = await phase86Entry(process.argv.slice(2));
+  const result = await phase86Entry(process.argv.slice(2), {
+    signin:{report:stage => console.log('phase86-signin-stage: ' + stage)},
+  });
   (result.exitCode === 0 ? console.log : console.error)(result.message);
   process.exitCode = result.exitCode;
 }
