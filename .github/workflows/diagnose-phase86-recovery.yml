@@ -86,6 +86,29 @@ jobs:
             try {
               emails = policyEmails(app);
             } catch {
+              const policies = app.policies;
+              const policy = Array.isArray(policies) ? policies[0] : undefined;
+              const includes = policy?.include;
+              const emailRule = rule => {
+                const email = rule?.email?.email;
+                return Object.keys(rule ?? {}).length === 1 && typeof email === 'string' &&
+                  /^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/.test(email);
+              };
+              const checks = {
+                'exactly one policy': Array.isArray(policies) && policies.length === 1,
+                'Allow decision': policy?.decision === 'allow',
+                'reusable policy': policy?.reusable === true,
+                'precedence one': policy?.precedence === 1,
+                'nonempty includes': Array.isArray(includes) && includes.length > 0,
+                'no requirements': policy?.require?.length === 0,
+                'no exclusions': policy?.exclude?.length === 0,
+                'Gmail-only include rules': Array.isArray(includes) && includes.every(emailRule),
+                'unique includes': Array.isArray(includes) &&
+                  new Set(includes.map(rule => rule?.email?.email)).size === includes.length,
+              };
+              for (const [label, passed] of Object.entries(checks)) {
+                console.log('PMCP policy ' + label + ': ' + (passed ? 'pass' : 'fail'));
+              }
               return 'policy shape rejected';
             }
             return emails.filter(email => mailboxFingerprint(email) === workflowMailboxFingerprint).length === 1
