@@ -1,3 +1,4 @@
+import {mcpRequest} from "./helpers/mcp-request.mjs";
 // Local-only simulated Turso HTTP provider. The actual pinned Session SDK
 // owns serialization, cursor decoding, transaction state and baton handling.
 import assert from "node:assert/strict";
@@ -112,7 +113,7 @@ export async function tursoAcceptance(integrated=false){
    const send=async(method,params,authorized=true)=>{
     const start=wire.length;
     const started=performance.now();
-    const request=new Request(resource,{method:"POST",headers:{Host:"pmcp.example","CF-Connecting-IP":"192.0.2.1","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(authorized?{"Cf-Access-Jwt-Assertion":authorized==="writer"?writer:token}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method,...(params?{params}:{})})});
+    const request=mcpRequest(resource,{jsonrpc:"2.0",id:++id,method,...(params?{params}:{})},{"CF-Connecting-IP":"192.0.2.1",...(authorized?{"Cf-Access-Jwt-Assertion":authorized==="writer"?writer:token}:{})});
     Object.defineProperty(request,"cf",{value:{}});
     const response=await worker.fetch(request,env,authorized&&!edgeDenied?{access:{aud:audience}}:undefined);
     assert.equal(response.headers.get("cache-control"),"no-store");

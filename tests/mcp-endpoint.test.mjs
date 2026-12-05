@@ -1,3 +1,4 @@
+import {mcpRequest} from "./helpers/mcp-request.mjs";
 import packageMetadata from "../package.json" with { type: "json" };
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 import assert from "node:assert/strict";
@@ -23,16 +24,7 @@ test("official MCP HTTP transport advertises original schemas and preserves Mark
   ]) });
   let id = 0;
   const request = async (method, params = {}) => {
-    const response = await endpoint.fetch(new Request("https://pmcp.example/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "pmcp.example",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "MCP-Protocol-Version": "2025-11-25"
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })
-    }), "verified-peer");
+    const response = await endpoint.fetch(mcpRequest("https://pmcp.example/mcp",{ jsonrpc: "2.0", id: ++id, method, params }), "verified-peer");
     assert.equal(response.status, 200);
     const body = await response.text();
     const message = response.headers.get("content-type")?.includes("text/event-stream")

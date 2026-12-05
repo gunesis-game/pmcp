@@ -1,3 +1,4 @@
+import {mcpRequest} from "./helpers/mcp-request.mjs";
 // Local-only fixture. Never deploy this entry point.
 import assert from "node:assert/strict";
 import {tursoAcceptance} from "./worker-turso-fixture.mjs";
@@ -58,7 +59,7 @@ async function acceptance(){
   });
   const send=request=>instance.fetch(request,{},"192.0.2.1");
   let id=0;
-  const call=(token,method="tools/list",params)=>send(new Request(resource,{method:"POST",headers:{Host:"pmcp.example","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method,...(params?{params}:{})})}));
+  const call=(token,method="tools/list",params)=>send(mcpRequest(resource,{jsonrpc:"2.0",id:++id,method,...(params?{params}:{})},{...(token?{Authorization:"Bearer "+token}:{})}));
   const status=async(response,expected)=>{
    assert.equal(response.headers.get("cache-control"),"no-store");
    const body=await response.text();assert.equal(response.status,expected,body);return body;

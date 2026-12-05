@@ -1,3 +1,4 @@
+import {mcpRequest} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OAuthGate } from "../src/security/OAuthGate.ts";
@@ -34,13 +35,8 @@ test("standard OAuth discovery and bearer challenges; protected reads and writes
     { headers: { Host: "pmcp.example", Origin: "https://client.example" } }), "peer");
   assert.equal(discovery.status, 200);
   assert.deepEqual((await discovery.json()).authorization_servers, [issuer]);
-  const call = (token, name = "get_knowledge") => endpoint.fetch(new Request(resource, {
-    method: "POST", headers: { Host: "pmcp.example", "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25",
-      ...(token ? { Authorization: "Bearer " + token } : {}) },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name,
-      arguments: name === "get_knowledge" ? { references: ["secret"] } : { operation: "create", markdown: "# Collection: secret" } } })
-  }), "peer");
+  const call = (token, name = "get_knowledge") => endpoint.fetch(mcpRequest(resource,{ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name,
+      arguments: name === "get_knowledge" ? { references: ["secret"] } : { operation: "create", markdown: "# Collection: secret" } } },{...(token ? { Authorization: "Bearer " + token } : {})}), "peer");
   const denied = await call();
   assert.equal(denied.status, 401);
   assert.match(denied.headers.get("WWW-Authenticate"), /resource_metadata=/);

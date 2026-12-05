@@ -1,3 +1,4 @@
+import {mcpRequest} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {get} from "node:http";
@@ -109,8 +110,7 @@ test("Worker construction and anonymous discovery do not access Turso; authentic
  const consumption=new DatabaseConsumptionBudget({transactions:2,statements:100,returnedRows:1000,affectedRows:100,bytes:1048576});
  const app=PmcpApplication.forWorker({database,consumption,resource,issuer,jwksUri:issuer+"/keys",
    introspection:{endpoint:issuer+"/introspect",clientId:"client",clientSecret:"test"},origins:[]});
- const call=credential=>app.fetch(new Request(resource,{method:"POST",headers:{Host:"pmcp.example","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",...(credential?{Authorization:"Bearer "+credential}:{})},
-  body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})}),"peer");
+ const call=credential=>app.fetch(mcpRequest(resource,{jsonrpc:"2.0",id:1,method:"tools/list"},{...(credential?{Authorization:"Bearer "+credential}:{})}),"peer");
  try{
    assert.deepEqual(modes,[]);
    assert.equal((await app.fetch(new Request("https://pmcp.example/.well-known/oauth-protected-resource/mcp",{headers:{Host:"pmcp.example"}}),"peer")).status,200);

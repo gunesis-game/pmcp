@@ -1,3 +1,4 @@
+import {mcpHeaders} from "./helpers/mcp-request.mjs";
 // Local-only cross-request fixture; no real network or database.
 import assert from "node:assert/strict";
 import {generateKeyPair,exportJWK,SignJWT} from "jose";
@@ -93,7 +94,7 @@ export async function crossRequest(request){
  if(path==="/cross/revoke"){revoked=true;return new Response("revoked");}
  if(path==="/cross/outage"){revoked=false;outage=true;return new Response("outage");}
  assert.ok(["/cross/list","/cross/anonymous","/cross/no-edge","/cross/oversize","/cross/declared","/cross/abort","/cross/pre-abort","/cross/ambiguous","/cross/old-token"].includes(path));
- const headers={Host:"pmcp.example","Content-Type":"application/json",Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25","CF-Connecting-IP":"192.0.2.1",...(path==="/cross/anonymous"?{}:{Authorization:"Bearer "+(path==="/cross/old-token"?oldToken:token)})};
+ const headers=mcpHeaders({"CF-Connecting-IP":"192.0.2.1",...(path==="/cross/anonymous"?{}:{Authorization:"Bearer "+(path==="/cross/old-token"?oldToken:token)})});
  const controller=new AbortController();
  let body=JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"});
  if(path==="/cross/declared")headers["Content-Length"]="262145";

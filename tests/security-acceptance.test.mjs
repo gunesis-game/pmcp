@@ -1,3 +1,4 @@
+import {mcpHeaders} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {request} from "node:http";
@@ -35,10 +36,9 @@ test("signed OAuth credentials enforce authorization and atomic publication thro
   const changes=()=>db.prepare("SELECT total_changes() AS n").get().n;
   let id=0;
   const send=(body,token,headers={})=>new Promise((resolve,reject)=>{
-   const req=request({hostname:"127.0.0.1",port:started.port,path:"/mcp",method:"POST",headers:{
-    Host:"pmcp.example","Content-Type":"application/json","Content-Length":Buffer.byteLength(body),
-    Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25",
-    ...(token?{Authorization:"Bearer "+token}:{}),...headers}},res=>{
+   const req=request({hostname:"127.0.0.1",port:started.port,path:"/mcp",method:"POST",headers:mcpHeaders({"Content-Length":Buffer.byteLength(body),
+    
+    ...(token?{Authorization:"Bearer "+token}:{}),...headers})},res=>{
     let text="";res.setEncoding("utf8");res.on("data",chunk=>text+=chunk);res.on("error",reject);
     res.on("end",()=>resolve({status:res.statusCode,headers:res.headers,text}));
    });

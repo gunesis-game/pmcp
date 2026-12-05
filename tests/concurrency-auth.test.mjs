@@ -1,3 +1,4 @@
+import {mcpRequest} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
@@ -46,12 +47,9 @@ test("MCP endpoint holds principal slot until work settles and rejects parallel 
       return { markdown: "done" };
     }]])
   });
-  const request = () => new Request("https://pmcp.example/mcp", { method: "POST", headers: {
-    Host: "pmcp.example", "Content-Type": "application/json", Accept: "application/json, text/event-stream",
-    "MCP-Protocol-Version": "2025-11-25"
-  }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+  const request = () => mcpRequest("https://pmcp.example/mcp",{ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
     name: "get_knowledge", arguments: { references: ["a"] }
-  } }) });
+  } });
   const first = endpoint.fetch(request(), "peer-a");
   try {
     await ready;

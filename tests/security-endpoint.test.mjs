@@ -1,3 +1,4 @@
+import {mcpHeaders} from "./helpers/mcp-request.mjs";
 import { ConcurrencyLimiter } from "../src/security/ConcurrencyLimiter.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,8 +9,7 @@ import { RateLimiter } from "../src/security/RateLimiter.ts";
 const policy = { ingressPerMinute: 3, ingressGlobalPerMinute: 100, principalPerMinute: 10,
   operations: { write_knowledge: 1 } };
 const request = (headers = {}, body = "{}") => new Request("https://pmcp.example/mcp", {
-  method: "POST", headers: { Host: "pmcp.example", "Content-Type": "application/json",
-    Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25", ...headers }, body
+  method: "POST", headers: mcpHeaders({...headers}), body
 });
 
 test("mandatory security configuration cannot be omitted", () => {

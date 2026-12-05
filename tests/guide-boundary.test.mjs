@@ -1,3 +1,4 @@
+import {mcpRequest} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
@@ -19,7 +20,7 @@ test("guides require OAuth scopes; writes require no prior guide delivery",async
  handlersFor:()=>new Map([["write_guide",()=>{guideCalls++;return {markdown:guide};}],["write_knowledge",()=>{writes++;return {markdown:"written"};}]])
  });
  const call=async(name,token,args={})=>{
-  const response=await endpoint.fetch(new Request("https://pmcp.example/mcp",{method:"POST",headers:{Host:"pmcp.example",Accept:"application/json, text/event-stream","Content-Type":"application/json","MCP-Protocol-Version":"2025-11-25",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({jsonrpc:"2.0",id:++id,method:"tools/call",params:{name,arguments:args}})}),"peer");
+  const response=await endpoint.fetch(mcpRequest("https://pmcp.example/mcp",{jsonrpc:"2.0",id:++id,method:"tools/call",params:{name,arguments:args}},{...(token?{Authorization:"Bearer "+token}:{})}),"peer");
   if(response.status!==200)return {status:response.status};
   const body=await response.text();
   const message=response.headers.get("content-type")?.includes("text/event-stream")?JSON.parse(body.split("\n").find(l=>l.startsWith("data: ")).slice(6)):JSON.parse(body);
