@@ -23,6 +23,7 @@
 | Knowledge model, public boundary, implementation map, budgets, toolchain, SDK and parser decisions | [architecture.md](architecture.md) |
 | Local host, configuration variables, Cloudflare deployment pipeline | [deployment.md](deployment.md) |
 | Path to production: ordered stages, gates and issues | [status.md#path-to-production](status.md#path-to-production) |
+| Running the Phase 86 workflow: setup, tokens, approvals, results (operator procedures) | [phase-86-operator-manual.md](phase-86-operator-manual.md) |
 | OAuth revocation acceptance (Phase 86, active) | [records/phase-86-89-oauth-revocation.md](records/phase-86-89-oauth-revocation.md), [#5](https://github.com/gunesis-game/pmcp/issues/5), live workflow [#20](https://github.com/gunesis-game/pmcp/issues/20), decisions [#21](https://github.com/gunesis-game/pmcp/issues/21) |
 | Why something was decided; historical evidence | [records/README.md](records/README.md) via [decisions.md](decisions.md) |
 | Contract acceptance cases and tests | [tests/fixtures/contract-cases.md](../tests/fixtures/contract-cases.md), [tests/](../tests/) |

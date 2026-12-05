@@ -1,0 +1,94 @@
+# Phase 86 operator manual
+
+> [Docs map](README.md) · [Decision register](decisions.md) · [Per-identity record](records/phase-86-per-identity-revocation-2026-12-05.md)
+
+What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
+
+**Current state (2026-12-05):** `dry` and `credentials` work. `signin` and `live` are still refused by the workflow until the build in [#20](https://github.com/gunesis-game/pmcp/issues/20) is finished; steps marked *(when enabled)* do not work yet.
+
+## At a glance
+
+| Mode | What it does | Contacts Cloudflare or Gmail | Your approvals |
+| --- | --- | --- | --- |
+| `dry` | Synthetic rehearsal; records a dry evidence note | No | None |
+| `credentials` | Checks the Gmail secrets are present and well-formed | No | 1 environment review |
+| `signin` *(when enabled)* | Signs in once as the workflow identity and discards the code unused | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
+| `live` *(when enabled)* | Full S1–S6 revocation run | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
+
+You never need the Cloudflare dashboard during a run. You need it only to create or rotate the two Cloudflare tokens below.
+
+## One-time setup
+
+Already done:
+- GitHub environment `phase86-live`: deployments from `main` only, you (`gunesis-game-owner`) as required reviewer, self-review allowed. Keep "Prevent self-review" **off**, or you cannot approve your own runs.
+- Environment secrets `PMCP_GMAIL_ADDRESS` and `PMCP_GMAIL_APP_PASSWORD` for the workflow identity's mailbox.
+
+Still to do, once:
+
+1. **Create the read-only preflight token** ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#phase-86-preflight-read-credential--2026-12-05)). Cloudflare dashboard → My Profile → API Tokens → Create Token → Custom token:
+   - Permissions, all **Read**, for the PMCP account only: *Workers Scripts*, *Access: Apps and Policies*, *Access: Identity Providers*.
+   - No write permission of any kind.
+   - Copy the token straight into GitHub (next step). Do not paste it into chat, an issue or a file.
+2. **Store it** in GitHub → Settings → Environments → `phase86-live` → Environment secrets → `PMCP_PHASE86_PREFLIGHT_TOKEN`. Not as a repository secret.
+3. **Check the workflow identity's admission** in the PMCP Access application's Allow policy: it lists both admitted Gmail addresses, and no other Access application admits the workflow identity ([why](records/phase-86-per-identity-revocation-2026-12-05.md#per-identity-s1s3-decision--2026-12-05)). The preflight checks this on every run and stops if it is wrong.
+
+Rotate the preflight token when it nears expiry: create a new one, replace the secret, delete the old token.
+
+## Before each `signin` or `live` run *(when enabled)*
+
+1. **Approve the run** in a comment on [#5](https://github.com/gunesis-game/pmcp/issues/5) (or tell the agent in chat, who records it). Each genuine run needs its own approval.
+2. **Rotate the recovery credential** (D3, [decision](records/phase-86-per-identity-revocation-2026-12-05.md#per-identity-s1s3-decision--2026-12-05)). Create a new Cloudflare API token:
+   - *Individual Access App Admin*, restricted to the PMCP Access application only.
+   - *Access: Organizations Write* and *Access: Users Read*, for the PMCP account.
+   - Expiry: the end of the day of the run.
+   - Store it as the `phase86-live` environment secret `PMCP_PHASE86_RECOVERY_TOKEN`, replacing the old value, and delete the previous token in Cloudflare.
+
+   Only the Linux recovery runner receives this token. The live Windows runner never does.
+3. Nothing else. There are no values to copy from Cloudflare; the run reads them itself.
+
+## Running the workflow
+
+GitHub → Actions → **E2E · Cloudflare OAuth revocation** → Run workflow → branch `main` → choose the mode → Run.
+
+The run refuses to start unless `main` is unchanged since dispatch and CI passed for that exact commit. If you pushed in between, wait for CI and dispatch again.
+
+### `dry`
+No approvals. Green means the synthetic rehearsal passed and its evidence note was recorded.
+
+### `credentials`
+Approve the one `phase86-live` review when GitHub asks (the yellow **Review deployments** button on the run page). Green means both Gmail secrets are present and well-formed. Nothing is sent to Gmail.
+
+### `signin` and `live` *(when enabled)*
+
+1. **First review — let the preflight read Cloudflare.** Approve the `phase86-live` review for the preflight job.
+2. **Read the run summary.** The preflight job lists what it found, without email addresses ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#per-run-approved-preflight-snapshot--2026-12-05)):
+   - the active Worker version and when it was deployed;
+   - how many identities PMCP admits, and their fingerprints;
+   - whether the workflow identity is one of them, and whether any other Access application admits it;
+   - the activation gate (`PMCP_FREE_TIER_VERIFIED` must be `false`), callbacks, and workers.dev/preview settings.
+
+   Anything unexpected is flagged. If nothing is flagged and the version is the one you expect, continue. If something is flagged, reject the review and investigate.
+3. **Second review — approve the snapshot.** Approve the `phase86-live` review for the live and recovery jobs. This approval makes the summary's values the approved ones. The live runner checks Cloudflare against them before sign-in and again before the code exchange, and stops on any change.
+4. **Wait.** Do not re-run, cancel or approve anything else. A `live` run takes up to about 20 minutes. Never use **Re-run jobs**: only attempt 1 is accepted, and a re-run is refused.
+
+## Reading the result
+
+| You see | Meaning | What to do |
+| --- | --- | --- |
+| All jobs green | The run passed its checks | Tell the agent; it reviews the evidence before anything is recorded as accepted |
+| Preflight failed | Cloudflare or GitHub state differed from what is required | Read the summary; fix the state or ask the agent. Nothing was signed in |
+| Live job failed on timing | The revocation acknowledgement or a probe missed its time window | A demonstrated timing blocker, not a reason to retry ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#controller-revocation-request-channel--2026-12-05)). Tell the agent |
+| Recovery job ran *Revoke when controller cleanup is unconfirmed* | The controller could not confirm cleanup, so recovery revoked independently | Check that step's result and tell the agent before any further run |
+| Recovery revoke failed | Tokens may still be valid | Treat as urgent: tell the agent; containment is app-wide token revocation |
+
+## After each run
+
+1. Delete the recovery token in Cloudflare if it has not expired yet.
+2. Leave the preflight token in place.
+3. Do not start another `signin` or `live` run without a new approval.
+
+## What you never need to do
+
+- Visit the Cloudflare dashboard during a run, or copy values from it.
+- Paste any token, password or PIN into chat, issues or files.
+- Change `PMCP_FREE_TIER_VERIFIED`, the activation gates or the Access callbacks for a run.
