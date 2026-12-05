@@ -44,7 +44,10 @@ jobs:
           git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
           git notes --ref=ci-evidence show "$GITHUB_SHA" | node scripts/phase86-ci-note.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY"
   live:
-    name: Windows dry entry
+    name: Windows Phase 86 controller
+    permissions:
+      contents: read
+      actions: read
     outputs:
       dry_status: ${{ steps.execute.outputs.dry_status }}
     needs: preflight
@@ -63,7 +66,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: ./scripts/ci/require-phase86-main.ps1
+      - name: Require independent recovery before sign-in
+        if: inputs.mode == 'signin' || inputs.mode == 'live'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PMCP_PHASE86_RECOVERY_MODE: ${{ inputs.mode }}
+        shell: pwsh
+        run: node scripts/phase86-recovery-job.mjs wait-for-arm
       - name: Execute synthetic entry only
+        if: inputs.mode == 'dry'
         id: execute
         shell: pwsh
         run: |
@@ -71,6 +82,10 @@ jobs:
           $status = @(node scripts/phase86-live.mjs dry)
           if ($LASTEXITCODE -ne 0 -or $status.Count -ne 1 -or $status[0] -cne 'phase86-dry-pass') { throw 'Dry entry rejected.' }
           'dry_status=phase86-dry-pass' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Confirm clean Phase 86 completion
+        if: (inputs.mode == 'signin' || inputs.mode == 'live') && steps.execute-live.outputs.clean_completion == 'phase86-clean-complete'
+        shell: pwsh
+        run: Write-Output 'phase86-clean-complete'
   credentials:
     name: Protected Gmail credential binding
     needs: preflight
@@ -97,6 +112,50 @@ jobs:
           PMCP_PHASE86_GMAIL_APP_PASSWORD: ${{ secrets.PMCP_GMAIL_APP_PASSWORD }}
         shell: pwsh
         run: node scripts/phase86-live.mjs credentials
+  recovery:
+    name: Phase 86 independent recovery
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (inputs.mode == 'signin' || inputs.mode == 'live')
+    permissions:
+      contents: read
+      actions: read
+    environment: phase86-live
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PMCP_PHASE86_RECOVERY_MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install verified native Node.js release
+        shell: bash
+        run: bash scripts/ci/install-linux-node.sh
+      - name: Require the authorized checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(node --version)" = v26.13.1
+      - name: Arm app-scoped recovery
+        env:
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs arm
+      - name: Observe controller completion
+        id: observe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs watch
+      - name: Revoke when controller cleanup is unconfirmed
+        if: steps.observe.outputs.recovery == 'required'
+        env:
+          PMCP_PHASE86_RECOVERY_REQUIRED: ${{ steps.observe.outputs.recovery }}
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs revoke
   evidence:
     needs: [preflight, live]
     if: github.ref == 'refs/heads/main' && inputs.mode == 'dry' && needs.live.result == 'success'
@@ -134,7 +193,7 @@ jobs:
           echo 'Recorded synthetic-only Phase 86 dry evidence.'
   cleanup-git-workflow-history:
     name: cleanup git workflow history
-    needs: [preflight, live, credentials, evidence]
+    needs: [preflight, live, credentials, recovery, evidence]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     permissions:
       actions: write
