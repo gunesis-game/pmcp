@@ -9,3 +9,22 @@ toolchain: node v26.13.1, pnpm 12.24.0
 tests: tests 401, pass 401, fail 0, cancelled 0, skipped 0, todo 0
 audit (high): No known vulnerabilities found
 passed stages: build, unit tests, Linux integration tests, Windows integration tests
+
+PMCP Phase 86 dry evidence v1
+commit: 1cdc9bec39692896f424d84fdbae9b5c608fcd61
+ref: refs/heads/main
+event: workflow_dispatch
+workflow: E2E · Cloudflare OAuth revocation
+run: https://github.com/gunesis-game/pmcp/actions/runs/47537804449 (attempt 1)
+mode: synthetic-only
+authorization: not-used
+outcome: simulated-pass
+provider-contact: none
+cleanup: synthetic revocation and destruction passed
+live-acceptance: pending
+S1: pending
+S2: pending
+S3: pending
+S4: pending
+S5: pending
+S6: pending
