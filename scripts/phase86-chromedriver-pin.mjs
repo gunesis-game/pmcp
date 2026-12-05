@@ -191,6 +191,7 @@ export class Phase86ChromeDriverPin {
   #authorization;
   #done;
   #accessAuthorized;
+  #accessConsent;
   #requestPin;
   #used = false;
   #correlate;
@@ -208,6 +209,8 @@ export class Phase86ChromeDriverPin {
     this.#done = new URL('/pmcp-oauth/done', syntheticOrigin ?? redirect);
     // Cloudflare Access sets the application cookie here before continuing the OAuth flow.
     this.#accessAuthorized = syntheticOrigin ? null : new URL('/cdn-cgi/access/authorized', resourceOrigin);
+    // Managed OAuth then shows its consent screen on the application domain (run 47580862795).
+    this.#accessConsent = syntheticOrigin ? null : new URL('/cdn-cgi/access/oauth/consent', resourceOrigin);
     this.#correlate = syntheticOrigin === undefined;
     this.#requestPin = syntheticOrigin ? requestPin : input => new Phase86GmailPin().request(input);
   }
@@ -320,11 +323,11 @@ export class Phase86ChromeDriverPin {
       if (this.#correlate) report?.('pin-email-request-matched');
       await this.#submit(pin, received, deadline, report, expectedNonce);
       report?.('pin-submitted');
-      let callbackObserved = false, accessAuthorizedObserved = false;
+      let callbackObserved = false, accessAuthorizedObserved = false, accessConsentObserved = false;
       let consentApproved = false, consentDescribed = false, consentSince = 0, consentHref, approvedHref;
       let reopened = false;
       const consentPages = this.#accessAuthorized && [[this.#accessAuthorized.origin, this.#accessAuthorized.pathname],
-        [this.#authorization.origin, '/cdn-cgi/access/']];
+        [this.#accessConsent.origin, this.#accessConsent.pathname], [this.#authorization.origin, '/cdn-cgi/access/']];
       const resourceHost = this.#accessAuthorized?.hostname;
       for (;;) {
         let current;
@@ -414,6 +417,11 @@ export class Phase86ChromeDriverPin {
             current.pathname === this.#accessAuthorized.pathname) {
           if (!accessAuthorizedObserved) report?.('pin-redirect-pmcp-access-authorized');
           accessAuthorizedObserved = true;
+        } else if (this.#accessConsent && current.origin === this.#accessConsent.origin &&
+            current.pathname === this.#accessConsent.pathname) {
+          // Only this exact page waits here; the strict consent check above decides whether it is approved.
+          if (!accessConsentObserved) report?.('pin-redirect-pmcp-access-consent');
+          accessConsentObserved = true;
         } else if (current.origin !== this.#authorization.origin) {
           if (current.origin !== this.#done.origin || current.pathname !== '/pmcp-oauth/callback') {
             report?.(current.origin === this.#done.origin
