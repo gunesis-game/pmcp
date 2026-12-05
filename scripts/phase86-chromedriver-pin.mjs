@@ -18,20 +18,20 @@ function accessForm(origin, selector, value) {
     getComputedStyle(element).visibility === 'visible';
   const fields = [...document.querySelectorAll(selector)].filter(visible);
   if (fields.length === 0) return 'waiting';
-  if (fields.length !== 1) return 'unsafe-form';
+  if (fields.length !== 1) return 'field-count';
   const field = fields[0];
   const form = field.form;
-  if (!form || field.readOnly) return 'unsafe-form';
+  if (!form || field.readOnly) return 'field-form';
   const action = new URL(form.action);
   const buttons = [...form.elements].filter(element => element.type === 'submit' && visible(element));
   const [button] = buttons;
-  if (form.method !== 'post' || action.origin !== origin || action.username || action.password ||
-      !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname) ||
-      (form.target && form.target !== '_self') || buttons.length !== 1 ||
-      ['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
-        .some(attribute => button.hasAttribute(attribute))) {
-    return 'unsafe-form';
-  }
+  if (form.method !== 'post') return 'method';
+  if (action.origin !== origin || action.username || action.password) return 'action-origin';
+  if (!/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) return 'action-path';
+  if (form.target && form.target !== '_self') return 'target';
+  if (buttons.length !== 1) return 'submit-count';
+  if (['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
+    .some(attribute => button.hasAttribute(attribute))) return 'submit-override';
   if (value === null) return 'ready';
   field.value = value;
   try {
@@ -120,7 +120,9 @@ export class Phase86ChromeDriverPin {
       }
       if (status === 'ready') break;
       if (status !== 'waiting') {
-        report?.(status === 'wrong-page' ? 'pin-form-page-rejected' : 'pin-form-rejected');
+        const guards = new Set(['field-count', 'field-form', 'method', 'action-origin', 'action-path', 'target', 'submit-count', 'submit-override']);
+        if (guards.has(status)) report?.('pin-form-rejected-' + status);
+        else report?.(status === 'wrong-page' ? 'pin-form-page-rejected' : 'pin-form-rejected');
         throw Error('phase86-browser-form-rejected');
       }
       if (signal.aborted) {
