@@ -121,3 +121,11 @@ Operator direction (verbatim): "Use the CloudFlare mcp", then "Try the new MCP I
 - **Login method:** the only identity provider is type `cloudflare` (sign in with a Cloudflare account), with `restrict_to_account_members` true; the application's `allowed_idps` is empty, so that provider applies. This answers the login-method question in #21: unattended fresh sign-in means automating a Cloudflare account login.
 - **Previously unobserved setting:** the Access application's CORS settings allow all origins, headers and methods. This is an observation for production acceptance (#7), not an assessment.
 
+### AI agent GitHub account decision — 2026-12-05
+
+Context: another AI agent reported that its GitHub connector is authenticated as the operator's account `gunesis-game-owner`, and stopped because the [AI agent commit identity decision](#ai-agent-commit-identity-decision--2026-12-05) prohibited GitHub writes under the operator's identity. Claude then checked its own session: the gh CLI is also authenticated as `gunesis-game-owner`. Claude's commits that day were authored `Claude <noreply@anthropic.com>`, but its pushes, the creation of issues #20 and #21, the edits to #5, #7, #8 and #21, and its comments on #5, #7, #15, #18 and #19 were recorded by GitHub under the operator's account.
+
+Operator direction (verbatim): "Update the documentation continue as you were with using gunesis-game-owner, the documentation should reflect this for other agents as well".
+
+Decision: AI agents may perform GitHub operations (pushes, issues, comments, edits, CI checks) through the connected `gunesis-game-owner` account that their GitHub integration provides. Git commits remain authored and committed under the agent's own identity, never the operator's name or email. This amends the earlier commit identity decision for GitHub operations only; the binding rule is in [directives — AI agent commit identity](../directives.md#ai-agent-commit-identity). The listed actions of 2026-12-05 are covered by this decision.
+

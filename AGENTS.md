@@ -10,7 +10,9 @@ This file tells an AI agent where to look. It adds no rules of its own: the bind
 4. Check [docs/status.md](docs/status.md) and read the GitHub issues it links, through your GitHub tool, before proposing work, so you do not repeat accepted or exhausted investigations.
 5. Follow the [path to production](docs/status.md#path-to-production): work the current stage's issue; do not start a stage before the previous one has passed.
 
-Never: commit, push or edit GitHub as the operator — always act under your own identity ([rule](docs/directives.md#ai-agent-commit-identity)); contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
+Identity: author and commit as yourself, never with the operator's name or email; push and edit issues through the connected `gunesis-game-owner` account your GitHub integration uses, which is approved ([rule](docs/directives.md#ai-agent-commit-identity)).
+
+Never: contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
 
 ## Find the right document
 

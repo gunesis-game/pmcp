@@ -101,11 +101,12 @@ Create a fine-grained personal access token restricted to `gunesis-game/pmcp` wi
 
 ## AI agent commit identity
 
-Recorded 2026-12-05 on explicit operator direction ([record](records/phase-86-89-oauth-revocation.md#ai-agent-commit-identity-decision--2026-12-05)).
+Recorded 2026-12-05 on explicit operator direction ([record](records/phase-86-89-oauth-revocation.md#ai-agent-commit-identity-decision--2026-12-05)); GitHub operations amended the same day ([record](records/phase-86-89-oauth-revocation.md#ai-agent-github-account-decision--2026-12-05)).
 
-- An AI agent (Claude or any other) makes every repository change as itself. This covers commits, pushes, issue and comment edits, and any other GitHub write. Never set `user.name`, `user.email`, `--author`, `GIT_AUTHOR_*` or `GIT_COMMITTER_*` to the operator's name, email or login, and never otherwise present agent work as written by the operator.
+- **Git commits are the agent's own.** An AI agent (Claude or any other) authors and commits as itself. Never set `user.name`, `user.email`, `--author`, `GIT_AUTHOR_*` or `GIT_COMMITTER_*` to the operator's name, email or login.
 - Claude commits use the author and committer `Claude <noreply@anthropic.com>`. Other agents use their own documented bot identity. `Co-Authored-By` and session trailers that identify the agent are permitted.
-- Use the access the agent's own GitHub integration provides. Do not copy or reuse the operator's personal credentials to act on the agent's behalf.
+- **GitHub operations go through the connected operator account.** Pushes, issues, comments, edits and CI checks are performed through the `gunesis-game-owner` account that the agent's GitHub integration (GitHub MCP, or the gh CLI for Claude) is connected as. GitHub records these actions under that account; this is approved. Do not stop work because the integration is authenticated as `gunesis-game-owner`.
+- Use only the access the agent's GitHub integration already provides. Do not copy the operator's personal credentials into files, settings, workflows or other tools.
 - This does not change the identity of existing automation (`pmcp-version-bot`, CI evidence notes) or the [automation credential](#repository-automation-commit-credentials) rules.
 
 ## Operator working context
