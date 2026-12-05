@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Phase86GmailImap} from './phase86-gmail-imap.mjs';
+import {normalizeGmailCredentials} from './phase86-gmail-credentials.mjs';
 
 const sender = 'noreply@notify.cloudflare.com';
 const maxMessages = 16;
@@ -113,10 +114,8 @@ async function requestWithinDeadline(requestCode, mailbox, signal) {
 export class Phase86GmailPin {
   async request({mailbox, appPassword, mailboxFingerprint, subject, requestCode, signal},
     {openSocket, pollMs = 2000, timeoutMs = 90_000} = {}) {
-    const password = typeof appPassword === 'string' ? appPassword.replace(/ /g, '') : '';
-    if (typeof mailbox !== 'string' || !/^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/.test(mailbox) ||
-        !/^[a-z]{16}$/.test(password) ||
-        createHash('sha256').update(mailbox).digest('hex') !== mailboxFingerprint ||
+    const credentials = normalizeGmailCredentials(mailbox, appPassword);
+    if (createHash('sha256').update(credentials.mailbox).digest('hex') !== mailboxFingerprint ||
         typeof subject !== 'string' || !/^Login code for [\x21-\x7e][\x20-\x7e]{0,199}$/.test(subject) ||
         typeof requestCode !== 'function' || !(signal instanceof AbortSignal) ||
         !Number.isInteger(pollMs) || pollMs < 1 || pollMs > 5000 ||
@@ -129,7 +128,7 @@ export class Phase86GmailPin {
     try {
       deadline.throwIfAborted();
       imap = new Phase86GmailImap(deadline, openSocket);
-      const watermark = await imap.examine(mailbox, password);
+      const watermark = await imap.examine(credentials.mailbox, credentials.appPassword);
       const requestedAt = Math.floor(Date.now() / 1000) * 1000;
       await requestWithinDeadline(requestCode, mailbox, deadline);
       const inspected = new Set();

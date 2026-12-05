@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Execution mode (only dry is implemented)
+        description: Dry rehearsal or protected credential check
         required: true
         default: dry
         type: choice
-        options: [dry, signin, live]
+        options: [dry, credentials, signin, live]
 permissions:
   contents: read
 concurrency:
@@ -21,13 +21,16 @@ jobs:
       MODE: ${{ inputs.mode }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Require manual main dry execution
+      - name: Require manual main execution and a qualified mode
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF" = refs/heads/main
-          test "$MODE" = dry || { echo 'Live boundaries not qualified.'; exit 2; }
+          case "$MODE" in
+            dry|credentials) ;;
+            *) echo 'Live boundaries not qualified.'; exit 2 ;;
+          esac
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           test "$current" = "$GITHUB_SHA"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -55,21 +58,45 @@ jobs:
       - name: Install checksum-verified pinned Node
         shell: pwsh
         run: ./scripts/ci/install-windows-node.ps1
-      - name: Execute synthetic entry only
-        id: execute
+      - name: Recheck checked-out main
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
+        run: ./scripts/ci/require-phase86-main.ps1
+      - name: Execute synthetic entry only
+        id: execute
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((node --version) -cne 'v26.13.1') { throw 'Node version mismatch.' }
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Checkout mismatch.' }
-          $current = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha
-          if ($LASTEXITCODE -ne 0 -or $current -cne $env:GITHUB_SHA) { throw 'Main drift.' }
-          Remove-Item Env:GH_TOKEN
           $status = @(node scripts/phase86-live.mjs dry)
           if ($LASTEXITCODE -ne 0 -or $status.Count -ne 1 -or $status[0] -cne 'phase86-dry-pass') { throw 'Dry entry rejected.' }
           'dry_status=phase86-dry-pass' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+  credentials:
+    name: Protected Gmail credential binding
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'credentials'
+    environment: phase86-live
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install checksum-verified pinned Node
+        shell: pwsh
+        run: ./scripts/ci/install-windows-node.ps1
+      - name: Recheck main after environment review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: ./scripts/ci/require-phase86-main.ps1
+      - name: Check credential format without provider contact
+        env:
+          PMCP_PHASE86_GMAIL_ADDRESS: ${{ secrets.PMCP_GMAIL_ADDRESS }}
+          PMCP_PHASE86_GMAIL_APP_PASSWORD: ${{ secrets.PMCP_GMAIL_APP_PASSWORD }}
+        shell: pwsh
+        run: node scripts/phase86-live.mjs credentials
   evidence:
     needs: [preflight, live]
     if: github.ref == 'refs/heads/main' && inputs.mode == 'dry' && needs.live.result == 'success'
@@ -107,7 +134,7 @@ jobs:
           echo 'Recorded synthetic-only Phase 86 dry evidence.'
   cleanup-git-workflow-history:
     name: cleanup git workflow history
-    needs: [preflight, live, evidence]
+    needs: [preflight, live, credentials, evidence]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     permissions:
       actions: write
