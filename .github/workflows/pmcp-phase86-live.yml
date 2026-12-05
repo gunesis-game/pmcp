@@ -1,0 +1,84 @@
+name: PMCP Phase 86 manual acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Execution mode (only dry is implemented)
+        required: true
+        default: dry
+        type: choice
+        options: [dry, signin, live]
+permissions:
+  contents: read
+concurrency:
+  group: pmcp-phase86-live
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MODE: ${{ inputs.mode }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require manual main dry execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$MODE" = dry || { echo 'Live boundaries not qualified.'; exit 2; }
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test "$current" = "$GITHUB_SHA"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Require exact ordinary CI evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
+          git notes --ref=ci-evidence show "$GITHUB_SHA" | grep -Fx "commit: $GITHUB_SHA" > /dev/null
+  live:
+    name: Windows dry entry
+    needs: preflight
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'dry'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install checksum-verified pinned Node
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://nodejs.org/dist/v26.13.1/'
+          $name = 'node-v26.13.1-win-x64.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'pmcp-phase86-node'
+          $null = New-Item -ItemType Directory -Path $dir
+          Invoke-WebRequest -Uri ($base + 'SHASUMS256.txt') -OutFile (Join-Path $dir 'SHASUMS256.txt')
+          $matches = @(Get-Content (Join-Path $dir 'SHASUMS256.txt') | Where-Object { $_ -match ('^[a-f0-9]{64}  ' + [regex]::Escape($name) + '$') })
+          if ($matches.Count -ne 1) { throw 'Node checksum unavailable.' }
+          $expected = $matches[0].Substring(0,64)
+          $archive = Join-Path $dir $name
+          Invoke-WebRequest -Uri ($base + $name) -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -cne $expected) { throw 'Node checksum mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dir
+          Join-Path $dir 'node-v26.13.1-win-x64' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Execute synthetic entry only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((node --version) -cne 'v26.13.1') { throw 'Node version mismatch.' }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Checkout mismatch.' }
+          node scripts/phase86-live.mjs dry
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  cleanup-git-workflow-history:
+    name: cleanup git workflow history
+    needs: [preflight, live]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    permissions:
+      actions: write
+    uses: ./.github/workflows/cleanup-git-workflow-history.yml

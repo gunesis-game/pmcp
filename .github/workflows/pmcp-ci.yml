@@ -163,7 +163,7 @@ jobs:
             "toolchain: node "+process.version+", pnpm "+execFileSync("pnpm",["--version"],{encoding:"utf8"}).trim(),
             "tests: "+["tests","pass","fail","cancelled","skipped","todo"].map(key=>key+" "+counts[key]).join(", "),
             "audit (high): "+auditLine,
-            "passed steps: Windows synthetic OAuth checks, frozen install, dependency audit, Wrangler start, Turso SDK transport audit, tests, native browser acceptance, local Worker smoke, local authenticated Worker acceptance, production dry run, dependency files unchanged"
+            "passed steps: Windows synthetic OAuth checks, frozen install, dependency audit, Wrangler start, Turso SDK transport audit, tests, local Worker smoke, local authenticated Worker acceptance, production dry run, dependency files unchanged"
           ].join("\n"));
           JS
           cat "$note"
