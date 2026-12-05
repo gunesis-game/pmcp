@@ -322,6 +322,7 @@ export class Phase86ChromeDriverPin {
       report?.('pin-submitted');
       let callbackObserved = false, accessAuthorizedObserved = false;
       let consentApproved = false, consentDescribed = false, consentSince = 0, consentHref, approvedHref;
+      let reopened = false;
       const consentPages = this.#accessAuthorized && [[this.#accessAuthorized.origin, this.#accessAuthorized.pathname],
         [this.#authorization.origin, '/cdn-cgi/access/']];
       const resourceHost = this.#accessAuthorized?.hostname;
@@ -335,6 +336,12 @@ export class Phase86ChromeDriverPin {
             if (outcome === 'code-used') report('pin-redirect-cloudflare-code-used');
             if (outcome === 'rejected') report('pin-redirect-cloudflare-rejected');
             if (outcome === 'code-used' || outcome === 'rejected') break;
+          }
+          if (reopened && current.origin === this.#authorization.origin &&
+              /^\/cdn-cgi\/access\/login(?:\/|$)/.test(current.pathname)) {
+            // The reopened authorization must use the existing Access session; never request a second PIN.
+            report?.('authorization-reopen-login-required');
+            throw Error('phase86-browser-reopen-rejected');
           }
           if (consentPages && !consentApproved) {
             let consent = await this.#command('/execute/sync',
@@ -368,6 +375,19 @@ export class Phase86ChromeDriverPin {
               consentApproved = true;
               approvedHref = current.href;
               report?.('consent-approved');
+            } else if (state === 'none' && current.origin === this.#accessAuthorized.origin &&
+                current.pathname === this.#accessAuthorized.pathname && consent.page?.includes('status-4xx')) {
+              // Access completed sign-in on the team domain but rejected the application-domain hop.
+              // Reopen the same authorization URL once so Access issues the code from that session.
+              describe();
+              if (reopened) {
+                report?.('authorization-reopen-rejected');
+                throw Error('phase86-browser-reopen-rejected');
+              }
+              reopened = true;
+              report?.('authorization-reopened');
+              await this.#command('/url', {url: target.href}, deadline);
+              continue;
             } else if (state === 'none' && Date.now() - consentSince >= consentDescribeMs) {
               describe();
             }
@@ -382,7 +402,7 @@ export class Phase86ChromeDriverPin {
             }
           }
         } catch (error) {
-          if (/^phase86-browser-consent-/.test(error?.message)) throw error;
+          if (/^phase86-browser-(?:consent|reopen)-/.test(error?.message)) throw error;
           report?.(deadline.aborted ? 'pin-redirect-deadline-exceeded' : 'pin-redirect-command-failed');
           throw error;
         }
