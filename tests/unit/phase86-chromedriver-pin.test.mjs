@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {test} from 'node:test';
+import {Phase86ChromeDriverPin} from '../../scripts/phase86-chromedriver-pin.mjs';
+
+const session = 'a'.repeat(32);
+const origin = 'http://127.0.0.1:4321';
+const authorization = origin + '/cdn-cgi/access/oauth/authorization?fixture=phase86';
+const done = origin + '/pmcp-oauth/done';
+
+// A fake WebDriver session: forms are always ready and submit, and reading the URL after the
+// PIN fails `failures` times with the given WebDriver error before the callback page is reached.
+async function driver(failures, error = 'javascript error') {
+  const commands = [];
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
+    const path = request.url.slice(('/session/' + session).length);
+    commands.push(request.method + ' ' + path);
+    const send = (status, value) => {
+      response.writeHead(status, {'Content-Type':'application/json'}).end(JSON.stringify({value}));
+    };
+    if (path === '/url' && request.method === 'POST') return send(200, null);
+    if (path === '/url') {
+      if (failures-- > 0) return send(500, {error, message:'fixture', stacktrace:''});
+      return send(200, done);
+    }
+    if (path === '/execute/sync' && body.script.includes('function accessForm')) {
+      if (body.args[2] === null) return send(200, 'ready');
+      return send(200, 'submitted');
+    }
+    if (path === '/execute/sync' && body.script.includes('function pinPageOutcome')) return send(200, 'waiting');
+    send(404, {error:'unknown command'});
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return {port:server.address().port, commands, close:() => server.close()};
+}
+
+async function signIn(fake) {
+  const reports = [];
+  const pin = new Phase86ChromeDriverPin({
+    port:fake.port, session, syntheticOrigin:origin,
+    requestPin:async ({requestCode, signal}) => {
+      await requestCode('phase86.fixture@gmail.com', signal);
+      return '102938';
+    },
+  });
+  try {
+    await pin.authorize(authorization, {}, AbortSignal.timeout(20000), label => reports.push(label));
+    return {reports};
+  } catch (error) {
+    return {reports, error:error.message};
+  } finally {
+    fake.close();
+  }
+}
+
+test('transient WebDriver failures after the PIN are retried and labelled', async () => {
+  const {reports, error} = await signIn(await driver(2));
+  assert.equal(error, undefined);
+  assert.deepEqual(reports.filter(label => label.startsWith('pin-redirect-')),
+    ['pin-redirect-driver-javascript-error', 'pin-redirect-command-retried']);
+  assert.equal(reports.at(-1), 'callback-browser-redirect-completed');
+});
+
+test('persistent WebDriver failures after the PIN stop the sign-in with the error type', async () => {
+  const fake = await driver(100, 'no such window');
+  const {reports, error} = await signIn(fake);
+  assert.equal(error, 'phase86-browser-authorization-failed');
+  assert.deepEqual(reports.filter(label => label.startsWith('pin-redirect-')),
+    ['pin-redirect-driver-no-such-window', 'pin-redirect-command-retried', 'pin-redirect-command-failed']);
+  // One first attempt plus five retries, then no further reads.
+  assert.equal(fake.commands.filter(command => command === 'GET /url').length, 6);
+});
+
+test('unrecognised WebDriver errors are reported as other', async () => {
+  const {reports, error} = await signIn(await driver(1, 'made up'));
+  assert.equal(error, undefined);
+  assert.ok(reports.includes('pin-redirect-driver-other'));
+});

@@ -4,6 +4,14 @@ import {oauth, redirect, resource} from '../tests/fixtures/phase86-client-wire.m
 import {Phase86GmailPin} from './phase86-gmail-pin.mjs';
 
 const maxDriverResponse = 32 * 1024;
+// WebDriver error codes reported as fixed labels; anything else is 'other'.
+const driverErrors = new Map([['javascript error', 'javascript-error'], ['no such window', 'no-such-window'],
+  ['no such frame', 'no-such-frame'], ['no such execution context', 'no-such-execution-context'],
+  ['script timeout', 'script-timeout'], ['timeout', 'timeout'], ['unexpected alert open', 'unexpected-alert'],
+  ['invalid session id', 'invalid-session'], ['unknown error', 'unknown-error']]);
+// After the PIN, read-only checks can race a page unload (run 47582617033): retry them, never a navigation or approval.
+const redirectRetries = 5;
+const redirectRetryMs = 250;
 const resourceOrigin = new URL(resource).origin;
 
 function unexpectedRedirectLabel(url) {
@@ -155,7 +163,11 @@ const consentDescribeMs = 5000;
 function driverCommand(port, session, path, body, signal) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const failed = () => reject(Error('phase86-browser-command-failed'));
+    const failed = (kind = 'transport') => {
+      const error = Error('phase86-browser-command-failed');
+      error.driverError = kind;
+      reject(error);
+    };
     const outbound = request({
       host: '127.0.0.1', port, path: '/session/' + session + path,
       method: payload === undefined ? 'GET' : 'POST', agent: false,
@@ -166,7 +178,7 @@ function driverCommand(port, session, path, body, signal) {
     }, response => {
       const chunks = [];
       let size = 0;
-      response.on('error', failed);
+      response.on('error', () => failed());
       response.on('data', chunk => {
         size += chunk.length;
         if (size > maxDriverResponse) {
@@ -179,14 +191,16 @@ function driverCommand(port, session, path, body, signal) {
       response.on('end', () => {
         try {
           const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (response.statusCode !== 200 || !Object.hasOwn(result, 'value')) return failed();
+          if (response.statusCode !== 200 || !Object.hasOwn(result, 'value')) {
+            return failed(driverErrors.get(result?.value?.error) ?? 'other');
+          }
           resolve(result.value);
         } catch {
-          failed();
+          failed('other');
         }
       });
     });
-    outbound.on('error', failed);
+    outbound.on('error', () => failed());
     outbound.end(payload);
   });
 }
@@ -331,6 +345,9 @@ export class Phase86ChromeDriverPin {
       let callbackObserved = false, accessAuthorizedObserved = false, accessConsentObserved = false;
       let consentApproved = false, consentDescribed = false, consentSince = 0, consentHref, approvedHref;
       let reopened = false;
+      // Set while a command that navigates or approves is outstanding; such a command is never repeated.
+      let committing = false, retried = false, retries = 0;
+      const driverErrorsSeen = new Set();
       const consentPages = this.#accessAuthorized && [[this.#accessAuthorized.origin, this.#accessAuthorized.pathname],
         [this.#accessConsent.origin, this.#accessConsent.pathname], [this.#authorization.origin, '/cdn-cgi/access/']];
       const resourceHost = this.#accessAuthorized?.hostname;
@@ -374,8 +391,10 @@ export class Phase86ChromeDriverPin {
             }
             if (state === 'ready') {
               describe();
+              committing = true;
               consent = await this.#command('/execute/sync',
                 {script:consentScript, args:[consentPages, resourceHost, true]}, deadline);
+              committing = false;
               if (consent?.state !== 'submitted') {
                 report?.('consent-submit-rejected');
                 throw Error('phase86-browser-consent-rejected');
@@ -394,7 +413,10 @@ export class Phase86ChromeDriverPin {
               }
               reopened = true;
               report?.('authorization-reopened');
+              committing = true;
               await this.#command('/url', {url: target.href}, deadline);
+              committing = false;
+              retries = 0;
               continue;
             } else if (state === 'none' && Date.now() - consentSince >= consentDescribeMs) {
               describe();
@@ -411,9 +433,31 @@ export class Phase86ChromeDriverPin {
           }
         } catch (error) {
           if (/^phase86-browser-(?:consent|reopen)-/.test(error?.message)) throw error;
-          report?.(deadline.aborted ? 'pin-redirect-deadline-exceeded' : 'pin-redirect-command-failed');
-          throw error;
+          if (deadline.aborted) {
+            report?.('pin-redirect-deadline-exceeded');
+            throw error;
+          }
+          const kind = error?.message === 'phase86-browser-command-failed' ? error.driverError : undefined;
+          if (kind && !driverErrorsSeen.has(kind)) {
+            driverErrorsSeen.add(kind);
+            report?.('pin-redirect-driver-' + kind);
+          }
+          if (!kind || committing || retries >= redirectRetries) {
+            report?.('pin-redirect-command-failed');
+            throw error;
+          }
+          if (!retried) report?.('pin-redirect-command-retried');
+          retried = true;
+          retries++;
+          try {
+            await delay(redirectRetryMs, undefined, {signal: deadline});
+          } catch (aborted) {
+            report?.('pin-redirect-deadline-exceeded');
+            throw aborted;
+          }
+          continue;
         }
+        retries = 0;
         if (current.href === this.#done.href) {
           report?.('callback-browser-redirect-completed');
           return;
