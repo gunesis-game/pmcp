@@ -119,6 +119,7 @@ function accessConsent(pages, resourceHost, approve) {
     ...(document.querySelector('input[type="email"], input[name="email"]') ? ['email-field'] : []),
     ...(document.querySelector('iframe') ? ['iframe'] : []),
     ...(text.toLowerCase().includes(resourceHost) || /\bpmcp\b/i.test(text) ? ['names-resource'] : []),
+    ...(forms.length === 1 ? ['method-' + (['get', 'post', 'dialog'].includes(forms[0].method) ? forms[0].method : 'other')] : []),
   ];
   if (approving.length === 0) return {state:'none', page};
   if (approving.length !== 1) return {state:'button-count', page};
@@ -126,9 +127,13 @@ function accessConsent(pages, resourceHost, approve) {
   const form = button.form;
   if (!form) return {state:'no-form', page};
   if (forms.length !== 1 || forms[0] !== form) return {state:'form-count', page};
-  if (form.method !== 'post') return {state:'method', page};
   const action = new URL(form.action);
   if (action.origin !== location.origin || action.username || action.password) return {state:'action-origin', page};
+  // Cloudflare's Managed OAuth consent form submits by GET; that is accepted only to its own OAuth path
+  // on this origin (operator decision 2026-12-06). Every other method is refused.
+  if (form.method !== 'post' && !(form.method === 'get' && action.pathname.startsWith('/cdn-cgi/access/oauth/'))) {
+    return {state:'method', page};
+  }
   if (form.target && form.target !== '_self') return {state:'target', page};
   if (['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
     .some(attribute => button.hasAttribute(attribute))) return {state:'submit-override', page};
@@ -141,7 +146,7 @@ function accessConsent(pages, resourceHost, approve) {
 const consentScript = 'return (' + accessConsent.toString() + ')(...arguments);';
 const consentPageLabels = new Set(['status-2xx', 'status-3xx', 'status-4xx', 'status-5xx', 'status-unknown',
   'forms-0', 'forms-1', 'forms-many', 'buttons-0', 'buttons-1', 'buttons-many', 'approve-button', 'deny-button',
-  'pin-field', 'email-field', 'iframe', 'names-resource']);
+  'pin-field', 'email-field', 'iframe', 'names-resource', 'method-get', 'method-post', 'method-dialog', 'method-other']);
 const consentRejections = new Set(['button-count', 'no-form', 'form-count', 'method', 'action-origin', 'target',
   'submit-override', 'resource-unnamed']);
 const consentDescribeMs = 5000;
