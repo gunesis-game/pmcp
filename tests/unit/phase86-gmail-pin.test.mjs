@@ -7,7 +7,7 @@ import {Phase86GmailPin} from '../../scripts/phase86-gmail-pin.mjs';
 const mailbox = 'phase86.fixture@gmail.com';
 const appPassword = 'aaaa bbbb cccc dddd';
 const mailboxFingerprint = createHash('sha256').update(mailbox).digest('hex');
-const subject = 'Login code for pmcp.example.test';
+const subject = 'Cloudflare Access login code for pmcp.example.test';
 const pin = '102938';
 
 function message({
@@ -128,7 +128,7 @@ test('skips stale and unrelated messages and requires aligned Gmail sender authe
       [50, () => message({date: new Date(Date.now() - 3600_000).toUTCString()})],
       [51, () => message({to: 'other@gmail.com'})],
       [52, () => message({auth: 'dmarc=fail header.from=notify.cloudflare.com'})],
-      [53, () => message({title: 'Login code for other.example.test'})],
+      [53, () => message({title: 'Cloudflare Access login code for other.example.test'})],
       [54, () => message({code: '=31=30=32=39=33=38'})],
     ]),
   });

@@ -31,7 +31,7 @@ test('live boundaries route sign-in through the owned browser and S1/S3 through 
     ['authorize', {port:1, session:'s'}, 'https://example.test/authorize', {mailbox:'phase86.fixture@gmail.com',
       appPassword:'abcdefghijklmnop', mailboxFingerprint:workflowMailboxFingerprint, subject:pinSubject}],
     ['issued', identifyBudget], ['revoke', revokeBudget], 'destroy']);
-  assert.equal(pinSubject, 'Login code for black-surf-581c.cloudflareaccess.com');
+  assert.equal(pinSubject, 'Cloudflare Access login code for pmcp.gunesis.net');
   assert.ok(revokeBudget <= 5000 && identifyBudget < 120000);
 });
 

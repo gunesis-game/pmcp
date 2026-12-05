@@ -116,7 +116,7 @@ export class Phase86GmailPin {
     {openSocket, pollMs = 2000, timeoutMs = 90_000} = {}) {
     const credentials = normalizeGmailCredentials(mailbox, appPassword);
     if (createHash('sha256').update(credentials.mailbox).digest('hex') !== mailboxFingerprint ||
-        typeof subject !== 'string' || !/^Login code for [\x21-\x7e][\x20-\x7e]{0,199}$/.test(subject) ||
+        typeof subject !== 'string' || !/^Cloudflare Access login code for [\x21-\x7e][\x20-\x7e]{0,199}$/.test(subject) ||
         typeof requestCode !== 'function' || !(signal instanceof AbortSignal) ||
         !Number.isInteger(pollMs) || pollMs < 1 || pollMs > 5000 ||
         !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 90_000) {

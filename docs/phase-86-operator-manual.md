@@ -69,7 +69,7 @@ Approve the one `phase86-live` review when GitHub asks (the yellow **Review depl
 
 ## Reading the result
 
-For the first `signin` run, verify the email subject is `Login code for <issuer hostname>`. Record only whether it matched, without sharing the code or the email contents.
+For the first `signin` run, verify the email subject is `Cloudflare Access login code for pmcp.gunesis.net`. Record only whether it matched, without sharing the code or the email contents.
 
 | You see | Meaning | What to do |
 | --- | --- | --- |

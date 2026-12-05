@@ -1,13 +1,12 @@
-import {issuer} from '../tests/fixtures/phase86-client-wire.mjs';
+import {resource} from '../tests/fixtures/phase86-client-wire.mjs';
 import {workflowMailboxFingerprint} from './phase86-access-api.mjs';
 import {Phase86Browser} from './phase86-browser.mjs';
 import {Phase86ChromeDriverPin} from './phase86-chromedriver-pin.mjs';
 import {takeGmailCredentials} from './phase86-gmail-credentials.mjs';
 import {Phase86RevocationChannel} from './phase86-revocation-channel.mjs';
 
-// Expected subject of the Cloudflare one-time PIN email. Not yet observed: the
-// first authorized signin run confirms it, and the PIN reader refuses any other.
-export const pinSubject = 'Login code for ' + new URL(issuer).hostname;
+// Use the observed Cloudflare Access email subject for the protected resource.
+export const pinSubject = 'Cloudflare Access login code for ' + new URL(resource).hostname;
 
 // Budgets for the two requests to the recovery runner. S1 must finish inside
 // the controller's 120 s revoke budget; the revoke acknowledgement must land
