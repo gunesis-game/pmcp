@@ -9,7 +9,8 @@ const token = 'fixture-token-' + 'c'.repeat(32);
 const workflow = 'phase86.workflow@gmail.com';
 const operator = 'phase86.operator@gmail.com';
 const sha = value => createHash('sha256').update(value).digest('hex');
-const config = {token, approved:true, workflowFingerprint:sha(workflow)};
+const policyToken = 'fixture-policy-token-' + 'd'.repeat(32);
+const config = {token, policyToken, approved:true, workflowFingerprint:sha(workflow)};
 const workflowId = '11111111-2222-4333-8444-555555555555';
 const operatorId = '66666666-7777-4888-8999-000000000000';
 const signal = () => new AbortController().signal;
@@ -37,7 +38,7 @@ function provider(overrides = {}) {
     calls.push({key, options});
     assert.equal(options.redirect, 'error');
     assert.equal(options.credentials, 'omit');
-    assert.equal(options.headers.Authorization, 'Bearer ' + token);
+    assert.equal(options.headers.Authorization, 'Bearer ' + (options.method === 'GET' && url.endsWith('/access/apps/' + appId) ? policyToken : token));
     assert.ok(!url.includes('@'), 'no address in any URL');
     const route = routes[key];
     if (!route) assert.fail('unexpected request ' + key);

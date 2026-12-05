@@ -253,6 +253,7 @@ jobs:
         id: arm
         env:
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs arm
       # Per-identity S1-S3 (docs/records/phase-86-per-identity-revocation-2026-12-05.md).
@@ -262,6 +263,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
           PMCP_PHASE86_WORKFLOW_BEFORE: ${{ steps.arm.outputs.workflow_before }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs observe-issued
@@ -271,6 +273,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs revoke-workflow
       - name: Observe controller completion
@@ -285,6 +288,7 @@ jobs:
         if: ${{ !cancelled() && steps.issued.outputs.issued == 'confirmed' && steps.revoke.outputs.revoke == 'acknowledged' }}
         env:
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
           PMCP_PHASE86_OTHERS_BEFORE: ${{ steps.issued.outputs.others_before }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs confirm-others
@@ -294,6 +298,7 @@ jobs:
         env:
           PMCP_PHASE86_RECOVERY_REQUIRED: ${{ steps.observe.outputs.recovery }}
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs revoke
   evidence:

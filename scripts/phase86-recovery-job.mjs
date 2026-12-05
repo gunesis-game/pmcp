@@ -17,6 +17,7 @@ const controllerJob = 'Windows Phase 86 controller';
 const armStep = 'Arm app-scoped recovery';
 const controllerStartWindowMs = 90_000;
 const cleanStep = 'Confirm clean Phase 86 completion';
+const policyTokenKey = 'PMCP_PHASE86_PREFLIGHT_TOKEN';
 const tokenKey = 'PMCP_PHASE86_RECOVERY_TOKEN';
 // Documented per-user revocation bound (1 minute) plus a fixed margin.
 const identityClearanceMs = 75_000;
@@ -62,7 +63,7 @@ function contextAllows(env, operation) {
     env.GITHUB_JOB === (controller ? 'live' : 'recovery') &&
     env.RUNNER_OS === (controller ? 'Windows' : 'Linux') &&
     (controller || !gmailKeys.some(key => Object.hasOwn(env, key))) &&
-    (!['wait-for-arm', 'watch'].includes(operation) || !Object.hasOwn(env, tokenKey)) &&
+    (!['wait-for-arm', 'watch'].includes(operation) || (!Object.hasOwn(env, tokenKey) && !Object.hasOwn(env, policyTokenKey))) &&
     (!['arm', ...requestOperations].includes(operation) || /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? ''));
 }
 
@@ -185,15 +186,17 @@ export async function phase86RecoveryEntry(args, {env = process.env, readJobs = 
       return {exitCode:2,message:'phase86-recovery-context-rejected'};
     }
     const token = env[tokenKey];
+    const policyToken = env[policyTokenKey];
     delete env[tokenKey];
+    delete env[policyTokenKey];
     // Both boundaries validate the credential's configuration when arming.
-    const identity = makeIdentityRevoker({token,approved:true,workflowFingerprint:workflowMailboxFingerprint});
+    const identity = makeIdentityRevoker({token,policyToken,approved:true,workflowFingerprint:workflowMailboxFingerprint});
     const revoker = makeRevoker({...target,token,approved:true});
     const output = text => write(env.GITHUB_OUTPUT, text, 'utf8');
     if (operation === 'arm') {
+      await identity.identities(AbortSignal.timeout(15000));
       // S1 baseline for a live run: the workflow identity's PMCP sessions before issuance.
       if (env.PMCP_PHASE86_RECOVERY_MODE === 'live') {
-        await identity.identities(AbortSignal.timeout(15000));
         const [before] = Object.values(await identity.sessions('workflow', AbortSignal.timeout(30000)));
         await output('workflow_before=' + before.join(',') + '\n');
       }

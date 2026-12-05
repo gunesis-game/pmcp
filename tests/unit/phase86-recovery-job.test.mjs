@@ -58,6 +58,7 @@ test('runner loss stages only a fixed recovery decision on the independent Linux
 test('the recovery credential is consumed only when arming or recovering on the approved job', async () => {
   let revocations = 0;
   const testToken = 'synthetic-token';
+  const policyToken = 'synthetic-policy-token';
   const makeRevoker = options => {
     assert.equal(options.approved,true);
     assert.equal(options.token,testToken);
@@ -67,23 +68,26 @@ test('the recovery credential is consumed only when arming or recovering on the 
   const makeIdentityRevoker = options => {
     identityConfigs.push(options);
     return {
-      identities:async () => { throw Error('identity-unavailable'); },
+      identities:async () => {
+        if (identityConfigs.length > 1) throw Error('identity-unavailable');
+      },
       revokeWorkflow:async () => assert.fail('identity revocation needs identities first'),
     };
   };
-  const armEnv = {...env,PMCP_PHASE86_RECOVERY_TOKEN:testToken};
+  const armEnv = {...env,PMCP_PHASE86_RECOVERY_TOKEN:testToken,PMCP_PHASE86_PREFLIGHT_TOKEN:policyToken};
   assert.deepEqual(await phase86RecoveryEntry(['arm'], {env:armEnv,makeRevoker,makeIdentityRevoker}),
     {exitCode:0,message:'phase86-recovery-armed'});
   assert.equal(revocations,0);
   assert.equal(Object.hasOwn(armEnv,'PMCP_PHASE86_RECOVERY_TOKEN'),false);
-  const revokeEnv = {...env,PMCP_PHASE86_RECOVERY_TOKEN:testToken,PMCP_PHASE86_RECOVERY_REQUIRED:'required'};
+  assert.equal(Object.hasOwn(armEnv,'PMCP_PHASE86_PREFLIGHT_TOKEN'),false);
+  const revokeEnv = {...env,PMCP_PHASE86_RECOVERY_TOKEN:testToken,PMCP_PHASE86_PREFLIGHT_TOKEN:policyToken,PMCP_PHASE86_RECOVERY_REQUIRED:'required'};
   // Per-identity recovery failed, so app-wide containment runs once.
   assert.deepEqual(await phase86RecoveryEntry(['revoke'], {env:revokeEnv,makeRevoker,makeIdentityRevoker}),
     {exitCode:0,message:'phase86-recovery-acknowledged'});
   assert.equal(revocations,1);
   assert.equal(identityConfigs.length,2);
   for (const options of identityConfigs) {
-    assert.deepEqual(options,{token:testToken,approved:true,
+    assert.deepEqual(options,{token:testToken,policyToken,approved:true,
       workflowFingerprint:'c82d225fa10ef96214f77ee2192777565db2bbfede2fde7bfed8b16056e263ba'});
   }
   assert.equal(Object.hasOwn(revokeEnv,'PMCP_PHASE86_RECOVERY_TOKEN'),false);

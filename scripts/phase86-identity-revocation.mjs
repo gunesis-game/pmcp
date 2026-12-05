@@ -16,6 +16,7 @@ const maxReads = 16;
 // Email addresses, session nonces and provider bodies never leave this class.
 export class Phase86IdentityRevocation {
   #token;
+  #policyToken;
   #send;
   #workflowFingerprint;
   #workflow;
@@ -23,23 +24,25 @@ export class Phase86IdentityRevocation {
   #reads = 0;
   #revoked = false;
 
-  constructor({token, approved, workflowFingerprint} = {}, send = fetch) {
+  constructor({token, policyToken, approved, workflowFingerprint} = {}, send = fetch) {
     if (approved !== true || typeof token !== 'string' || !tokenPattern.test(token) ||
+        typeof policyToken !== 'string' || !tokenPattern.test(policyToken) || policyToken === token ||
         typeof workflowFingerprint !== 'string' || !fingerprintPattern.test(workflowFingerprint) ||
         typeof send !== 'function') {
       throw Error('phase86-identity-configuration-rejected');
     }
     this.#token = token;
+    this.#policyToken = policyToken;
     this.#send = send;
     this.#workflowFingerprint = workflowFingerprint;
   }
 
-  async #get(path, signal) {
+  async #get(path, signal, token = this.#token) {
     if (++this.#reads > maxReads) throw Error('read-budget');
     signal.throwIfAborted();
     return cloudflareResult(await this.#send(apiRoot + path, {
       method:'GET', redirect:'error', credentials:'omit', signal,
-      headers:{Authorization:'Bearer ' + this.#token, Accept:'application/json'},
+      headers:{Authorization:'Bearer ' + token, Accept:'application/json'},
     }), maxBytes);
   }
 
@@ -51,7 +54,7 @@ export class Phase86IdentityRevocation {
   async identities(signal) {
     const deadline = this.#deadline(signal, 15000);
     try {
-      const app = await this.#get('/access/apps/' + appId, deadline);
+      const app = await this.#get('/access/apps/' + appId, deadline, this.#policyToken);
       if (app?.id !== appId) throw Error('app');
       const emails = policyEmails(app);
       const workflow = emails.filter(email => mailboxFingerprint(email) === this.#workflowFingerprint);
