@@ -35,6 +35,8 @@ export function livePreflight(expected,observed){
     observed.allowAnyLocalhost===false && observed.allowAnyLoopback===false &&
     observed.accountMembersOnly===false && observed.identityProvider==='onetimepin' &&
     exactList(observed.mailboxFingerprints,expected.admittedMailboxes) &&
+    // Per-identity S1: no Access application but PMCP admits the workflow identity.
+    observed.workflowExclusive===true &&
     exactList(observed.callbacks,expected.callbacks) && observed.workersDev===false &&
     observed.previewUrls===false;
 }

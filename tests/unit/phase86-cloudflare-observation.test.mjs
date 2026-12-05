@@ -17,6 +17,8 @@ const callbacks = [
   'https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback', redirect,
 ];
 const bind = (name, text) => ({type:'plain_text',name,text});
+const workflowFingerprint = createHash('sha256').update(email).digest('hex');
+const pmcpApp = {id:appId,type:'mcp'};
 
 function fixture(change = () => {}) {
   const data = {
@@ -33,6 +35,12 @@ function fixture(change = () => {}) {
       {type:'secret_text',name:'UNRELATED_SECRET',text:'synthetic-value'},
     ]}},
     routes:{enabled:false,previews_enabled:false},
+    apps:[pmcpApp,
+      {id:'aaaaaaaa-0000-4000-8000-000000000001',type:'self_hosted',policies:[
+        {decision:'allow',include:[{email:{email:'operator.fixture@gmail.com'}}]},
+        {decision:'deny',include:[{everyone:{}}]},
+        {decision:'non_identity',include:[{service_token:{token_id:'x'}}]}]},
+      {id:'aaaaaaaa-0000-4000-8000-000000000002',type:'bookmark'}],
   };
   const root = 'https://api.cloudflare.com/client/v4/accounts/' + account;
   const endpoint = {
@@ -41,9 +49,10 @@ function fixture(change = () => {}) {
     '/workers/scripts/pmcp/deployments':'deployment',
     ['/workers/scripts/pmcp/versions/' + approvedVersion]:'version',
     '/workers/scripts/pmcp/subdomain':'routes',
+    '/access/apps?per_page=1000':'apps',
   };
   const calls = [];
-  const read = new Phase86CloudflareObservation({approvedVersion,readToken}, async (url, options) => {
+  const read = new Phase86CloudflareObservation({approvedVersion,readToken,workflowFingerprint}, async (url, options) => {
     assert.equal(options.method,'GET');
     assert.equal(options.redirect,'error');
     assert.equal(options.credentials,'omit');
@@ -66,10 +75,10 @@ test('Cloudflare observation exposes exact active state and a mailbox hash witho
     securityGateClosed:true,activationGateClosed:true,
     managedOAuth:true,dynamicRegistration:true,allowAnyLocalhost:false,allowAnyLoopback:false,
     accountMembersOnly:false,identityProvider:'onetimepin',
-    mailboxFingerprints:[createHash('sha256').update(email).digest('hex')],
+    mailboxFingerprints:[workflowFingerprint],workflowExclusive:true,
     callbacks,workersDev:false,previewUrls:false,
   });
-  assert.deepEqual(f.calls,['app','provider','deployment','routes','version','deployment']);
+  assert.deepEqual(f.calls,['app','provider','deployment','routes','apps','version','deployment']);
 });
 
 test('Cloudflare observation refuses stale deployments, additional identities and ambiguous bindings', async () => {
@@ -120,4 +129,38 @@ test('Cloudflare observation bounds response data and sanitizes provider failure
     const read = new Phase86CloudflareObservation({approvedVersion,readToken}, async () => response());
     await assert.rejects(read.read(new AbortController().signal), {message:'phase86-observation-unavailable'});
   }
+});
+
+test('per-identity S1: any other application that may admit the workflow identity clears workflowExclusive', async () => {
+  const other = {id:'bbbbbbbb-0000-4000-8000-000000000003',type:'self_hosted'};
+  const admitting = [
+    {...other,policies:[{decision:'allow',include:[{email:{email:'Phase86.Fix.ture+x@googlemail.com'}}]}]},
+    {...other,policies:[{decision:'bypass',include:[{everyone:{}}]}]},
+    {...other,policies:[{decision:'allow',include:[{email_domain:{domain:'gmail.com'}}]}]},
+    {...other,policies:[{decision:'allow',include:[{group:{id:'g'}}]}]},
+    {...other,policies:[{decision:'allow',include:[{email:{email:'operator.fixture@gmail.com'},everyone:{}}]}]},
+    {...other,policies:[{decision:'allow'}]},
+    {...other},
+  ];
+  for (const app of admitting) {
+    const result = await fixture((d, key) => { if (key === 'apps') d.apps.push(app); }).read.read(new AbortController().signal);
+    assert.equal(result.workflowExclusive,false,JSON.stringify(app));
+  }
+  // The workflow identity must be admitted by PMCP for exclusivity to hold.
+  const absent = await fixture(d => { d.app.policies[0].include = [{email:{email:'operator.fixture@gmail.com'}}]; })
+    .read.read(new AbortController().signal);
+  assert.equal(absent.workflowExclusive,false);
+});
+
+test('per-identity S1: an application list it cannot account for is refused', async () => {
+  for (const change of [
+    d => { d.apps = d.apps.filter(app => app.id !== appId); },
+    (d, key) => { if (key === 'apps') d.apps.push(pmcpApp); },
+    d => { d.apps = Array.from({length:1000}, (_, i) => ({id:'x' + i,type:'bookmark'})); },
+    d => { d.apps = {}; },
+  ]) {
+    await assert.rejects(fixture(change).read.read(new AbortController().signal), {message:'phase86-observation-unavailable'});
+  }
+  assert.throws(() => new Phase86CloudflareObservation({approvedVersion,readToken,workflowFingerprint:'A'.repeat(64)}),
+    {message:'phase86-observation-configuration-rejected'});
 });

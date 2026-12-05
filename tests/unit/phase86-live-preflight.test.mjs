@@ -16,7 +16,7 @@ const observed={main,checkout:main,ciNote,activeVersion:expected.activeVersion,a
   freeTierVerified:'false',securityGateClosed:true,activationGateClosed:true,
   managedOAuth:true,dynamicRegistration:true,allowAnyLocalhost:false,allowAnyLoopback:false,
   accountMembersOnly:false,identityProvider:'onetimepin',mailboxFingerprints:['d'.repeat(64),'c'.repeat(64)],
-  callbacks,workersDev:false,previewUrls:false};
+  workflowExclusive:true,callbacks,workersDev:false,previewUrls:false};
 
 test('Phase 86 live preflight requires independently approved exact state',()=>{
   assert.equal(livePreflight(expected,observed),true);
@@ -31,7 +31,7 @@ test('Phase 86 live preflight rejects drift in every critical observed field',()
   const drift={main:'b'.repeat(40),checkout:'b'.repeat(40),ciNote:'invalid',activeVersion:'different',
     activeTraffic:99,freeTierVerified:'true',securityGateClosed:false,activationGateClosed:false,
     managedOAuth:false,dynamicRegistration:false,allowAnyLocalhost:true,
-    allowAnyLoopback:true,accountMembersOnly:true,identityProvider:'cloudflare',mailboxFingerprints:[...expected.admittedMailboxes,'e'.repeat(64)],callbacks:[...callbacks,'https://example.invalid/'],
+    allowAnyLoopback:true,accountMembersOnly:true,identityProvider:'cloudflare',mailboxFingerprints:[...expected.admittedMailboxes,'e'.repeat(64)],workflowExclusive:false,callbacks:[...callbacks,'https://example.invalid/'],
     workersDev:true,previewUrls:true};
   for(const [key,value] of Object.entries(drift))assert.equal(livePreflight(expected,{...observed,[key]:value}),false,key);
   assert.equal(livePreflight(expected,{...observed,callbacks:[callbacks[0],callbacks[0],redirect]}),false);
