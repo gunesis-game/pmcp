@@ -37,17 +37,25 @@ async function cloudflareJson(response) {
   }
 }
 
-function policyMailbox(app) {
+// The Allow policy's email includes are PMCP's only membership list: every
+// admitted identity reads and writes, and every one must be a Gmail address.
+// Only fingerprints leave this module.
+function policyMailboxes(app) {
   const [policy] = app.policies ?? [];
-  const [include] = policy?.include ?? [];
-  const email = include?.email?.email;
+  const includes = policy?.include;
   if (app.policies?.length !== 1 || policy.decision !== 'allow' || policy.reusable !== true ||
-      policy.precedence !== 1 || policy.include?.length !== 1 || policy.require?.length !== 0 ||
-      policy.exclude?.length !== 0 || Object.keys(include ?? {}).length !== 1 ||
-      typeof email !== 'string' || !/^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/.test(email)) {
+      policy.precedence !== 1 || !Array.isArray(includes) || includes.length < 1 ||
+      policy.require?.length !== 0 || policy.exclude?.length !== 0) {
     throw Error('cloudflare-policy-rejected');
   }
-  return email;
+  const emails = includes.map(include => {
+    const email = include?.email?.email;
+    if (Object.keys(include ?? {}).length !== 1 || typeof email !== 'string' ||
+        !/^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/.test(email)) throw Error('cloudflare-policy-rejected');
+    return email;
+  });
+  if (new Set(emails).size !== emails.length) throw Error('cloudflare-policy-rejected');
+  return emails.map(email => createHash('sha256').update(email).digest('hex')).sort();
 }
 
 function binding(version, name) {
@@ -56,15 +64,6 @@ function binding(version, name) {
     throw Error('cloudflare-binding-rejected');
   }
   return matches[0].text;
-}
-
-function principals(version, name) {
-  const value = binding(version, name);
-  const entries = value === '' ? [] : value.split(',');
-  if (new Set(entries).size !== entries.length || entries.some(item => !/^[a-f0-9]{64}$/.test(item))) {
-    throw Error('cloudflare-binding-rejected');
-  }
-  return entries;
 }
 
 function active(deployments) {
@@ -122,15 +121,13 @@ export class Phase86CloudflareObservation {
         throw Error('cloudflare-state-rejected');
       }
 
-      const email = policyMailbox(app);
+      const mailboxFingerprints = policyMailboxes(app);
       const version = await get(worker + '/versions/' + current.versionId);
       if (version.id !== current.versionId || binding(version,'PMCP_ACCESS_ISSUER') !== issuer ||
           binding(version,'PMCP_ACCESS_AUDIENCE') !== audience || binding(version,'PMCP_RESOURCE_URL') !== resource) {
         throw Error('cloudflare-version-rejected');
       }
       const freeTierVerified = binding(version,'PMCP_FREE_TIER_VERIFIED');
-      const readPrincipals = principals(version,'PMCP_READ_PRINCIPALS');
-      const writePrincipals = principals(version,'PMCP_WRITE_PRINCIPALS');
       const confirmed = active(await get(worker + '/deployments'));
       if (confirmed.deploymentId !== current.deploymentId || confirmed.versionId !== current.versionId) {
         throw Error('cloudflare-deployment-drift');
@@ -140,13 +137,10 @@ export class Phase86CloudflareObservation {
       return {
         activeVersion:current.versionId, activeTraffic:100, freeTierVerified,
         securityGateClosed:freeTierVerified === 'false', activationGateClosed:freeTierVerified === 'false',
-        singlePrincipal:readPrincipals.length === 1 && writePrincipals.length === 1 &&
-          readPrincipals[0] === writePrincipals[0],
         managedOAuth:oauth.enabled, dynamicRegistration:registration.enabled,
         allowAnyLocalhost:registration.allow_any_on_localhost, allowAnyLoopback:registration.allow_any_on_loopback,
         accountMembersOnly:false, identityProvider:provider.type,
-        mailboxFingerprint:createHash('sha256').update(email).digest('hex'),
-        readPrincipals, writePrincipals, callbacks:registration.allowed_uris,
+        mailboxFingerprints, callbacks:registration.allowed_uris,
         workersDev:alternateRoutes.enabled, previewUrls:alternateRoutes.previews_enabled,
       };
     } catch {

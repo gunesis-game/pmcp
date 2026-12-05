@@ -3,7 +3,6 @@ import { BoundedKnowledgeDatabase } from "../storage/BoundedKnowledgeDatabase.ts
 import { KnowledgeTools } from "../tools/KnowledgeTools.ts";
 import { McpEndpoint } from "../transport/McpEndpoint.ts";
 import { CloudflareAssertionVerifier } from "../security/CloudflareAssertionVerifier.ts";
-import { IdentityPermissions } from "../security/IdentityPermissions.ts";
 import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 import { OAuthGate } from "../security/OAuthGate.ts";
 import { OAuthTokenVerifier } from "../security/OAuthTokenVerifier.ts";
@@ -85,8 +84,7 @@ export class PmcpApplication {
     const gate="cloudflare" in config?undefined:new OAuthGate({resourceServerUrl:resource,oauthMetadata:{issuer:config.issuer}},
       new OAuthTokenVerifier({issuer:config.issuer,resource:resource.href,jwksUri:config.jwksUri,
         introspection:new TokenIntrospection(config.introspection)}));
-    const access="cloudflare" in config?new CloudflareAssertionVerifier({...config.cloudflare,
-      permissions:new IdentityPermissions(config.cloudflare.read,config.cloudflare.write)}):undefined;
+    const access="cloudflare" in config?new CloudflareAssertionVerifier(config.cloudflare):undefined;
     const tools=new KnowledgeTools(config.database,config.consumption);
     this.#endpoint=new McpEndpoint({
       limiter:new RateLimiter(),concurrency:new ConcurrencyLimiter(),

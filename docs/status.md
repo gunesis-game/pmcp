@@ -8,12 +8,13 @@
 
 **Status:** Core implementation and local security acceptance passed; live Turso functional and uncertain-commit acceptance and scoped live Cloudflare MCP connection acceptance recorded. Production knowledge operations remain disabled pending mandatory live revocation/rejection, remaining OAuth interoperability qualification and explicit activation.  
 **Target:** Cloudflare Workers Free, Cloudflare-native OAuth (Access Managed OAuth; live revocation acceptance pending), and existing Turso Free; one deployed stateless application with instance-local safeguards. Node.js 26.13.1 and pnpm 12.24.0 remain the pinned development and acceptance toolchain.
+**Identity:** Gmail addresses only. The Cloudflare Access Allow policy is the sole membership list and every admitted identity reads and writes; the Worker rejects any assertion without a Gmail `email` claim ([membership](records/phase-86-89-oauth-revocation.md#access-policy-membership-decision--2026-12-05), [Gmail requirement](records/phase-86-89-oauth-revocation.md#gmail-identity-requirement--2026-12-05)). The Phase 86 end-to-end workflow signs in as one of these ordinary identities ([record](records/phase-86-89-oauth-revocation.md#workflow-identity-is-an-ordinary-identity--2026-12-05)). The live Worker still runs the earlier principal-list version until a new version is promoted.
 
 ## Open work (tracked in GitHub)
 
 | Item | Issue |
 | --- | --- |
-| Phase 86 OAuth revocation acceptance: S1–S6 all mandatory again since the second principal was added on 2026-12-05 ([decision](records/phase-86-89-oauth-revocation.md#phase-86-two-principal-decision-and-s1s3-reinstatement--2026-12-05)) | [#5](https://github.com/gunesis-game/pmcp/issues/5) (S1–S3 research history in closed [#9](https://github.com/gunesis-game/pmcp/issues/9)–[#11](https://github.com/gunesis-game/pmcp/issues/11)) |
+| Phase 86 OAuth revocation acceptance: S1–S6 all mandatory again since a second admitted identity was approved on 2026-12-05 ([decision](records/phase-86-89-oauth-revocation.md#phase-86-two-principal-decision-and-s1s3-reinstatement--2026-12-05)) | [#5](https://github.com/gunesis-game/pmcp/issues/5) (S1–S3 research history in closed [#9](https://github.com/gunesis-game/pmcp/issues/9)–[#11](https://github.com/gunesis-game/pmcp/issues/11)) |
 | Build the manual Phase 86 live workflow (`pmcp-phase86-live.yml`) | [#20](https://github.com/gunesis-game/pmcp/issues/20) |
 | Operator decisions for the live run (D1–D5) and production (D6) | [#21](https://github.com/gunesis-game/pmcp/issues/21) |
 | Production acceptance, controlled promotion/rollback and activation authorization | [#7](https://github.com/gunesis-game/pmcp/issues/7) |
@@ -26,9 +27,9 @@ One ordered path takes PMCP from today to a live production release. Each stage 
 
 | Stage | Outcome | Gate | Issue |
 | --- | --- | --- | --- |
-| 0. Parallel work | Versioning qualified; Workers Builds exclusions; mock-suite decision; shared test helpers | None | [#8](https://github.com/gunesis-game/pmcp/issues/8), [#15](https://github.com/gunesis-game/pmcp/issues/15), [#18](https://github.com/gunesis-game/pmcp/issues/18), [#19](https://github.com/gunesis-game/pmcp/issues/19) |
-| 1. Build | Manual main-only Windows live workflow with a green `dry` run | Development already approved | [#20](https://github.com/gunesis-game/pmcp/issues/20) |
-| 2. Provision | Live-run callback, sign-in and recovery credentials in an isolated environment; read-only preflight passes | Operator decisions D1–D4 | [#21](https://github.com/gunesis-game/pmcp/issues/21) |
+| 0. Parallel work | Versioning qualified; Workers Builds exclusions (mock-suite retirement #18 and shared test helpers #19 done) | None | [#8](https://github.com/gunesis-game/pmcp/issues/8), [#15](https://github.com/gunesis-game/pmcp/issues/15) |
+| 1. Build | Manual main-only Windows live workflow with a green `dry` run; S1–S3 acceptance specified and implemented; preflight updated to the approved admitted Gmail identities | Development already approved | [#20](https://github.com/gunesis-game/pmcp/issues/20) |
+| 2. Provision | Email PIN login and Gmail-only Access Allow policy admitting the approved identities, including the one the workflow signs in as; callback and recovery credential in place; Worker version with Access membership and Gmail checks promoted; read-only preflight passes | Operator decisions D1–D4; separate approvals for Access changes and promotion | [#21](https://github.com/gunesis-game/pmcp/issues/21) |
 | 3. Qualify | Unattended sign-in, whole-runner recovery and dispatch timing demonstrated, or a demonstrated blocker recorded | D5, first approval | [#5](https://github.com/gunesis-game/pmcp/issues/5) |
 | 4. Live run | One genuine Phase 86 run proving S1–S6 | D5, second approval | [#5](https://github.com/gunesis-game/pmcp/issues/5) |
 | 5. Close security gate | Evidence committed; Phase 86 test setup kept for on-demand runs; recovery credential rotated | None | [#5](https://github.com/gunesis-game/pmcp/issues/5) |

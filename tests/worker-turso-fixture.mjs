@@ -5,7 +5,6 @@ import {mcpRequest} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import {PublicationFixture} from "./worker-publication-fixture.mjs";
 import worker from "../worker.ts";
-import {TrustedJwt} from "../src/security/TrustedJwt.ts";
 import {BundledGuides} from "../src/tools/BundledGuides.ts";
 import {TursoSessionClient} from "../src/storage/TursoSessionClient.ts";
 import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
@@ -101,10 +100,9 @@ export async function tursoAcceptance(integrated=false){
    jwk=freshJwk;
 
    const now=Math.floor(Date.now()/1000);
-   token=await signJwt({iss:issuer,aud:[audience],sub:"fixture",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
-   writer=await signJwt({iss:issuer,aud:[audience],sub:"fixture-writer",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
+   token=await signJwt({iss:issuer,aud:[audience],sub:"fixture",email:"fixture.reader@gmail.com",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
+   writer=await signJwt({iss:issuer,aud:[audience],sub:"fixture-writer",email:"fixture.writer@gmail.com",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
    const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource,PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,
-    PMCP_READ_PRINCIPALS:await TrustedJwt.principal(issuer,"fixture"),PMCP_WRITE_PRINCIPALS:await TrustedJwt.principal(issuer,"fixture-writer"),
     TURSO_DATABASE_URL:"turso://db.example",TURSO_AUTH_TOKEN:rw,TURSO_READ_ONLY_AUTH_TOKEN:ro,
     PMCP_DB_MAX_TRANSACTIONS:"5",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
    let id=0;
@@ -141,14 +139,14 @@ export async function tursoAcceptance(integrated=false){
    const guide=await send("tools/call",{name:"search_guide",arguments:{}});
    assert.equal(guide.result.content[0].text,BundledGuides.search);
    assert.equal(events.length,5);
-   const denied=await send("tools/call",{name:"write_guide",arguments:{}});
-   assert.equal(denied.result.isError,true);assert.match(denied.result.content[0].text,/^# Error: FORBIDDEN/);
+   // Every identity admitted by the Access policy reads and writes.
+   const writeGuide=await send("tools/call",{name:"write_guide",arguments:{}});
+   assert.equal(writeGuide.result.content[0].text,BundledGuides.write);
    const missing=()=>send("tools/call",{name:"get_knowledge",arguments:{references:["missing"]}});
    const absent=await missing();assert.equal(absent.result.isError,true);assert.match(absent.result.content[0].text,/^# Error: NOT_FOUND/);
    assert.deepEqual(events.slice(5).map(e=>e[1]),["BEGIN","SELECT revision FROM collection_heads WHERE collection=?","ROLLBACK","close"]);
    const markdown="# Collection: fixture\nContexts: background\n\n## Section: login\n\nLogin café.\n\n## Context: background\n\nBackground.\n";
    const writeArgs={name:"write_knowledge",arguments:{operation:"create",markdown}};
-   const forbidden=await send("tools/call",writeArgs);assert.equal(forbidden.result.isError,true);assert.match(forbidden.result.content[0].text,/^# Error: FORBIDDEN/);
    assert.equal(events.length,9);
    // A larger valid publication exceeds the request allowance after staging
    // writes, but before publication of the collection head.
@@ -173,9 +171,6 @@ export async function tursoAcceptance(integrated=false){
    assert.equal(publication.committed.content.length,2);
    const readArgs={name:"get_knowledge",arguments:{references:["fixture"]}};
    const beforeRead=events.length;
-   const forbiddenRead=await send("tools/call",readArgs,"writer");
-   assert.equal(forbiddenRead.result.isError,true);assert.match(forbiddenRead.result.content[0].text,/^# Error: FORBIDDEN/);
-   assert.equal(events.length,beforeRead);
    const read=await send("tools/call",readArgs);
    assert.equal(read.result.isError,undefined,JSON.stringify(read));
    assert.ok(read.result.content[0].text.startsWith("# Collection: fixture@"+revision+"\n"));
@@ -189,7 +184,7 @@ export async function tursoAcceptance(integrated=false){
    assert.equal(events.length,finalCount);assert.equal(sessions.size,0);assert.equal(keys,1);assert.equal(unexpected,0);
    assert.ok(events.slice(0,9).every(e=>e[0]==="ro"));
    // These are scenario-specific request counts, not provider billing meters.
-   assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[1,5],[0,0],[0,0],[0,4],[0,0],[0,limitedEvents.length],[0,events.slice(afterExhaustion,beforeRead).length],[0,0],[0,events.slice(beforeRead).length],[0,0],[0,0]]);
+   assert.deepEqual(metrics.map(m=>[m.oauth,m.database]),[[0,0],[1,5],[0,0],[0,0],[0,4],[0,limitedEvents.length],[0,events.slice(afterExhaustion,beforeRead).length],[0,events.slice(beforeRead).length],[0,0],[0,0]]);
    for(const metric of metrics){
     assert.ok(metric.oauth+metric.database<=50,"Fixture operation exceeds conservative subrequest comparison threshold.");
     assert.ok(metric.mcpResponseBytes<=1048576);

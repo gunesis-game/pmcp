@@ -12,7 +12,6 @@ const approvedVersion = '11111111-2222-4333-8444-555555555555';
 const deploymentId = '12121212-3434-4565-8787-909090909090';
 const readToken = 'fixture-token-' + 'a'.repeat(32);
 const email = 'phase86.fixture@gmail.com';
-const principal = 'b'.repeat(64);
 const callbacks = [
   'https://dash.cloudflare.com/' + account + '/one/access-controls/ai-controls/mcp-server/oauth-callback/pmcp',
   'https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback', redirect,
@@ -30,7 +29,7 @@ function fixture(change = () => {}) {
     deployment:{deployments:[{id:deploymentId,versions:[{version_id:approvedVersion,percentage:100}]}]},
     version:{id:approvedVersion,resources:{bindings:[
       bind('PMCP_ACCESS_ISSUER',issuer),bind('PMCP_ACCESS_AUDIENCE',audience),bind('PMCP_RESOURCE_URL',resource),
-      bind('PMCP_FREE_TIER_VERIFIED','false'),bind('PMCP_READ_PRINCIPALS',principal),bind('PMCP_WRITE_PRINCIPALS',principal),
+      bind('PMCP_FREE_TIER_VERIFIED','false'),
       {type:'secret_text',name:'UNRELATED_SECRET',text:'synthetic-value'},
     ]}},
     routes:{enabled:false,previews_enabled:false},
@@ -64,11 +63,11 @@ test('Cloudflare observation exposes exact active state and a mailbox hash witho
   const result = await f.read.read(new AbortController().signal);
   assert.deepEqual(result, {
     activeVersion:approvedVersion,activeTraffic:100,freeTierVerified:'false',
-    securityGateClosed:true,activationGateClosed:true,singlePrincipal:true,
+    securityGateClosed:true,activationGateClosed:true,
     managedOAuth:true,dynamicRegistration:true,allowAnyLocalhost:false,allowAnyLoopback:false,
     accountMembersOnly:false,identityProvider:'onetimepin',
-    mailboxFingerprint:createHash('sha256').update(email).digest('hex'),
-    readPrincipals:[principal],writePrincipals:[principal],callbacks,workersDev:false,previewUrls:false,
+    mailboxFingerprints:[createHash('sha256').update(email).digest('hex')],
+    callbacks,workersDev:false,previewUrls:false,
   });
   assert.deepEqual(f.calls,['app','provider','deployment','routes','version','deployment']);
 });
@@ -78,6 +77,11 @@ test('Cloudflare observation refuses stale deployments, additional identities an
     d => { d.deployment.deployments[0].versions[0].version_id = deploymentId; },
     d => { d.app.allowed_idps.push(deploymentId); },
     d => { d.app.policies[0].include.push({everyone:{}}); },
+    d => { d.app.policies[0].include.push({email:{email}}); },
+    d => { d.app.policies[0].include = []; },
+    d => { d.app.policies[0].include.push({email:{email:'Not An Email'}}); },
+    d => { d.app.policies[0].include.push({email:{email:'operator@example.com'}}); },
+    d => { d.app.policies[0].include.push({email:{email:'operator@googlemail.com'}}); },
     d => { d.provider.type = 'cloudflare'; },
     d => { d.version.resources.bindings.push(bind('PMCP_FREE_TIER_VERIFIED','true')); },
     d => { d.version.resources.bindings.find(b => b.name === 'PMCP_ACCESS_AUDIENCE').text = 'wrong'; },
@@ -93,15 +97,17 @@ test('Cloudflare observation refuses stale deployments, additional identities an
   }
 });
 
-test('Cloudflare observation reports an open gate and mismatched read and write grants', async () => {
+test('Cloudflare observation reports an open gate and every admitted mailbox', async () => {
+  const other = 'operator.fixture@gmail.com';
   const f = fixture(data => {
     data.version.resources.bindings.find(item => item.name === 'PMCP_FREE_TIER_VERIFIED').text = 'true';
-    data.version.resources.bindings.find(item => item.name === 'PMCP_READ_PRINCIPALS').text = 'c'.repeat(64);
+    data.app.policies[0].include.push({email:{email:other}});
   });
   const result = await f.read.read(new AbortController().signal);
   assert.equal(result.securityGateClosed,false);
   assert.equal(result.activationGateClosed,false);
-  assert.equal(result.singlePrincipal,false);
+  assert.deepEqual(result.mailboxFingerprints,
+    [email, other].map(value => createHash('sha256').update(value).digest('hex')).sort());
 });
 
 test('Cloudflare observation bounds response data and sanitizes provider failures', async () => {

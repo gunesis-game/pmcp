@@ -34,12 +34,7 @@ export class DeploymentConfig {
 
   readWorker(env:Readonly<Record<string,string|undefined>>){
     const {required,...base}=this.#base(env);
-    const grants=(key:string)=>{
-      const value=env[key];
-      if(typeof value!=="string")throw new Error("Missing identity grants.");
-      return value===""?[]:value.split(",");
-    };
-    return {...base,cloudflare:{issuer:required("PMCP_ACCESS_ISSUER"),audience:required("PMCP_ACCESS_AUDIENCE"),
-      read:grants("PMCP_READ_PRINCIPALS"),write:grants("PMCP_WRITE_PRINCIPALS")}};
+    // The Cloudflare Access policy is the sole membership decision for the Worker.
+    return {...base,cloudflare:{issuer:required("PMCP_ACCESS_ISSUER"),audience:required("PMCP_ACCESS_AUDIENCE")}};
   }
 }

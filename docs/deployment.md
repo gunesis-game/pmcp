@@ -27,7 +27,7 @@ Use one dedicated remote Turso database named pmcp. No local security databases 
 
 ## Cloudflare production authentication
 
-The production Worker's authentication configuration (`PMCP_ACCESS_ISSUER`, `PMCP_ACCESS_AUDIENCE`, `PMCP_READ_PRINCIPALS`, `PMCP_WRITE_PRINCIPALS`) is specified in [spec/security.md — Cloudflare production authentication integration](../spec/security.md#cloudflare-production-authentication-integration). The committed production configuration is `wrangler.json`, guarded by `tests/production-config.test.mjs`.
+The production Worker's authentication configuration (`PMCP_ACCESS_ISSUER`, `PMCP_ACCESS_AUDIENCE`) is specified in [spec/security.md — Cloudflare production authentication integration](../spec/security.md#cloudflare-production-authentication-integration). The committed production configuration is `wrangler.json`, guarded by `tests/production-config.test.mjs`. Who may use PMCP is managed only in the Cloudflare Access policy, not in this repository ([decision](records/phase-86-89-oauth-revocation.md#access-policy-membership-decision--2026-12-05)).
 
 ## Deployment pipeline
 
