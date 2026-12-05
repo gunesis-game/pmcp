@@ -51,18 +51,19 @@ jobs:
             process.exit(1);
           }
 
-          async function check(label, path, validate) {
+          async function check(label, path, validate, timeoutMs = 10000) {
+            const deadline = AbortSignal.timeout(timeoutMs);
             let response;
             try {
               response = await fetch(apiRoot + path, {
                 method: 'GET',
                 credentials: 'omit',
                 redirect: 'error',
-                signal: AbortSignal.timeout(10000),
+                signal: deadline,
                 headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
               });
             } catch {
-              console.log(label + ': request failed');
+              console.log(label + (deadline.aborted ? ': request timed out' : ': request failed'));
               return false;
             }
 
@@ -114,7 +115,7 @@ jobs:
             return emails.filter(email => mailboxFingerprint(email) === workflowMailboxFingerprint).length === 1
               ? 'accepted'
               : 'workflow identity mismatch';
-          });
+          }, 30000);
           const usersOK = await check('Access users read', '/access/users?per_page=1',
             result => Array.isArray(result) ? 'accepted' : 'user list shape rejected');
           process.exitCode = tokenOK && appOK && usersOK ? 0 : 1;
