@@ -9,11 +9,11 @@ export function dryNote({sha,repo,run,attempt,status,ref,event}){
      status!=='phase86-dry-pass' || ref!=='refs/heads/main' || event!=='workflow_dispatch')
     throw Error('phase86-dry-note-rejected');
   return ['PMCP Phase 86 dry evidence v1','commit: '+sha,'ref: refs/heads/main',
-    'event: workflow_dispatch','workflow: PMCP Phase 86 manual acceptance',
+    'event: workflow_dispatch','workflow: E2E · Cloudflare OAuth revocation',
     'run: https://github.com/'+repo+'/actions/runs/'+run+' (attempt '+attempt+')',
     'mode: synthetic-only','authorization: not-used','outcome: simulated-pass',
     'provider-contact: none','cleanup: synthetic revocation and destruction passed',
-    'live-acceptance: pending','S1: suspended','S2: replaced','S3: replaced-unverified',
+    'live-acceptance: pending','S1: pending','S2: pending','S3: pending',
     'S4: pending','S5: pending','S6: pending'].join('\n')+'\n';
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){

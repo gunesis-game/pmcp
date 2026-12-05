@@ -1,5 +1,5 @@
 import {redirect} from '../tests/fixtures/phase86-client-wire.mjs';
-import {qualifiedCiNote} from './phase86-ci-note.mjs';
+import {qualifiedCiNote} from './ci/evidence-note.mjs';
 
 // Pure comparison of independently observed and explicitly approved state.
 // No default approval, provider transport, or credential handling.

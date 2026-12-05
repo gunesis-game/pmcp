@@ -1,0 +1,87 @@
+# The only workflow that generates pnpm-lock.yaml. Resolves and audits with no
+# cached package store, then commits only the audited lockfile to main.
+name: Maintenance · Dependency lockfile update
+on:
+  push:
+    branches: [main]
+    paths: ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: maintenance-dependency-lockfile
+  cancel-in-progress: false
+jobs:
+  update-lockfile:
+    name: Install and audit dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned toolchain
+        uses: ./.github/actions/setup-toolchain
+      - name: Classify outstanding dependency audit
+        id: classify
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {appendFileSync} from "node:fs";
+          import {versionState} from "./scripts/application-version.mjs";
+          const git=(...args)=>execFileSync("git",args,{encoding:"utf8"});
+          const state=versionState(git);
+          appendFileSync(process.env.GITHUB_OUTPUT,"skip="+!state.auditPending+"\n");
+          JS
+      - name: Resolve and install dependencies
+        if: steps.classify.outputs.skip != 'true'
+        run: pnpm install --no-frozen-lockfile --ignore-scripts
+      - name: Audit every dependency; reject all known vulnerabilities
+        if: steps.classify.outputs.skip != 'true'
+        run: pnpm audit --audit-level info
+      - name: Confirm generated lockfile works with frozen installation
+        if: steps.classify.outputs.skip != 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Ensure only the lockfile may change
+        if: steps.classify.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- . ':!pnpm-lock.yaml'
+          test -s pnpm-lock.yaml
+          test -z "$(git ls-files --others --exclude-standard)"
+      - name: Commit audited lockfile directly to main
+        if: steps.classify.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Configure the PMCP_REPO_WRITE_TOKEN repository secret."
+            exit 1
+          fi
+          # No credential is available to dependency installation or audit steps.
+          # Compare against the exact audited HEAD; never force push or rebase.
+          expected="$(git rev-parse HEAD)"
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$expected" != "$current" ]]; then
+            echo "::error::Main changed during dependency validation. Run the workflow again."
+            exit 1
+          fi
+          git config user.name 'pmcp-dependency-bot'
+          git config user.email 'pmcp-dependency-bot@users.noreply.github.com'
+          git add -- pnpm-lock.yaml
+          # Even a manifest-only metadata change needs a normal CI push.
+          git commit --allow-empty -m "chore: commit audited pnpm lockfile"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/main
+  cleanup:
+    name: Clean up workflow history
+    needs: [update-lockfile]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    permissions:
+      actions: write
+    uses: ./.github/workflows/maintenance-workflow-history.yml

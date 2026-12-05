@@ -1,0 +1,67 @@
+# Keeps the four newest completed application workflow runs repository-wide
+# and deletes all other completed runs. Called as the final job of every
+# workflow, and runs on completion of each of them for cancelled runs.
+name: Maintenance · Workflow history cleanup
+on:
+  workflow_call:
+  workflow_run:
+    workflows: ['CI', 'E2E · Cloudflare OAuth revocation', 'E2E · Turso live acceptance', 'Maintenance · Dependency lockfile update']
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    name: Clean up workflow history
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: maintenance-workflow-history
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CURRENT_RUN_ID: ${{ github.run_id }}
+    steps:
+      - name: Keep four successful or failed application runs repository-wide
+        shell: bash
+        run: |
+          set -euo pipefail
+          snapshot="$(mktemp)"
+          candidates="$(mktemp)"
+          trap 'rm -f "$snapshot" "$candidates"' EXIT
+
+          # Snapshot all pages before deleting anything. Do not use a filtered
+          # listing, which can cap results at 1,000.
+          gh api --paginate --slurp "repos/$GH_REPO/actions/runs?per_page=100" > "$snapshot"
+          jq -e 'type == "array" and all(.[]; (.workflow_runs | type) == "array")' "$snapshot" > /dev/null
+
+          # Keep four newest completed application runs, success/failure combined.
+          # Standalone housekeeping runs never consume an application-history slot.
+          # The running cleanup's parent is not eligible for deletion.
+          jq -r --arg current "$CURRENT_RUN_ID" '
+            [.[].workflow_runs[]] | unique_by(.id) |
+            map(select(.status == "completed")) as $completed |
+            ($completed |
+              map(select(.path != ".github/workflows/maintenance-workflow-history.yml"
+                and (.conclusion == "success" or .conclusion == "failure"))) |
+              sort_by(.created_at, .id) | reverse | .[:4] | map(.id)) as $keep |
+            $completed[] |
+            select((.id | tostring) != $current) |
+            select(.id as $id | ($keep | index($id)) == null) |
+            [.id, .run_attempt] | @tsv
+          ' "$snapshot" > "$candidates"
+
+          while IFS=$'\t' read -r id attempt; do
+            [[ "$id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]] || exit 1
+            # Recheck the run has not been restarted since the snapshot.
+            state="$(gh api "repos/$GH_REPO/actions/runs/$id")"
+            if ! jq -e --argjson attempt "$attempt" '
+              .status == "completed" and .run_attempt == $attempt
+            ' <<< "$state" > /dev/null; then
+              echo "Preserving changed or active run $id"
+              continue
+            fi
+            gh api --method DELETE "repos/$GH_REPO/actions/runs/$id" --silent
+            echo "Deleted completed workflow run $id"
+          done < "$candidates"

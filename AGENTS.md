@@ -25,12 +25,12 @@ Run these checks at the start of every session, before the first GitHub call or 
    - Never fall back to GitHub MCP, web pages or documentation when gh fails. Other agents use GitHub MCP; Claude does not ([rule](docs/directives.md#engineering-rules)).
 3. **Sync `main`.** Run `git fetch origin` and `git status -sb`. If the checkout is behind, run `git pull --ff-only` before reading docs or code: a stale checkout gives stale status and decisions. Work only on `main`.
 4. **Read open work** with `gh issue list -R gunesis-game/pmcp`, then [docs/status.md](docs/status.md) and the issues for the area you will touch.
-5. **Check the toolchain.** The full suite needs Node 26.13.1 and pnpm 12.24.0 with dependencies installed ([architecture](docs/architecture.md)). Check `node --version` and whether `node_modules` exists.
-   - If either is missing, tell the operator the full suite cannot run locally. Run only test files that work on the available Node (`node --test tests/<file>.test.mjs`), and treat CI as the authoritative result.
+5. **Check the toolchain.** The full suite needs Node 26.13.1 and pnpm 12.24.0 with dependencies installed ([architecture](docs/architecture.md)). Check `node --version` and whether `node_modules` exists. Tests are split into `tests/unit/` and `tests/integration/`.
+   - If either is missing, tell the operator the full suite cannot run locally. Run only test files that work on the available Node (`node --test tests/unit/<file>.test.mjs`), and treat CI as the authoritative result.
    - Do not install toolchains or change pnpm settings (for example `minimumReleaseAge`) to work around this.
    - Never report the full suite as passing from a partial local run.
 6. **Know the shell.** The operator's machine is Windows: Git Bash and Windows PowerShell 5.1. Python is not installed; write helper scripts in Node, outside the repository.
-7. **After every push**, read the CI result for the exact commit with `gh run list -R gunesis-game/pmcp`. Application changes also get a version-bot commit (`chore: increment application patch version`): pull it before the next change.
+7. **After every push**, read the CI result for the exact commit with `gh run list -R gunesis-game/pmcp --workflow ci.yml`. Application changes also get a version-bot commit (`chore: increment application patch version`): pull it before the next change.
 8. **Check doc anchors.** GitHub heading anchors drop en and em dashes, so `S1–S3` becomes `s1s3` and ` — ` becomes `--`. Check every anchor you link.
 
 ## Find the right document
@@ -44,6 +44,7 @@ Run these checks at the start of every session, before the first GitHub call or 
 | Code layout, knowledge model, budgets, toolchain, libraries | [docs/architecture.md](docs/architecture.md) |
 | Configuration, local host, Cloudflare deployment pipeline | [docs/deployment.md](docs/deployment.md) |
 | OAuth revocation acceptance (Phase 86, active) | [docs/records/phase-86-89-oauth-revocation.md](docs/records/phase-86-89-oauth-revocation.md), issue #5, live workflow #20, operator decisions #21 |
+| Workflows, CI stages, caching, evidence notes | [docs/deployment.md — workflows](docs/deployment.md#workflows) |
 | Why something was decided | [docs/decisions.md](docs/decisions.md) → [docs/records/](docs/records/README.md) |
 
 Do not read `docs/records/` end to end; these files are large and historical. Do not read [spec/operational-contract.md](spec/operational-contract.md): it is a redirect index for old links.

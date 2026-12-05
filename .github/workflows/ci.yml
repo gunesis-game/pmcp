@@ -1,0 +1,180 @@
+# Stages run in order and each starts only after the previous one passes:
+# Build -> Unit tests -> Integration tests (Linux, Windows) -> Record evidence
+# and version. Synthetic only: no provider contact, no secrets except the
+# repository write token in the final record job.
+name: CI
+on:
+  push:
+    branches: [main]
+    # Documentation-only paths: keep in sync with scripts/ci/commit-version.sh and
+    # the Workers Builds watch-path exclusions (docs/README.md#documentation-only-paths).
+    paths-ignore: &documentation
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'docs/**'
+      - 'spec/canonical-markdown.md'
+      - 'spec/operational-contract.md'
+      - 'spec/public-responses.md'
+      - 'spec/request-validation.md'
+      - 'spec/security.md'
+  pull_request:
+    paths-ignore: *documentation
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Superseded pull request runs are cancelled; every main run completes, because
+  # each main commit needs its own evidence note and version decision.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      audit: ${{ steps.audit.outputs.result }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Require one manifest and committed workspace lockfile
+        run: |
+          test "$(git ls-files | grep -E '(^|/)package\.json$')" = package.json
+          test "$(git ls-files | grep -E '(^|/)pnpm-lock\.yaml$')" = pnpm-lock.yaml
+          test "$(git ls-files | grep -E '(^|/)pnpm-workspace\.yaml$')" = pnpm-workspace.yaml
+          test -s pnpm-lock.yaml
+      - name: Set up pinned toolchain and frozen install
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install: 'true'
+      - name: Audit all dependencies
+        id: audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm audit --audit-level high 2>&1 | tee "$RUNNER_TEMP/audit.txt"
+          # The last line is the summary the evidence note records.
+          echo "result=$(grep -v '^[[:space:]]*$' "$RUNNER_TEMP/audit.txt" | tail -n 1 | cut -c1-200)" >> "$GITHUB_OUTPUT"
+      - name: Verify official Wrangler CLI starts without install scripts
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm exec wrangler --version
+      - name: Build production Worker bundle without deploying
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
+        run: |
+          set -euo pipefail
+          output="$(mktemp -d)"
+          trap 'rm -rf "$output"' EXIT
+          pnpm exec wrangler deploy --dry-run --config wrangler.json --outdir "$output"
+      - name: Verify dependency files unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
+  unit-tests:
+    name: Unit tests
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      counts: ${{ steps.test.outputs.counts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned toolchain and frozen install
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install: 'true'
+      - name: Run unit tests
+        id: test
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm test:unit 2>&1 | tee "$RUNNER_TEMP/unit.tap"
+          echo "counts=$(node scripts/ci/evidence-note.mjs counts "$RUNNER_TEMP/unit.tap")" >> "$GITHUB_OUTPUT"
+  integration-tests-linux:
+    name: Integration tests (Linux)
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      counts: ${{ steps.test.outputs.counts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned toolchain and frozen install
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install: 'true'
+      - name: Inspect pinned Turso SDK transport behaviour
+        run: node scripts/turso-sdk-transport-audit.mjs
+      - name: Run integration tests
+        id: test
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm test:integration 2>&1 | tee "$RUNNER_TEMP/integration.tap"
+          echo "counts=$(node scripts/ci/evidence-note.mjs counts "$RUNNER_TEMP/integration.tap")" >> "$GITHUB_OUTPUT"
+      - name: Local Worker runtime smoke test
+        run: node scripts/worker-local-smoke.mjs
+      - name: Local Worker authenticated runtime acceptance
+        run: node scripts/worker-local-authenticated.mjs
+  integration-tests-windows:
+    name: Integration tests (Windows)
+    needs: unit-tests
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+      - name: Check native browser callback and PowerShell handoff
+        shell: pwsh
+        run: ./tests/fixtures/windows-oauth-synthetic.ps1
+      - name: Check cleanup after controller loss and an unacknowledged operation
+        shell: pwsh
+        run: ./tests/fixtures/windows-oauth-controller-loss.ps1
+  record:
+    name: Record evidence and version
+    needs: [build, unit-tests, integration-tests-linux, integration-tests-windows]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned toolchain
+        uses: ./.github/actions/setup-toolchain
+      - name: Record CI evidence note
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+          UNIT_COUNTS: ${{ needs.unit-tests.outputs.counts }}
+          INTEGRATION_COUNTS: ${{ needs.integration-tests-linux.outputs.counts }}
+          AUDIT: ${{ needs.build.outputs.audit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          note="$RUNNER_TEMP/ci-evidence.txt"
+          PNPM_VERSION="$(pnpm --version)" node scripts/ci/evidence-note.mjs compose > "$note"
+          cat "$note"
+          bash scripts/ci/append-evidence-note.sh "$note"
+      - name: Commit next application patch version
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+        run: bash scripts/ci/commit-version.sh
+  cleanup:
+    name: Clean up workflow history
+    needs: [build, unit-tests, integration-tests-linux, integration-tests-windows, record]
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    permissions:
+      actions: write
+    uses: ./.github/workflows/maintenance-workflow-history.yml

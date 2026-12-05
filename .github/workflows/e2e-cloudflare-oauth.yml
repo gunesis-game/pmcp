@@ -1,0 +1,202 @@
+# End-to-end test against live Cloudflare Access Managed OAuth (Phase 86, issue #5).
+# Manual only. Refuses a commit without a passing CI evidence note.
+# Modes: dry (synthetic, no secrets), credentials (protected secret format check),
+# signin and live (refused until S1–S3 are implemented).
+name: E2E · Cloudflare OAuth revocation
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Dry rehearsal or protected credential check
+        required: true
+        default: dry
+        type: choice
+        options: [dry, credentials, signin, live]
+permissions:
+  contents: read
+concurrency:
+  group: e2e-cloudflare-oauth
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MODE: ${{ inputs.mode }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require manual main execution and a qualified mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          case "$MODE" in
+            dry|credentials) ;;
+            *) echo 'Live boundaries not qualified.'; exit 2 ;;
+          esac
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test "$current" = "$GITHUB_SHA"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Require exact CI evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
+          git notes --ref=ci-evidence show "$GITHUB_SHA" | node scripts/ci/evidence-note.mjs check "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+  live:
+    name: Windows Phase 86 controller
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      dry_status: ${{ steps.execute.outputs.dry_status }}
+    needs: preflight
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'dry'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+      - name: Recheck checked-out main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: ./scripts/ci/require-phase86-main.ps1
+      - name: Require independent recovery before sign-in
+        if: inputs.mode == 'signin' || inputs.mode == 'live'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PMCP_PHASE86_RECOVERY_MODE: ${{ inputs.mode }}
+        shell: pwsh
+        run: node scripts/phase86-recovery-job.mjs wait-for-arm
+      - name: Execute synthetic entry only
+        if: inputs.mode == 'dry'
+        id: execute
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $status = @(node scripts/phase86-live.mjs dry)
+          if ($LASTEXITCODE -ne 0 -or $status.Count -ne 1 -or $status[0] -cne 'phase86-dry-pass') { throw 'Dry entry rejected.' }
+          'dry_status=phase86-dry-pass' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Confirm clean Phase 86 completion
+        if: (inputs.mode == 'signin' || inputs.mode == 'live') && steps.execute-live.outputs.clean_completion == 'phase86-clean-complete'
+        shell: pwsh
+        run: Write-Output 'phase86-clean-complete'
+  credentials:
+    name: Protected Gmail credential binding
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'credentials'
+    environment: phase86-live
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+      - name: Recheck main after environment review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: ./scripts/ci/require-phase86-main.ps1
+      - name: Check credential format without provider contact
+        env:
+          PMCP_PHASE86_GMAIL_ADDRESS: ${{ secrets.PMCP_GMAIL_ADDRESS }}
+          PMCP_PHASE86_GMAIL_APP_PASSWORD: ${{ secrets.PMCP_GMAIL_APP_PASSWORD }}
+        shell: pwsh
+        run: node scripts/phase86-live.mjs credentials
+  recovery:
+    name: Phase 86 independent recovery
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (inputs.mode == 'signin' || inputs.mode == 'live')
+    permissions:
+      contents: read
+      actions: read
+    environment: phase86-live
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PMCP_PHASE86_RECOVERY_MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Require the authorized checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Arm app-scoped recovery
+        env:
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs arm
+      - name: Observe controller completion
+        id: observe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs watch
+      - name: Revoke when controller cleanup is unconfirmed
+        if: steps.observe.outputs.recovery == 'required'
+        env:
+          PMCP_PHASE86_RECOVERY_REQUIRED: ${{ steps.observe.outputs.recovery }}
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs revoke
+  evidence:
+    name: Record dry evidence
+    needs: [preflight, live]
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'dry' && needs.live.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Construct sanitized dry evidence
+        env:
+          DRY_STATUS: ${{ needs.live.outputs.dry_status }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/phase86-dry-note.mjs > "$RUNNER_TEMP/phase86-dry-note.txt"
+      - name: Append durable dry evidence
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
+          git notes --ref=ci-evidence show "$GITHUB_SHA" | node scripts/ci/evidence-note.mjs check "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+          bash scripts/ci/append-evidence-note.sh "$RUNNER_TEMP/phase86-dry-note.txt"
+  cleanup:
+    name: Clean up workflow history
+    needs: [preflight, live, credentials, recovery, evidence]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    permissions:
+      actions: write
+    uses: ./.github/workflows/maintenance-workflow-history.yml

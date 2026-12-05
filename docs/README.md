@@ -54,8 +54,8 @@ These paths are documentation only. They must not trigger GitHub CI, an applicat
 - `README.md`, `AGENTS.md`, `CLAUDE.md`, `docs/**`
 - `spec/canonical-markdown.md`, `spec/operational-contract.md`, `spec/public-responses.md`, `spec/request-validation.md`, `spec/security.md`
 
-1. `paths-ignore` in [.github/workflows/pmcp-ci.yml](../.github/workflows/pmcp-ci.yml) (push and pull_request).
-2. The documentation pathspec exclusions in the version-increment step of the same workflow.
+1. `paths-ignore` in [.github/workflows/ci.yml](../.github/workflows/ci.yml) (one list, shared by push and pull_request).
+2. The documentation pathspec exclusions in [scripts/ci/commit-version.sh](../scripts/ci/commit-version.sh).
 3. The Cloudflare Workers Builds watch-path **Exclude** list (dashboard, operator-managed).
 
 `guides/`, `schemas/` and `spec/*.json` are application inputs and must never be excluded.

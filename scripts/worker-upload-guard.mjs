@@ -5,7 +5,8 @@ import {pendingVersion} from "./application-version.mjs";
 
 const repository="gunesis-game/pmcp";
 const api="https://api.github.com/repos/"+repository;
-const workflowId=434666334;
+// The CI workflow is identified by its file; its numeric id is read from GitHub.
+const workflowFile="ci.yml";
 const shaPattern=/^[0-9a-f]{40}$/;
 const git=(...args)=>execFileSync("git",args,{encoding:"utf8",timeout:30000});
 async function publicGet(path){
@@ -25,6 +26,10 @@ export async function qualifyUpload({sha,git,request,wait=sleep,attempts=20}){
     if(ref?.ref!=="refs/heads/main"||ref.object?.type!=="commit"||ref.object.sha!==sha)
       throw Error("Build is not current main");
   }
+  const workflow=await request("/actions/workflows/"+workflowFile);
+  if(workflow?.path!==".github/workflows/"+workflowFile||workflow.state!=="active"||!Number.isSafeInteger(workflow.id))
+    throw Error("CI workflow unavailable");
+  const workflowId=workflow.id;
   for(let i=0;i<attempts;i++){
     await requireCurrent();
     const result=await request("/actions/workflows/"+workflowId+"/runs?branch=main&event=push&head_sha="+sha+"&per_page=100");
@@ -55,5 +60,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     git("fetch","--unshallow","--no-tags","https://github.com/"+repository+".git","main");
   }
   const run=await qualifyUpload({sha,git,request:publicGet});
-  console.log("Upload eligible: exact commit "+sha+", successful PMCP CI "+run);
+  console.log("Upload eligible: exact commit "+sha+", successful CI run "+run);
 }

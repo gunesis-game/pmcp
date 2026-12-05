@@ -27,17 +27,31 @@ Use one dedicated remote Turso database named pmcp. No local security databases 
 
 ## Cloudflare production authentication
 
-The production Worker's authentication configuration (`PMCP_ACCESS_ISSUER`, `PMCP_ACCESS_AUDIENCE`) is specified in [spec/security.md — Cloudflare production authentication integration](../spec/security.md#cloudflare-production-authentication-integration). The committed production configuration is `wrangler.json`, guarded by `tests/production-config.test.mjs`. Who may use PMCP is managed only in the Cloudflare Access policy, not in this repository ([decision](records/phase-86-89-oauth-revocation.md#access-policy-membership-decision--2026-12-05)).
+The production Worker's authentication configuration (`PMCP_ACCESS_ISSUER`, `PMCP_ACCESS_AUDIENCE`) is specified in [spec/security.md — Cloudflare production authentication integration](../spec/security.md#cloudflare-production-authentication-integration). The committed production configuration is `wrangler.json`, guarded by `tests/unit/production-config.test.mjs`. Who may use PMCP is managed only in the Cloudflare Access policy, not in this repository ([decision](records/phase-86-89-oauth-revocation.md#access-policy-membership-decision--2026-12-05)).
+
+## Workflows
+
+All workflows are in `.github/workflows/` ([layout decision](records/ci-workflows-2026-12-05.md#workflow-structure-decision--2026-12-05)). Each calls the cleanup workflow as its final job. Toolchain installation and caching go through `.github/actions/setup-toolchain`; helper scripts are in `scripts/ci/`.
+
+| Workflow | File | Trigger | What it does |
+| --- | --- | --- | --- |
+| CI | `ci.yml` | push to `main`, pull request (not documentation-only) | Build (frozen install, audit, Worker bundle dry run) → Unit tests (`tests/unit/`) → Integration tests: Linux (`tests/integration/`, local Worker runtime) and Windows (browser callback, PowerShell handoff) → Record evidence and version (`main` only). Synthetic only. |
+| E2E · Cloudflare OAuth revocation | `e2e-cloudflare-oauth.yml` | manual, `main` | Phase 86 ([#5](https://github.com/gunesis-game/pmcp/issues/5)); modes `dry`, `credentials`, `signin`, `live`. |
+| E2E · Turso live acceptance | `e2e-turso.yml` | manual, `main` | Live Turso modes `recovery`, `commit-loss`, `network-failure`, `functional`. |
+| Maintenance · Dependency lockfile update | `maintenance-dependency-lockfile.yml` | push to `package.json` or workspace file | The only lockfile generator; audits and commits `pnpm-lock.yaml`. |
+| Maintenance · Workflow history cleanup | `maintenance-workflow-history.yml` | called by every workflow; on their completion | Keeps the four newest application runs. |
+
+End-to-end workflows refuse a commit without a passing [CI evidence note](#ci-evidence), and each live run needs its own authorization.
 
 ## Deployment pipeline
 
-- GitHub CI (`.github/workflows/pmcp-ci.yml`) validates, tests and dry-runs the Worker bundle; it never deploys. On successful `main` runs it also writes the [CI evidence note](#ci-evidence) and commits the [automatic patch version increment](directives.md#application-versioning-policy) with `PMCP_REPO_WRITE_TOKEN`. Deployment uploads are owned by the Cloudflare Workers Builds Git integration ([watch-path policy](records/cloudflare-access-acceptance-2026-12-02.md#deployment-watch-path-policy--2026-12-02)).
+- CI never deploys. On successful `main` runs its final stage writes the [CI evidence note](#ci-evidence) and commits the [automatic patch version increment](directives.md#application-versioning-policy) with `PMCP_REPO_WRITE_TOKEN`. Deployment uploads are owned by the Cloudflare Workers Builds Git integration ([watch-path policy](records/cloudflare-access-acceptance-2026-12-02.md#deployment-watch-path-policy--2026-12-02)); its upload guard (`scripts/worker-upload-guard.mjs`) admits only the current `main` commit with a successful `ci.yml` push run.
 - Documentation-only paths are excluded from CI, version increments and Workers Builds; see [docs map — documentation-only paths](README.md#documentation-only-paths).
 - Production configuration history: [Production Worker configuration](records/cloudflare-setup-2026-11-30-to-12-01.md#production-worker-configuration--initial-fail-closed-deployment), [runtime secret delivery](records/cloudflare-setup-2026-11-30-to-12-01.md#runtime-secret-delivery--completed-2026-12-01), [observability (Candidate D)](records/observability-phases-79-84.md#phase-84-operator-authorized-candidate-d-implementation--2026-12-02).
 
 ## CI evidence
 
-GitHub keeps only the four newest completed workflow runs ([retention rule](directives.md#engineering-rules)), so a run URL stops working within a few pushes and must not be cited as the only evidence. After every other PMCP CI step succeeds on `main`, the **Record CI evidence note** step appends a plain-text note to the exact tested commit under `refs/notes/ci-evidence`. The note records the commit, run URL and attempt, UTC time, Node and pnpm versions, the test summary counts, the final line of the high-level dependency audit and the list of passed steps. If the note cannot be recorded, the run fails.
+GitHub keeps only the four newest completed workflow runs ([retention rule](directives.md#engineering-rules)), so a run URL stops working within a few pushes and must not be cited as the only evidence. After every other CI stage succeeds on `main`, the **Record evidence and version** stage appends a plain-text note to the exact tested commit under `refs/notes/ci-evidence`. The note records the commit, run URL and attempt, UTC time, Node and pnpm versions, the combined unit and integration test counts, the final line of the high-level dependency audit and the passed stages. Its format is defined once, in `scripts/ci/evidence-note.mjs`, which also checks it for the end-to-end workflows; only `PMCP CI evidence v2` notes qualify. If the note cannot be recorded, the run fails.
 
 The notes ref is not a branch. Pushing it never moves `main`, triggers no GitHub workflow or Workers Build, and does not affect the upload guard or the version increment. Notes are appended, never overwritten, and never force-pushed. The step uses `PMCP_REPO_WRITE_TOKEN` only in that step, like the version increment.
 

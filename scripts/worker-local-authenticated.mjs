@@ -6,7 +6,7 @@ import { once } from "node:events";
 // No provider credentials or account identifiers are supplied to this process.
 // Local-only authenticated acceptance; no live provider access.
 const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:"true",WRANGLER_SEND_METRICS:"false",CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:"false"};
-const child=spawn("pnpm",["exec","wrangler","dev","--local","--config","tests/wrangler.authenticated.local.json","--ip","127.0.0.1","--port","18766"],{env,stdio:["ignore","pipe","pipe"],detached:true});
+const child=spawn("pnpm",["exec","wrangler","dev","--local","--config","tests/fixtures/worker/wrangler.authenticated.local.json","--ip","127.0.0.1","--port","18766"],{env,stdio:["ignore","pipe","pipe"],detached:true});
 let output="";
 child.stdout.on("data",chunk=>{output=(output+chunk).slice(-24000);});
 child.stderr.on("data",chunk=>{output=(output+chunk).slice(-24000);});

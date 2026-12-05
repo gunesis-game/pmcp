@@ -95,7 +95,7 @@ Search is optional-guide, compact and revision-aware. Reads are self-contained b
 | Guidance, limits, tooling and parser decision | [Standing technical decisions](#standing-technical-decisions) |
 | Tool registration and default rule schema | [Schemas](../schemas/) |
 | Consumer-facing guidance | [Search guide](../guides/search-guide.md), [writing guide](../guides/write-guide.md) |
-| Verification | [Acceptance fixtures](../tests/fixtures/contract-cases.md), [request/rule tests](../tests/schema-validation.test.mjs) |
+| Verification | [Acceptance fixtures](../tests/fixtures/contract-cases.md), [request/rule tests](../tests/unit/schema-validation.test.mjs) |
 
 ## Current implementation
 
@@ -105,7 +105,7 @@ One KnowledgeStore owns reading, searching and writing. Knowledge parsing, exact
 
 Security uses one bounded in-memory rate limiter, a single in-process concurrency limiter, and sanitized rate-limited diagnostic output on stderr. No production local database. No security data in Turso. The SDK request handler tracks pending work through teardown.
 
-Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test`. Architecture tests verify literal relative imports across the production entry point, source and tests (including type imports), exported classes and observed runtime import cycles, not static typing or a complete method call graph.
+Run `pnpm install --frozen-lockfile`, `pnpm audit --audit-level high` and `pnpm test` (or `pnpm test:unit` and `pnpm test:integration`). Unit tests (`tests/unit/`) run in process; integration tests (`tests/integration/`) start child processes, local sockets or temporary git repositories. Shared helpers and fixtures are in `tests/helpers/` and `tests/fixtures/`. Architecture tests verify literal relative imports across the production entry point, source and tests (including type imports), exported classes and observed runtime import cycles, not static typing or a complete method call graph.
 
 ## Markdown parsing
 

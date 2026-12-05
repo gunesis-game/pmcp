@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 // First load the production entry, then exercise native redirect handling in a test-only entry.
 const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:"true",WRANGLER_SEND_METRICS:"false",CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:"false"};
 async function run(entry,check){
-const child=spawn("pnpm",["exec","wrangler","dev",...entry,"--local","--config","tests/wrangler.local.json","--ip","127.0.0.1","--port","18765"],{env,stdio:["ignore","pipe","pipe"],detached:true});
+const child=spawn("pnpm",["exec","wrangler","dev",...entry,"--local","--config","tests/fixtures/worker/wrangler.local.json","--ip","127.0.0.1","--port","18765"],{env,stdio:["ignore","pipe","pipe"],detached:true});
 let output="";
 child.stdout.on("data",chunk=>{output=(output+chunk).slice(-24000);});
 child.stderr.on("data",chunk=>{output=(output+chunk).slice(-24000);});
@@ -62,7 +62,7 @@ try{
     req.resume();
     res.writeHead(307,{location:origin(target)+"/destination"});res.end();
   });
-  await run(["tests/worker-redirect-fixture.mjs"],async response=>{
+  await run(["tests/fixtures/worker/worker-redirect-fixture.mjs"],async response=>{
     assert.equal(response.status,200);
     await response.text();
     const result=await fetch("http://127.0.0.1:18765/probe?source="+encodeURIComponent(origin(source)),{signal:AbortSignal.timeout(5000)});
