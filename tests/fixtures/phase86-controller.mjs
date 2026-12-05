@@ -31,6 +31,9 @@ export async function run(io) {
     if (!Number.isFinite(grant.expiresIn) || grant.expiresIn < 600) throw Error('expiry');
     if (!credentials.check('access',grant.access)) throw Error('continuity');
     if (await io.baseline(grant.access) !== 'worker-admitted' || now() - t0 > 60) throw Error('baseline');
+    // Per-identity S1: the independent runner confirms the issued session
+    // before revocation is requested; r is still the request time below.
+    if (await io.identify() !== true || now() - t0 > 120) throw Error('identify');
     const r = now(); // Contract: revocation request, not acknowledgement.
     if (r - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
     if (now() - t0 > 120) throw Error('revoke-deadline');

@@ -18,6 +18,7 @@ function fixture(overrides = {}) {
     preflight: async () => true,
     issue: async () => { calls.push('issue'); return {expiresIn:900,access:Buffer.from('synthetic-access'),refresh:Buffer.from('synthetic-refresh')}; },
     baseline: async () => { calls.push('baseline'); return 'worker-admitted'; },
+    identify: async () => { calls.push('identify'); return true; },
     revoke: async () => { calls.push('revoke'); return true; },
     probe: async () => { calls.push('probe'); return ++probes >= 4 ? 'access-rejected' : 'worker-admitted'; },
     refresh: async () => { calls.push('refresh'); return 'invalid_grant'; },
@@ -29,7 +30,12 @@ function fixture(overrides = {}) {
 test('offline controller runs exact sequence and cleanup', async () => {
   const {io,calls} = fixture();
   assert.equal((await run(io)).outcome,'simulated-pass');
-  assert.deepEqual(calls,['issue','baseline','revoke','wait:5','probe','wait:15','probe','wait:30','probe','wait:60','probe','wait:90','probe','wait:120','probe','wait:180','refresh','revoke','destroy']);
+  assert.deepEqual(calls,['issue','baseline','identify','revoke','wait:5','probe','wait:15','probe','wait:30','probe','wait:60','probe','wait:90','probe','wait:120','probe','wait:180','refresh','revoke','destroy']);
+});
+test('an unconfirmed issued session stops before the S3 revocation request', async () => {
+  const {io,calls} = fixture({identify:async()=>{ calls.push('identify'); return false; }});
+  assert.equal((await run(io)).outcome,'failed');
+  assert.deepEqual(calls,['issue','baseline','identify','revoke','destroy']);
 });
 test('failed preflight never starts issuance or revocation', async () => {
   const {io,calls} = fixture({preflight:async()=>false});

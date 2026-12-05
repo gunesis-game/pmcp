@@ -89,8 +89,9 @@ export async function qualifyPhase86Signin({preflight, authorizeBrowser, destroy
 }
 
 // The caller must supply qualified browser, preflight and independent admin boundaries.
-export async function executePhase86({preflight, authorizeBrowser, revoke, destroy}) {
-  if (![preflight, authorizeBrowser, revoke, destroy].every(fn => typeof fn === 'function')) {
+// identify and revoke are requests to the independent recovery runner (S1, S3).
+export async function executePhase86({preflight, authorizeBrowser, identify, revoke, destroy}) {
+  if (![preflight, authorizeBrowser, identify, revoke, destroy].every(fn => typeof fn === 'function')) {
     throw Error('live-boundaries-required');
   }
   const client = phase86Client(phase86Https());
@@ -107,6 +108,7 @@ export async function executePhase86({preflight, authorizeBrowser, revoke, destr
       issue: signal => session.issue(client.exchange, signal),
       baseline: access => client.probe(access),
       probe: access => client.probe(access),
+      identify,
       refresh: (signal, original) => client.refresh(original, signal),
       revoke,
       destroy: session.close,

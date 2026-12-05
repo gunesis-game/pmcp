@@ -76,6 +76,7 @@ export async function simulate(options = {}) {
     tokenSignal:()=>AbortSignal.timeout(30000),
     issue:async signal=>{issued++;try{return await client.exchange(code.toString(),verifier.toString('base64url'),signal);}finally{code.fill(0);verifier.fill(0);callback.close();}},
     baseline:access=>client.probe(access),
+    identify:async()=>true,
     revoke:async()=>admin(revoked===0?'initial':'cleanup'),
     probe:access=>client.probe(access),
     refresh:(signal,original)=>client.refresh(original,signal),

@@ -56,6 +56,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+      # Only the controller posts commit statuses: its S1 and S3 requests to the
+      # recovery runner, which holds the recovery credential (option (a) channel).
+      statuses: write
     outputs:
       dry_status: ${{ steps.execute.outputs.dry_status }}
     needs: preflight
@@ -125,9 +128,10 @@ jobs:
     permissions:
       contents: read
       actions: read
+      statuses: read
     environment: phase86-live
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       PMCP_PHASE86_RECOVERY_MODE: ${{ inputs.mode }}
     steps:
@@ -145,18 +149,45 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Arm app-scoped recovery
+        id: arm
         env:
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs arm
+      # Per-identity S1-S3 (docs/records/phase-86-per-identity-revocation-2026-12-05.md).
+      # Each step serves one controller request, or ends when the controller ends.
+      - name: Observe issued session
+        id: issued
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_WORKFLOW_BEFORE: ${{ steps.arm.outputs.workflow_before }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs observe-issued
+      - name: Revoke workflow identity
+        id: revoke
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs revoke-workflow
       - name: Observe controller completion
         id: observe
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs watch
+      - name: Confirm other identities' sessions survived
+        if: ${{ !cancelled() && steps.issued.outputs.issued == 'confirmed' && steps.revoke.outputs.revoke == 'acknowledged' }}
+        env:
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+          PMCP_PHASE86_OTHERS_BEFORE: ${{ steps.issued.outputs.others_before }}
+        shell: bash
+        run: node scripts/phase86-recovery-job.mjs confirm-others
       - name: Revoke when controller cleanup is unconfirmed
-        if: steps.observe.outputs.recovery == 'required'
+        if: ${{ !cancelled() && steps.observe.outputs.recovery == 'required' }}
         env:
           PMCP_PHASE86_RECOVERY_REQUIRED: ${{ steps.observe.outputs.recovery }}
           PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}

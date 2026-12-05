@@ -7,7 +7,7 @@ const finished = name => ({name,status:'completed',conclusion:'success'});
 const running = (name, age) => ({name,status:'in_progress',started_at:new Date(now - age).toISOString()});
 const arm = finished('Arm app-scoped recovery');
 const clean = finished('Confirm clean Phase 86 completion');
-const watch = 'Observe controller completion';
+const watch = 'Observe issued session';
 const recovery = (status, steps) => ({name:'Phase 86 independent recovery',status,steps});
 const controller = (status, conclusion, steps = []) => ({name:'Windows Phase 86 controller',status,conclusion,steps});
 const env = {
@@ -17,6 +17,7 @@ const env = {
   GITHUB_REF:'refs/heads/main',
   GITHUB_RUN_ATTEMPT:'1',
   GITHUB_RUN_ID:'512',
+  GITHUB_SHA:'a'.repeat(40),
   GITHUB_JOB:'recovery',
   RUNNER_OS:'Linux',
   PMCP_PHASE86_RECOVERY_MODE:'signin',
@@ -137,4 +138,93 @@ test('per-identity recovery revokes only the workflow identity and skips app-wid
   // A PMCP session that survives the bound falls back to app-wide containment.
   const remaining = await run(['f'.repeat(64)]);
   assert.deepEqual(remaining,{result:{exitCode:0,message:'phase86-recovery-acknowledged'},appWide:1});
+});
+
+const sha = 'a'.repeat(40);
+const fp = c => c.repeat(64);
+const requestEnv = {...env, PMCP_PHASE86_RECOVERY_MODE:'live', GITHUB_SHA:sha, GH_TOKEN:'fixture-metadata-token',
+  GITHUB_OUTPUT:'job-output', PMCP_PHASE86_RECOVERY_TOKEN:'synthetic-token'};
+const status = (context, patch = {}) => ({context, state:'pending',
+  target_url:'https://github.com/gunesis-game/pmcp/actions/runs/512', creator:{login:'github-actions[bot]', type:'Bot'}, ...patch});
+const fakeIdentity = ({workflowSessions = [[]], others = {[fp('o')]:[fp('1')]}, revoke = async () => true} = {}) => {
+  const calls = [];
+  let reads = 0;
+  return {calls, make:() => ({
+    identities:async () => { calls.push('identities'); return {}; },
+    sessions:async which => {
+      calls.push('sessions:' + which);
+      return which === 'workflow' ? {[fp('w')]:workflowSessions[Math.min(reads++, workflowSessions.length - 1)]} : others;
+    },
+    revokeWorkflow:async () => { calls.push('revoke_user'); return revoke(); },
+  })};
+};
+const serve = async (operation, {identity, statuses = [], jobs = [controller('in_progress',null)], extraEnv = {}} = {}) => {
+  const writes = [];
+  const result = await phase86RecoveryEntry([operation], {
+    env:{...requestEnv, ...extraEnv}, makeIdentityRevoker:identity.make,
+    makeRevoker:() => ({revoke:async () => assert.fail('app-wide revoke is not part of this step')}),
+    readStatuses:async () => statuses, readJobs:async () => jobs, pause:async () => {},
+    write:async (_file, text) => { writes.push(text); },
+  });
+  return {result, writes};
+};
+
+test('arming a live run records the workflow identity sessions before issuance', async () => {
+  const identity = fakeIdentity({workflowSessions:[[fp('1'), fp('2')]]});
+  const {result, writes} = await serve('arm', {identity});
+  assert.deepEqual(result, {exitCode:0,message:'phase86-recovery-armed'});
+  assert.deepEqual(writes, ['workflow_before=' + fp('1') + ',' + fp('2') + '\n']);
+});
+
+test('an issued-session request confirms a new workflow session and records the others', async () => {
+  const identity = fakeIdentity({workflowSessions:[[fp('1'), fp('2')]]});
+  const {result, writes} = await serve('observe-issued', {identity,
+    statuses:[status('phase86/issued-session')], extraEnv:{PMCP_PHASE86_WORKFLOW_BEFORE:fp('1')}});
+  assert.deepEqual(result, {exitCode:0,message:'phase86-recovery-issued-session-confirmed'});
+  assert.deepEqual(writes, ['issued=confirmed\nothers_before=' + JSON.stringify({[fp('o')]:[fp('1')]}) + '\n']);
+  assert.deepEqual(identity.calls, ['identities','sessions:workflow','sessions:others']);
+
+  const unchanged = await serve('observe-issued', {identity:fakeIdentity({workflowSessions:[[fp('1')]]}),
+    statuses:[status('phase86/issued-session')], extraEnv:{PMCP_PHASE86_WORKFLOW_BEFORE:fp('1')}});
+  assert.deepEqual(unchanged.result, {exitCode:1,message:'phase86-recovery-unconfirmed'});
+});
+
+test('only this run\'s controller request is served; a finished controller ends the wait', async () => {
+  for (const patch of [{context:'phase86/other'}, {state:'success'}, {target_url:'https://github.com/gunesis-game/pmcp/actions/runs/513'},
+    {creator:{login:'someone', type:'User'}}]) {
+    const identity = fakeIdentity();
+    const {result, writes} = await serve('revoke-workflow', {identity,
+      statuses:[status('phase86/revoke-workflow-identity', patch)], jobs:[controller('completed','failure')]});
+    assert.deepEqual(result, {exitCode:0,message:'phase86-recovery-not-requested'});
+    assert.deepEqual(writes, ['revoke=not-requested\n']);
+    assert.ok(!identity.calls.includes('revoke_user'));
+  }
+});
+
+test('a revocation request sends revoke_user once and acknowledges through the step outcome', async () => {
+  const identity = fakeIdentity();
+  const {result, writes} = await serve('revoke-workflow', {identity, statuses:[status('phase86/revoke-workflow-identity')]});
+  assert.deepEqual(result, {exitCode:0,message:'phase86-recovery-identity-revoked'});
+  assert.deepEqual(writes, ['revoke=acknowledged\n']);
+  assert.deepEqual(identity.calls, ['identities','revoke_user']);
+  const failing = await serve('revoke-workflow', {identity:fakeIdentity({revoke:async () => { throw Error('denied'); }}),
+    statuses:[status('phase86/revoke-workflow-identity')]});
+  assert.deepEqual(failing.result, {exitCode:1,message:'phase86-recovery-unconfirmed'});
+});
+
+test('non-interference requires every earlier session of the other identities to survive', async () => {
+  const before = JSON.stringify({[fp('o')]:[fp('1')]});
+  const kept = await serve('confirm-others', {identity:fakeIdentity({others:{[fp('o')]:[fp('1'), fp('2')]}}),
+    extraEnv:{PMCP_PHASE86_OTHERS_BEFORE:before}});
+  assert.deepEqual(kept.result, {exitCode:0,message:'phase86-recovery-others-unchanged'});
+  assert.deepEqual(kept.writes, ['others_unchanged=true\n']);
+  const lost = await serve('confirm-others', {identity:fakeIdentity({others:{[fp('o')]:[fp('2')]}}),
+    extraEnv:{PMCP_PHASE86_OTHERS_BEFORE:before}});
+  assert.deepEqual(lost.result, {exitCode:1,message:'phase86-recovery-unconfirmed'});
+  assert.deepEqual(lost.writes, ['others_unchanged=false\n']);
+});
+
+test('request operations refuse a run without an exact commit', async () => {
+  const {result} = await serve('revoke-workflow', {identity:fakeIdentity(), extraEnv:{GITHUB_SHA:'main'}});
+  assert.deepEqual(result, {exitCode:2,message:'phase86-recovery-context-rejected'});
 });
