@@ -109,15 +109,42 @@ export class Phase86ChromeDriverPin {
     return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value]}, signal);
   }
 
-  async #submit(selector, value, signal) {
+  async #submit(selector, value, signal, report) {
     for (;;) {
-      const status = await this.#form(selector, null, signal);
+      let status;
+      try {
+        status = await this.#form(selector, null, signal);
+      } catch (error) {
+        report?.('pin-form-inspection-command-failed');
+        throw error;
+      }
       if (status === 'ready') break;
-      if (status !== 'waiting') throw Error('phase86-browser-form-rejected');
-      await delay(100, undefined, {signal});
+      if (status !== 'waiting') {
+        report?.(status === 'wrong-page' ? 'pin-form-page-rejected' : 'pin-form-rejected');
+        throw Error('phase86-browser-form-rejected');
+      }
+      if (signal.aborted) {
+        report?.('pin-form-field-unavailable');
+        signal.throwIfAborted();
+      }
+      try {
+        await delay(100, undefined, {signal});
+      } catch (error) {
+        report?.('pin-form-field-unavailable');
+        throw error;
+      }
     }
     // No retries after a command that might have submitted a form.
-    if (await this.#form(selector, value, signal) !== 'submitted') {
+    report?.('pin-form-ready');
+    let outcome;
+    try {
+      outcome = await this.#form(selector, value, signal);
+    } catch (error) {
+      report?.('pin-submit-command-failed');
+      throw error;
+    }
+    if (outcome !== 'submitted') {
+      report?.('pin-submit-form-rejected');
       throw Error('phase86-browser-submission-rejected');
     }
   }
@@ -144,7 +171,7 @@ export class Phase86ChromeDriverPin {
       });
       if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('phase86-browser-pin-rejected');
       report?.('matching-pin-parsed');
-      await this.#submit(pin, received, deadline);
+      await this.#submit(pin, received, deadline, report);
       report?.('pin-submitted');
       for (;;) {
         const current = new URL(await this.#command('/url', undefined, deadline));
