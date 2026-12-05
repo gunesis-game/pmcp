@@ -13,7 +13,7 @@
 
 | Item | Issue |
 | --- | --- |
-| Phase 86 OAuth revocation acceptance (S3 application-scoped containment, S4/S5 exact original access/refresh rejection, S6 reduced evidence; S1/S2 suspended or replaced while single-principal) | [#5](https://github.com/gunesis-game/pmcp/issues/5) (research history in closed [#9](https://github.com/gunesis-game/pmcp/issues/9)–[#14](https://github.com/gunesis-game/pmcp/issues/14)) |
+| Phase 86 OAuth revocation acceptance: S1–S6 all mandatory again since the second principal was added on 2026-12-05 ([decision](records/phase-86-89-oauth-revocation.md#phase-86-two-principal-decision-and-s1s3-reinstatement--2026-12-05)) | [#5](https://github.com/gunesis-game/pmcp/issues/5) (S1–S3 research history in closed [#9](https://github.com/gunesis-game/pmcp/issues/9)–[#11](https://github.com/gunesis-game/pmcp/issues/11)) |
 | Build the manual Phase 86 live workflow (`pmcp-phase86-live.yml`) | [#20](https://github.com/gunesis-game/pmcp/issues/20) |
 | Operator decisions for the live run (D1–D5) and production (D6) | [#21](https://github.com/gunesis-game/pmcp/issues/21) |
 | Production acceptance, controlled promotion/rollback and activation authorization | [#7](https://github.com/gunesis-game/pmcp/issues/7) |
@@ -30,8 +30,8 @@ One ordered path takes PMCP from today to a live production release. Each stage 
 | 1. Build | Manual main-only Windows live workflow with a green `dry` run | Development already approved | [#20](https://github.com/gunesis-game/pmcp/issues/20) |
 | 2. Provision | Live-run callback, sign-in and recovery credentials in an isolated environment; read-only preflight passes | Operator decisions D1–D4 | [#21](https://github.com/gunesis-game/pmcp/issues/21) |
 | 3. Qualify | Unattended sign-in, whole-runner recovery and dispatch timing demonstrated, or a demonstrated blocker recorded | D5, first approval | [#5](https://github.com/gunesis-game/pmcp/issues/5) |
-| 4. Live run | One genuine Phase 86 run proving S3–S6 | D5, second approval | [#5](https://github.com/gunesis-game/pmcp/issues/5) |
-| 5. Close security gate | Evidence committed; temporary callback and credentials removed | None | [#5](https://github.com/gunesis-game/pmcp/issues/5) |
+| 4. Live run | One genuine Phase 86 run proving S1–S6 | D5, second approval | [#5](https://github.com/gunesis-game/pmcp/issues/5) |
+| 5. Close security gate | Evidence committed; Phase 86 test setup kept for on-demand runs; recovery credential rotated | None | [#5](https://github.com/gunesis-game/pmcp/issues/5) |
 | 6. Production acceptance | Promotion and rollback observed; activation approved and smoke-checked | D6 | [#7](https://github.com/gunesis-game/pmcp/issues/7) |
 | 7. Release | Accepted commit, Worker UUID and evidence recorded; version tagged; production live | None | [#8](https://github.com/gunesis-game/pmcp/issues/8) |
 

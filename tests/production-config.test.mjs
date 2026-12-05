@@ -15,11 +15,11 @@ test("production Worker configuration is dedicated and fails closed by default",
  assert.equal(config.preview_urls,false);
  assert.deepEqual(config.routes,[{pattern:"pmcp.gunesis.net",custom_domain:true}]);
  assert.deepEqual(config.observability,{logs:{enabled:true,invocation_logs:false},traces:{enabled:false},redact_query_string:true});
- assert.deepEqual(config.vars,{"PMCP_RESOURCE_URL":"https://pmcp.gunesis.net/mcp","PMCP_ALLOWED_ORIGINS":"","PMCP_FREE_TIER_VERIFIED":"false","PMCP_READ_PRINCIPALS":"5b37208657a475030b0e3aebfc0b6c89dc5733ee47feb80135528df579b1de56","PMCP_WRITE_PRINCIPALS":"5b37208657a475030b0e3aebfc0b6c89dc5733ee47feb80135528df579b1de56","PMCP_ACCESS_AUDIENCE":"fc9642664e653cb483db0b6c5dcb4343007d1fcec7a359fc9a7d24b7812b91bc","PMCP_ACCESS_ISSUER":"https://black-surf-581c.cloudflareaccess.com","TURSO_DATABASE_URL":"turso://pmcp-marchuanv.aws-eu-west-1.turso.io","PMCP_DB_MAX_TRANSACTIONS":"256","PMCP_DB_MAX_STATEMENTS":"8192","PMCP_DB_MAX_RETURNED_ROWS":"65536","PMCP_DB_MAX_AFFECTED_ROWS":"8192","PMCP_DB_MAX_ACCOUNTED_BYTES":"33554432"});
+ assert.deepEqual(config.vars,{"PMCP_RESOURCE_URL":"https://pmcp.gunesis.net/mcp","PMCP_ALLOWED_ORIGINS":"","PMCP_FREE_TIER_VERIFIED":"false","PMCP_READ_PRINCIPALS":"dbfe8583ed99d9b8df592520ce0a1f34423542fbf5bc3bd5d63c4c79f9d1039e,5b37208657a475030b0e3aebfc0b6c89dc5733ee47feb80135528df579b1de56","PMCP_WRITE_PRINCIPALS":"dbfe8583ed99d9b8df592520ce0a1f34423542fbf5bc3bd5d63c4c79f9d1039e,5b37208657a475030b0e3aebfc0b6c89dc5733ee47feb80135528df579b1de56","PMCP_ACCESS_AUDIENCE":"fc9642664e653cb483db0b6c5dcb4343007d1fcec7a359fc9a7d24b7812b91bc","PMCP_ACCESS_ISSUER":"https://black-surf-581c.cloudflareaccess.com","TURSO_DATABASE_URL":"turso://pmcp-marchuanv.aws-eu-west-1.turso.io","PMCP_DB_MAX_TRANSACTIONS":"256","PMCP_DB_MAX_STATEMENTS":"8192","PMCP_DB_MAX_RETURNED_ROWS":"65536","PMCP_DB_MAX_AFFECTED_ROWS":"8192","PMCP_DB_MAX_ACCOUNTED_BYTES":"33554432"});
  assert.doesNotThrow(()=>new DeploymentBudget().read(config.vars));
  const grants=new IdentityPermissions(config.vars.PMCP_READ_PRINCIPALS.split(","),config.vars.PMCP_WRITE_PRINCIPALS.split(","));
  assert.deepEqual(grants.forPrincipal("5b37208657a475030b0e3aebfc0b6c89dc5733ee47feb80135528df579b1de56"),["pmcp:read","pmcp:write"]);
- assert.deepEqual(grants.forPrincipal("dbfe8583ed99d9b8df592520ce0a1f34423542fbf5bc3bd5d63c4c79f9d1039e"),[]);
+ assert.deepEqual(grants.forPrincipal("dbfe8583ed99d9b8df592520ce0a1f34423542fbf5bc3bd5d63c4c79f9d1039e"),["pmcp:read","pmcp:write"]);
  assert.deepEqual(grants.forPrincipal("0".repeat(64)),[]);
  assert.deepEqual(Object.keys(config).sort(),["name","main","compatibility_date","compatibility_flags","workers_dev","preview_urls","routes","observability","vars"].sort());
 });
