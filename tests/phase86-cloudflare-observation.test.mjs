@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createHash} from 'node:crypto';
+import {Phase86CloudflareObservation} from '../scripts/phase86-cloudflare-observation.mjs';
+import {issuer, redirect, resource} from './fixtures/phase86-client-wire.mjs';
+
+const account = '2c1e8817191be535196115848daf074b';
+const appId = '39aed661-78a9-4f2f-a85c-52d46b12dfc3';
+const pinId = '1b67510e-b05e-4ed2-9441-f73c2ff63163';
+const audience = 'fc9642664e653cb483db0b6c5dcb4343007d1fcec7a359fc9a7d24b7812b91bc';
+const approvedVersion = '11111111-2222-4333-8444-555555555555';
+const deploymentId = '12121212-3434-4565-8787-909090909090';
+const readToken = 'fixture-token-' + 'a'.repeat(32);
+const email = 'phase86.fixture@gmail.com';
+const principal = 'b'.repeat(64);
+const callbacks = [
+  'https://dash.cloudflare.com/' + account + '/one/access-controls/ai-controls/mcp-server/oauth-callback/pmcp',
+  'https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback', redirect,
+];
+const bind = (name, text) => ({type:'plain_text',name,text});
+
+function fixture(change = () => {}) {
+  const data = {
+    app:{id:appId,type:'mcp',aud:audience,allowed_idps:[pinId],
+      policies:[{decision:'allow',reusable:true,precedence:1,include:[{email:{email}}],require:[],exclude:[]}],
+      oauth_configuration:{enabled:true,dynamic_client_registration:{
+        enabled:true,allowed_uris:callbacks,allow_any_on_localhost:false,allow_any_on_loopback:false,
+      }}},
+    provider:{id:pinId,type:'onetimepin'},
+    deployment:{deployments:[{id:deploymentId,versions:[{version_id:approvedVersion,percentage:100}]}]},
+    version:{id:approvedVersion,resources:{bindings:[
+      bind('PMCP_ACCESS_ISSUER',issuer),bind('PMCP_ACCESS_AUDIENCE',audience),bind('PMCP_RESOURCE_URL',resource),
+      bind('PMCP_FREE_TIER_VERIFIED','false'),bind('PMCP_READ_PRINCIPALS',principal),bind('PMCP_WRITE_PRINCIPALS',principal),
+      {type:'secret_text',name:'UNRELATED_SECRET',text:'synthetic-value'},
+    ]}},
+    routes:{enabled:false,previews_enabled:false},
+  };
+  const root = 'https://api.cloudflare.com/client/v4/accounts/' + account;
+  const endpoint = {
+    ['/access/apps/' + appId]:'app',
+    ['/access/identity_providers/' + pinId]:'provider',
+    '/workers/scripts/pmcp/deployments':'deployment',
+    ['/workers/scripts/pmcp/versions/' + approvedVersion]:'version',
+    '/workers/scripts/pmcp/subdomain':'routes',
+  };
+  const calls = [];
+  const read = new Phase86CloudflareObservation({approvedVersion,readToken}, async (url, options) => {
+    assert.equal(options.method,'GET');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.headers.Authorization,'Bearer ' + readToken);
+    assert.ok(url.startsWith(root));
+    const key = endpoint[url.slice(root.length)];
+    assert.ok(key);
+    calls.push(key);
+    change(data,key,calls);
+    return Response.json({success:true,errors:[],result:data[key]});
+  });
+  return {read,calls};
+}
+
+test('Cloudflare observation exposes exact active state and a mailbox hash without raw provider data', async () => {
+  const f = fixture();
+  const result = await f.read.read(new AbortController().signal);
+  assert.deepEqual(result, {
+    activeVersion:approvedVersion,activeTraffic:100,freeTierVerified:'false',
+    securityGateClosed:true,activationGateClosed:true,singlePrincipal:true,
+    managedOAuth:true,dynamicRegistration:true,allowAnyLocalhost:false,allowAnyLoopback:false,
+    accountMembersOnly:false,identityProvider:'onetimepin',
+    mailboxFingerprint:createHash('sha256').update(email).digest('hex'),
+    readPrincipals:[principal],writePrincipals:[principal],callbacks,workersDev:false,previewUrls:false,
+  });
+  assert.deepEqual(f.calls,['app','provider','deployment','routes','version','deployment']);
+});
+
+test('Cloudflare observation refuses stale deployments, additional identities and ambiguous bindings', async () => {
+  const changes = [
+    d => { d.deployment.deployments[0].versions[0].version_id = deploymentId; },
+    d => { d.app.allowed_idps.push(deploymentId); },
+    d => { d.app.policies[0].include.push({everyone:{}}); },
+    d => { d.provider.type = 'cloudflare'; },
+    d => { d.version.resources.bindings.push(bind('PMCP_FREE_TIER_VERIFIED','true')); },
+    d => { d.version.resources.bindings.find(b => b.name === 'PMCP_ACCESS_AUDIENCE').text = 'wrong'; },
+    (d,key,calls) => {
+      if (key === 'deployment' && calls.filter(call => call === 'deployment').length === 2) {
+        d.deployment.deployments[0].id = approvedVersion;
+      }
+    },
+  ];
+  for (const change of changes) {
+    const f = fixture(change);
+    await assert.rejects(f.read.read(new AbortController().signal), {message:'phase86-observation-unavailable'});
+  }
+});
+
+test('Cloudflare observation reports an open gate and mismatched read and write grants', async () => {
+  const f = fixture(data => {
+    data.version.resources.bindings.find(item => item.name === 'PMCP_FREE_TIER_VERIFIED').text = 'true';
+    data.version.resources.bindings.find(item => item.name === 'PMCP_READ_PRINCIPALS').text = 'c'.repeat(64);
+  });
+  const result = await f.read.read(new AbortController().signal);
+  assert.equal(result.securityGateClosed,false);
+  assert.equal(result.activationGateClosed,false);
+  assert.equal(result.singlePrincipal,false);
+});
+
+test('Cloudflare observation bounds response data and sanitizes provider failures', async () => {
+  for (const response of [
+    () => Response.json({success:false,errors:[{message:readToken}]}, {status:403}),
+    () => Response.json({success:true,errors:[],result:'x'.repeat(128 * 1024)}),
+    () => Response.redirect('https://example.test/',302),
+    () => { throw Error(readToken); },
+  ]) {
+    const read = new Phase86CloudflareObservation({approvedVersion,readToken}, async () => response());
+    await assert.rejects(read.read(new AbortController().signal), {message:'phase86-observation-unavailable'});
+  }
+});
