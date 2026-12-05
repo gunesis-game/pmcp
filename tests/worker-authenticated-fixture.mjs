@@ -1,9 +1,9 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
 import {mcpRequest} from "./helpers/mcp-request.mjs";
 // Local-only fixture. Never deploy this entry point.
 import assert from "node:assert/strict";
 import {tursoAcceptance} from "./worker-turso-fixture.mjs";
 import {crossRequest} from "./worker-cross-request-fixture.mjs";
-import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import {PmcpApplication} from "../src/application/PmcpApplication.ts";
 import {WorkerFetchTransport} from "../src/transport/WorkerFetchTransport.ts";
 import {WorkerInstance} from "../src/application/WorkerInstance.ts";
@@ -13,11 +13,10 @@ import {DatabaseConsumptionBudget} from "../src/storage/DatabaseConsumptionBudge
 
 async function acceptance(){
  const resource="https://pmcp.example/mcp",issuer="https://auth.example";
- const {publicKey,privateKey}=await generateKeyPair("ES256");
- const jwk={...await exportJWK(publicKey),kid:"local",alg:"ES256",use:"sig"};
+ const {privateKey,jwk}=await signingFixture("ES256","local","sig");
+
  const now=Math.floor(Date.now()/1000);
- const sign=(scope,aud=resource)=>new SignJWT({iss:issuer,aud,sub:"local-reader",client_id:"local",jti:crypto.randomUUID(),scope,iat:now,exp:now+300})
-  .setProtectedHeader({alg:"ES256",kid:"local",typ:"at+jwt"}).sign(privateKey);
+ const sign=(scope,aud=resource)=>signJwt({iss:issuer,aud,sub:"local-reader",client_id:"local",jti:crypto.randomUUID(),scope,iat:now,exp:now+300},{alg:"ES256",kid:"local",typ:"at+jwt"},privateKey);
  const reader=await sign("pmcp:read"),writer=await sign("pmcp:write"),wrong=await sign("pmcp:read","https://other.example");
  let keys=0,checks=0,transactions=0,queries=0,unexpected=0,revoked=false,outage=false;
  const original=globalThis.fetch;

@@ -1,3 +1,4 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
 import {mcpRequest} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
@@ -93,13 +94,11 @@ test("cancelled verified startup cannot initialize or listen",async()=>{
 
 
 test("Worker construction and anonymous discovery do not access Turso; authenticated dispatch requires existing schema",async t=>{
- const {generateKeyPair,exportJWK,SignJWT}=await import("jose");
  const resource="https://pmcp.example/mcp",issuer="https://auth.example";
- const {publicKey,privateKey}=await generateKeyPair("ES256");
- const jwk={...await exportJWK(publicKey),kid:"worker-test",alg:"ES256",use:"sig"};
+ const {privateKey,jwk}=await signingFixture("ES256","worker-test","sig");
+
  const now=Math.floor(Date.now()/1000);
- const token=await new SignJWT({iss:issuer,aud:resource,sub:"reader",client_id:"client",jti:"worker-test",scope:"pmcp:read",iat:now,exp:now+300})
-  .setProtectedHeader({alg:"ES256",kid:"worker-test",typ:"at+jwt"}).sign(privateKey);
+ const token=await signJwt({iss:issuer,aud:resource,sub:"reader",client_id:"client",jti:"worker-test",scope:"pmcp:read",iat:now,exp:now+300},{alg:"ES256",kid:"worker-test",typ:"at+jwt"},privateKey);
  t.mock.method(globalThis,"fetch",async url=>{
    if(String(url)===issuer+"/keys")return Response.json({keys:[jwk]});
    assert.equal(String(url),issuer+"/introspect");return Response.json({active:true});

@@ -1,3 +1,5 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
+import {generateKeyPair} from "jose";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {MockOAuthAcceptance} from "./fixtures/mock-oauth-acceptance.mjs";
@@ -6,7 +8,6 @@ import {MockAsyncBrowserTransaction} from "./fixtures/mock-async-browser-transac
 import {MockOAuthTransport} from "./fixtures/mock-oauth-transport.mjs";
 import {s256} from "./fixtures/mock-web-crypto-pkce.mjs";
 import {MockExclusiveLocks} from "./fixtures/mock-exclusive-locks.mjs";
-import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import {CloudflareAssertionVerifier} from "../src/security/CloudflareAssertionVerifier.ts";
 import {IdentityPermissions} from "../src/security/IdentityPermissions.ts";
 import {TrustedJwt} from "../src/security/TrustedJwt.ts";
@@ -57,9 +58,9 @@ async function begin(f,m=f.make()){
 }
 test("async mock fresh callback and original credential sequence require cryptographic admission",async t=>{
  const issuer="https://test.cloudflareaccess.com",audience="a".repeat(64);
- const {privateKey,publicKey}=await generateKeyPair("RS256");
+ const {privateKey,jwk}=await signingFixture("RS256","synthetic");
  const {privateKey:wrongKey}=await generateKeyPair("RS256");
- const jwk={...await exportJWK(publicKey),kid:"synthetic",alg:"RS256"};
+
  const principal=await TrustedJwt.principal(issuer,"reader");
  const verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions([principal],[])});
  const originalFetch=globalThis.fetch;
@@ -72,8 +73,7 @@ test("async mock fresh callback and original credential sequence require cryptog
  };
  try{
   const now=Math.floor(Date.now()/1000);
-  const sign=(claims={},key=privateKey)=>new SignJWT({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now-60,exp:now+300,...claims})
-   .setProtectedHeader({alg:"RS256",kid:"synthetic"}).sign(key);
+  const sign=(claims={},key=privateKey)=>signJwt({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now-60,exp:now+300,...claims},{alg:"RS256",kid:"synthetic"},key);
   const valid=await sign();
   const cases=[
    ["valid",valid,audience,true],

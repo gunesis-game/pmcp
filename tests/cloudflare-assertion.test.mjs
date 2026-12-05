@@ -1,14 +1,15 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
+import {generateKeyPair} from "jose";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { CloudflareAssertionVerifier } from "../src/security/CloudflareAssertionVerifier.ts";
 import { IdentityPermissions } from "../src/security/IdentityPermissions.ts";
 import { TrustedJwt } from "../src/security/TrustedJwt.ts";
 
 test("Cloudflare assertions require trusted edge audience, application claims and independent identity grants",async()=>{
   const issuer="https://test.cloudflareaccess.com",audience="a".repeat(64);
-  const {privateKey,publicKey}=await generateKeyPair("RS256");
-  const jwk={...await exportJWK(publicKey),kid:"test",alg:"RS256"};
+  const {privateKey,jwk}=await signingFixture("RS256","test");
+
   const read=await TrustedJwt.principal(issuer,"reader"),write=await TrustedJwt.principal(issuer,"writer"),both=await TrustedJwt.principal(issuer,"both");
   const verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions([read,both],[write,both])});
   const original=globalThis.fetch;let calls=0;
@@ -19,7 +20,7 @@ test("Cloudflare assertions require trusted edge audience, application claims an
     return Response.json({keys:[jwk]});
   };
   const now=Math.floor(Date.now()/1000);
-  const sign=(claims={})=>new SignJWT({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now,exp:now+300,...claims}).setProtectedHeader({alg:"RS256",kid:"test"}).sign(privateKey);
+  const sign=(claims={})=>signJwt({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now,exp:now+300,...claims},{alg:"RS256",kid:"test"},privateKey);
   try{
     const token=await sign();
     await assert.rejects(verifier.verify(token,undefined));
@@ -43,8 +44,7 @@ test("Cloudflare assertions require trusted edge audience, application claims an
       await assert.rejects(verifier.verify(await sign(claims),audience),{message:"Invalid access token"});
     }
     const {privateKey:otherKey}=await generateKeyPair("RS256");
-    const forged=await new SignJWT({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now,exp:now+300})
-      .setProtectedHeader({alg:"RS256",kid:"test"}).sign(otherKey);
+    const forged=await signJwt({iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"test"},otherKey);
     await assert.rejects(verifier.verify(forged,audience),{message:"Invalid access token"});
     assert.equal(calls,1);
   }finally{globalThis.fetch=original;}

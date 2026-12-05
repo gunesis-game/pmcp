@@ -1,6 +1,6 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { TokenIntrospection } from "../src/security/TokenIntrospection.ts";
 import { OAuthTokenVerifier } from "../src/security/OAuthTokenVerifier.ts";
 
@@ -9,12 +9,11 @@ const resource = "https://pmcp.example/mcp";
 const endpoint = issuer + "/introspect";
 
 test("valid signed token is checked online every time and revocation takes effect without caching", async t => {
-  const { publicKey, privateKey } = await generateKeyPair("ES256");
-  const jwk = { ...await exportJWK(publicKey), kid: "key", alg: "ES256" };
+  const {privateKey,jwk}=await signingFixture("ES256","key");
+
   const now = Math.floor(Date.now()/1000);
-  const token = await new SignJWT({ iss: issuer, aud: resource, sub: "alice", client_id: "agent",
-    jti: "token-id", scope: "pmcp:read", iat: now, exp: now+300 })
-    .setProtectedHeader({ alg: "ES256", kid: "key", typ: "at+jwt" }).sign(privateKey);
+  const token = await signJwt({ iss: issuer, aud: resource, sub: "alice", client_id: "agent",
+    jti: "token-id", scope: "pmcp:read", iat: now, exp: now+300 },{ alg: "ES256", kid: "key", typ: "at+jwt" },privateKey);
   let active = true;
   let checks = 0;
   t.mock.method(globalThis, "fetch", async (url, init) => {

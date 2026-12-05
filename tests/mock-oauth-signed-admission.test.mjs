@@ -1,6 +1,7 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
+import {generateKeyPair} from "jose";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { CloudflareAssertionVerifier } from "../src/security/CloudflareAssertionVerifier.ts";
 import { IdentityPermissions } from "../src/security/IdentityPermissions.ts";
 import { TrustedJwt } from "../src/security/TrustedJwt.ts";
@@ -11,9 +12,9 @@ import { MockOAuthTransport } from "./fixtures/mock-oauth-transport.mjs";
 test("mock OAuth bearer baseline requires independently verified signed admission", async t => {
  const issuer="https://test.cloudflareaccess.com", audience="a".repeat(64);
  const resource="https://pmcp.gunesis.net/mcp";
- const {privateKey,publicKey}=await generateKeyPair("RS256");
+ const {privateKey,jwk}=await signingFixture("RS256","synthetic");
  const {privateKey:wrongKey}=await generateKeyPair("RS256");
- const jwk={...await exportJWK(publicKey),kid:"synthetic",alg:"RS256"};
+
  const principal=await TrustedJwt.principal(issuer,"reader");
  const verifier=new CloudflareAssertionVerifier({issuer,audience,permissions:new IdentityPermissions([principal],[])});
  const originalFetch=globalThis.fetch;
@@ -26,9 +27,9 @@ test("mock OAuth bearer baseline requires independently verified signed admissio
  };
  try {
   const now=Math.floor(Date.now()/1000);
-  const sign=(claims={},key=privateKey)=>new SignJWT({
+  const sign=(claims={},key=privateKey)=>signJwt({
    iss:issuer,aud:[audience],sub:"reader",type:"app",iat:now-60,exp:now+300,...claims
-  }).setProtectedHeader({alg:"RS256",kid:"synthetic"}).sign(key);
+  },{alg:"RS256",kid:"synthetic"},key);
   const valid=await sign();
   const cases=[
    ["valid",valid,audience,true],

@@ -1,7 +1,7 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
 import {mcpHeaders} from "./helpers/mcp-request.mjs";
 // Local-only cross-request fixture; no real network or database.
 import assert from "node:assert/strict";
-import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import {PmcpApplication} from "../src/application/PmcpApplication.ts";
 import {WorkerFetchTransport} from "../src/transport/WorkerFetchTransport.ts";
 import {WorkerInstance} from "../src/application/WorkerInstance.ts";
@@ -67,11 +67,11 @@ export async function crossRequest(request){
  const path=new URL(request.url).pathname;
  if(path==="/cross/setup"){
   assert.equal(token,undefined);
-  const {publicKey,privateKey}=await generateKeyPair("ES256");
-  jwk={...await exportJWK(publicKey),kid:"cross",alg:"ES256",use:"sig"};
+  const {privateKey,jwk:freshJwk}=await signingFixture("ES256","cross","sig");
+  jwk=freshJwk;
+
   const now=Math.floor(Date.now()/1000);
-  token=await new SignJWT({iss:issuer,aud:resource,sub:"cross-reader",client_id:"local",jti:"cross",scope:"pmcp:read",iat:now,exp:now+300})
-   .setProtectedHeader({alg:"ES256",kid:"cross",typ:"at+jwt"}).sign(privateKey);
+  token=await signJwt({iss:issuer,aud:resource,sub:"cross-reader",client_id:"local",jti:"cross",scope:"pmcp:read",iat:now,exp:now+300},{alg:"ES256",kid:"cross",typ:"at+jwt"},privateKey);
   globalThis.fetch=provider;
   Date.now=()=>realNow()+clockOffset;
   return new Response("ready");
@@ -80,11 +80,11 @@ export async function crossRequest(request){
  if(path==="/cross/stats")return Response.json({keys,checks,transactions,queries,unexpected,active,peak,starts,keyActive,keyPeak,starting,bodyCancelled,abortReads});
  if(path==="/cross/rotate"){
   oldToken=token;
-  const {publicKey,privateKey}=await generateKeyPair("ES256");
-  jwk={...await exportJWK(publicKey),kid:"rotated",alg:"ES256",use:"sig"};
+  const {privateKey,jwk:freshJwk}=await signingFixture("ES256","rotated","sig");
+  jwk=freshJwk;
+
   const now=Math.floor(Date.now()/1000);
-  token=await new SignJWT({iss:issuer,aud:resource,sub:"cross-reader",client_id:"local",jti:"rotated",scope:"pmcp:read",iat:now,exp:now+600})
-   .setProtectedHeader({alg:"ES256",kid:"rotated",typ:"at+jwt"}).sign(privateKey);
+  token=await signJwt({iss:issuer,aud:resource,sub:"cross-reader",client_id:"local",jti:"rotated",scope:"pmcp:read",iat:now,exp:now+600},{alg:"ES256",kid:"rotated",typ:"at+jwt"},privateKey);
   return new Response("rotated");
  }
  if(path==="/cross/advance-cooldown"){clockOffset+=31000;return new Response("advanced");}

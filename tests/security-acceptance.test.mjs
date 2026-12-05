@@ -1,20 +1,19 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
 import {mcpHeaders} from "./helpers/mcp-request.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {request} from "node:http";
 import {DatabaseSync} from "node:sqlite";
-import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import {PmcpApplication} from "../src/application/PmcpApplication.ts";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
 import {DatabaseConsumptionBudget} from "../src/storage/DatabaseConsumptionBudget.ts";
 
 test("signed OAuth credentials enforce authorization and atomic publication through the real HTTP application",async t=>{
  const issuer="https://auth.example",resource="https://pmcp.example/mcp";
- const {publicKey,privateKey}=await generateKeyPair("ES256");
- const jwk={...await exportJWK(publicKey),kid:"acceptance",alg:"ES256",use:"sig"};
+ const {privateKey,jwk}=await signingFixture("ES256","acceptance","sig");
+
  const now=Math.floor(Date.now()/1000);
- const sign=(scope,extra={})=>new SignJWT({iss:issuer,aud:resource,sub:"acceptance",client_id:"client",jti:crypto.randomUUID(),scope,iat:now,exp:now+300,...extra})
-  .setProtectedHeader({alg:"ES256",kid:"acceptance",typ:"at+jwt"}).sign(privateKey);
+ const sign=(scope,extra={})=>signJwt({iss:issuer,aud:resource,sub:"acceptance",client_id:"client",jti:crypto.randomUUID(),scope,iat:now,exp:now+300,...extra},{alg:"ES256",kid:"acceptance",typ:"at+jwt"},privateKey);
  const reader=await sign("pmcp:read"),writer=await sign("pmcp:write"),both=await sign("pmcp:read pmcp:write");
  const wrongAudience=await sign("pmcp:read pmcp:write",{aud:"https://other.example"});
  const revoked=new Set();

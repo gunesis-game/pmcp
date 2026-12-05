@@ -1,6 +1,7 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
+import {generateKeyPair,CompactSign} from "jose";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { generateKeyPair, exportJWK, SignJWT, CompactSign } from "jose";
 import { OAuthTokenVerifier } from "../src/security/OAuthTokenVerifier.ts";
 import { OAuthGate } from "../src/security/OAuthGate.ts";
 
@@ -8,9 +9,9 @@ const issuer = "https://issuer.example";
 const resource = "https://pmcp.example/mcp";
 
 test("real signed JWTs enforce audience, issuer, type, expiry, lifetime and signature", async t => {
-  const { privateKey, publicKey } = await generateKeyPair("ES256");
+  const {privateKey,jwk}=await signingFixture("ES256","key","sig");
   const foreign = await generateKeyPair("ES256");
-  const jwk = { ...await exportJWK(publicKey), kid: "key", alg: "ES256", use: "sig" };
+
   let fetches = 0;
   t.mock.method(globalThis, "fetch", async url => {
     assert.equal(String(url), issuer + "/keys");
@@ -20,9 +21,8 @@ test("real signed JWTs enforce audience, issuer, type, expiry, lifetime and sign
   const verifier = new OAuthTokenVerifier({ introspection: { active: async () => true }, issuer, resource, jwksUri: issuer + "/keys" });
   const now = Math.floor(Date.now()/1000);
   const sign = (claims = {}, header = {}, key = privateKey) =>
-    new SignJWT({ iss: issuer, aud: resource, sub: "alice", client_id: "agent-a", jti: "id1",
-      scope: "pmcp:read", iat: now, exp: now+300, ...claims })
-      .setProtectedHeader({ alg: "ES256", kid: "key", typ: "at+jwt", ...header }).sign(key);
+    signJwt({ iss: issuer, aud: resource, sub: "alice", client_id: "agent-a", jti: "id1",
+      scope: "pmcp:read", iat: now, exp: now+300, ...claims },{ alg: "ES256", kid: "key", typ: "at+jwt", ...header },key);
   const first = await verifier.verifyAccessToken(await sign());
   assert.deepEqual(first.scopes, ["pmcp:read"]);
   assert.equal(first.resource.href, resource);
@@ -74,10 +74,10 @@ test("OAuth principal identity is stable across verified tokens", async () => {
 });
 
 test("JWKS retrieval rejects oversized and ambiguous responses before signature verification",async t=>{
- const {privateKey,publicKey}=await generateKeyPair("ES256");
- const jwk={...await exportJWK(publicKey),kid:"key",alg:"ES256",use:"sig"};
+ const {privateKey,jwk}=await signingFixture("ES256","key","sig");
+
  const now=Math.floor(Date.now()/1000);
- const token=await new SignJWT({iss:issuer,aud:resource,sub:"alice",client_id:"agent",jti:"id",scope:"pmcp:read",iat:now,exp:now+300}).setProtectedHeader({alg:"ES256",kid:"key",typ:"at+jwt"}).sign(privateKey);
+ const token=await signJwt({iss:issuer,aud:resource,sub:"alice",client_id:"agent",jti:"id",scope:"pmcp:read",iat:now,exp:now+300},{alg:"ES256",kid:"key",typ:"at+jwt"},privateKey);
  const responses=[
   ()=>Response.json({keys:[jwk],padding:"x".repeat(65536)}),
   ()=>new Response('{"keys":[],"keys":'+JSON.stringify([jwk])+'}',{headers:{"Content-Type":"application/json"}}),
@@ -102,8 +102,8 @@ test("JWKS retrieval rejects oversized and ambiguous responses before signature 
 });
 
 test("ambiguous JWT JSON and sender-constrained tokens fail before provider access",async t=>{
- const {privateKey,publicKey}=await generateKeyPair("ES256");
- const jwk={...await exportJWK(publicKey),kid:"key",alg:"ES256",use:"sig"};
+ const {privateKey,jwk}=await signingFixture("ES256","key","sig");
+
  let fetches=0,checks=0;
  t.mock.method(globalThis,"fetch",async()=>{fetches++;return Response.json({keys:[jwk]});});
  const verifier=new OAuthTokenVerifier({issuer,resource,jwksUri:issuer+"/keys",introspection:{active:async()=>{checks++;return true;}}});

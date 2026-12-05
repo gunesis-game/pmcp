@@ -1,9 +1,9 @@
+import {signingFixture,signJwt} from "./helpers/jwt.mjs";
 import {mcpRequest} from "./helpers/mcp-request.mjs";
 // Local-only simulated Turso HTTP provider. The actual pinned Session SDK
 // owns serialization, cursor decoding, transaction state and baton handling.
 import assert from "node:assert/strict";
 import {PublicationFixture} from "./worker-publication-fixture.mjs";
-import {generateKeyPair,exportJWK,SignJWT} from "jose";
 import worker from "../worker.ts";
 import {TrustedJwt} from "../src/security/TrustedJwt.ts";
 import {BundledGuides} from "../src/tools/BundledGuides.ts";
@@ -97,13 +97,12 @@ export async function tursoAcceptance(integrated=false){
  try{
   if(integrated){
    const resource="https://pmcp.example/mcp",issuer="https://fixture.cloudflareaccess.com",audience="a".repeat(64);
-   const {publicKey,privateKey}=await generateKeyPair("RS256");
-   jwk={...await exportJWK(publicKey),kid:"integrated",alg:"RS256",use:"sig"};
+   const {privateKey,jwk:freshJwk}=await signingFixture("RS256","integrated","sig");
+   jwk=freshJwk;
+
    const now=Math.floor(Date.now()/1000);
-   token=await new SignJWT({iss:issuer,aud:[audience],sub:"fixture",type:"app",iat:now,exp:now+300})
-    .setProtectedHeader({alg:"RS256",kid:"integrated"}).sign(privateKey);
-   writer=await new SignJWT({iss:issuer,aud:[audience],sub:"fixture-writer",type:"app",iat:now,exp:now+300})
-    .setProtectedHeader({alg:"RS256",kid:"integrated"}).sign(privateKey);
+   token=await signJwt({iss:issuer,aud:[audience],sub:"fixture",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
+   writer=await signJwt({iss:issuer,aud:[audience],sub:"fixture-writer",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
    const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource,PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,
     PMCP_READ_PRINCIPALS:await TrustedJwt.principal(issuer,"fixture"),PMCP_WRITE_PRINCIPALS:await TrustedJwt.principal(issuer,"fixture-writer"),
     TURSO_DATABASE_URL:"turso://db.example",TURSO_AUTH_TOKEN:rw,TURSO_READ_ONLY_AUTH_TOKEN:ro,
