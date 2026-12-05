@@ -1,0 +1,11 @@
+PMCP CI evidence v1
+commit: 4843ead39922d9995c4cd4de87895e356ea8d70e
+ref: refs/heads/main
+event: push
+workflow: PMCP CI
+run: https://github.com/gunesis-game/pmcp/actions/runs/47522904875 (attempt 1)
+recorded_utc: 2026-12-05T13:04:36.894Z
+toolchain: node v26.13.1, pnpm 12.24.0
+tests: tests 361, pass 361, fail 0, cancelled 0, skipped 0, todo 0
+audit (high): No known vulnerabilities found
+passed steps: Windows synthetic OAuth checks, frozen install, dependency audit, Wrangler start, Turso SDK transport audit, tests, local Worker smoke, local authenticated Worker acceptance, production dry run, dependency files unchanged
