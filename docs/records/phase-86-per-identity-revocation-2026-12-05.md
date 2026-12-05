@@ -58,3 +58,9 @@ Append-only. Continues the OAuth revocation history in [phase-86-89-oauth-revoca
 **Gap found while implementing.** The reader also reads the email PIN identity provider (`GET /access/identity_providers/{id}`) to confirm it is the one-time PIN login. Cloudflare's API reference lists only Identity Providers or Organizations, Identity Providers and Groups permissions (or Zero Trust Read/Write) for that endpoint; Access: Apps and Policies Read does not cover it. That permission was described in the question but not named in it, so it is not approved. The preflight cannot pass until the operator decides it.
 
 **Not authorized by this decision.** Creating or storing the token, any Cloudflare request, and any `signin` or `live` run keep their own approvals. `PMCP_FREE_TIER_VERIFIED` stays `false`.
+
+## Preflight token identity-provider read — 2026-12-05
+
+**Question.** The [preflight read credential](#phase-86-preflight-read-credential--2026-12-05) did not cover the reader's check that PMCP's identity provider is the one-time PIN login (`GET /access/identity_providers/{id}`). The narrowest permission Cloudflare's API reference lists for that endpoint is "Access: Identity Providers Read". Asked whether to add it to the same preflight token, the operator answered "Yes, add it".
+
+**Decision (binding).** The preflight token's permissions are Workers Scripts Read, account-wide Access: Apps and Policies Read and Access: Identity Providers Read, all read-only. The reader reads only the fixed email PIN identity provider with it. Everything else in the preflight credential decision is unchanged, including that creating or storing the token and any `signin` or `live` run keep their own approvals.
