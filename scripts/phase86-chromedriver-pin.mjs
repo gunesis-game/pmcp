@@ -1,9 +1,19 @@
 import {request} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
-import {oauth, redirect} from '../tests/fixtures/phase86-client-wire.mjs';
+import {oauth, redirect, resource} from '../tests/fixtures/phase86-client-wire.mjs';
 import {Phase86GmailPin} from './phase86-gmail-pin.mjs';
 
 const maxDriverResponse = 32 * 1024;
+const resourceOrigin = new URL(resource).origin;
+
+function unexpectedRedirectLabel(url) {
+  if (url.origin === resourceOrigin) return 'pin-redirect-pmcp-app';
+  if (url.protocol === 'chrome-error:') return 'pin-redirect-chromium-error';
+  if (['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return 'pin-redirect-alternate-loopback';
+  if (url.href === 'about:blank') return 'pin-redirect-browser-blank';
+  return url.protocol === 'https:' ? 'pin-redirect-other-https' : 'pin-redirect-other-scheme';
+}
+
 const formRenderMs = 12000;
 const actionRoutes = new Set(['action-route-verify', 'action-route-verify-pin', 'action-route-verify-otp', 'action-route-otp', 'action-route-pin', 'action-route-code', 'action-route-callback-exact', 'action-route-callback-nested', 'action-route-oauth', 'action-route-sso', 'action-route-unknown']);
 const rendering = new Set(['waiting', 'field-count', 'field-form', 'submit-count']);
@@ -277,6 +287,7 @@ export class Phase86ChromeDriverPin {
           if (current.origin !== this.#done.origin || current.pathname !== '/pmcp-oauth/callback') {
             report?.(current.origin === this.#done.origin
               ? 'pin-redirect-unexpected-loopback-path' : 'pin-redirect-unexpected-origin');
+            if (current.origin !== this.#done.origin) report?.(unexpectedRedirectLabel(current));
             throw Error('phase86-browser-callback-rejected');
           }
           if (!callbackObserved) report?.('pin-redirect-loopback-callback-observed');
