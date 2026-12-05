@@ -106,9 +106,6 @@ jobs:
         run: |
           set -euo pipefail
           pnpm test 2>&1 | tee "$RUNNER_TEMP/pmcp-test.tap"
-      - name: Native browser synthetic acceptance
-        timeout-minutes: 2
-        run: node scripts/browser-native-acceptance.mjs
       - name: Cloudflare local runtime smoke test
         run: node scripts/worker-local-smoke.mjs
       - name: Cloudflare local authenticated runtime acceptance

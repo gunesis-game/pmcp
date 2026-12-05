@@ -20,7 +20,6 @@
 | Release tracking, version qualification and definition of done | [#8](https://github.com/gunesis-game/pmcp/issues/8) |
 | Exclude new documentation paths from Workers Builds (operator dashboard action) | [#15](https://github.com/gunesis-game/pmcp/issues/15) |
 | Decision: retire the suspended mock OAuth browser acceptance suite | [#18](https://github.com/gunesis-game/pmcp/issues/18) |
-| Extract duplicated test setup into shared helpers | [#19](https://github.com/gunesis-game/pmcp/issues/19) |
 
 ## Path to production
 
