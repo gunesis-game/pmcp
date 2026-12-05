@@ -94,6 +94,58 @@ function pinPageOutcome(origin) {
 
 const pinOutcomeScript = 'return (' + pinPageOutcome.toString() + ')(...arguments);';
 
+// Runs in the top-level document through the owned local WebDriver session.
+// Returns fixed labels only. Approves only a strict single-form Access consent page.
+function accessConsent(pages, resourceHost, approve) {
+  const allowed = pages.some(([origin, path]) => location.origin === origin &&
+    (path.endsWith('/') ? location.pathname.startsWith(path) : location.pathname === path));
+  if (window.top !== window || !allowed) return {state:'wrong-page'};
+  if (document.readyState !== 'complete' || !document.body) return {state:'loading'};
+  const visible = element => !element.disabled && element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility === 'visible';
+  const label = element => (element.innerText || element.value || '').trim().replace(/\s+/g, ' ');
+  const buttons = [...document.querySelectorAll('button, input[type="submit"], [role="button"]')].filter(visible);
+  const approving = buttons.filter(button => /^(?:allow|authori[sz]e|approve|grant)(?: access)?$/i.test(label(button)));
+  const text = document.body.innerText;
+  const forms = [...document.forms].filter(form => [...form.elements].some(visible));
+  const status = performance.getEntriesByType('navigation')[0]?.responseStatus;
+  const page = [
+    typeof status === 'number' && status >= 200 && status < 600 ? 'status-' + Math.floor(status / 100) + 'xx' : 'status-unknown',
+    'forms-' + (forms.length > 1 ? 'many' : forms.length),
+    'buttons-' + (buttons.length > 1 ? 'many' : buttons.length),
+    ...(approving.length ? ['approve-button'] : []),
+    ...(buttons.some(button => /^(?:deny|cancel|reject|decline)$/i.test(label(button))) ? ['deny-button'] : []),
+    ...(document.querySelector('input[autocomplete="one-time-code"], input[name="pin"], input[name="code"]') ? ['pin-field'] : []),
+    ...(document.querySelector('input[type="email"], input[name="email"]') ? ['email-field'] : []),
+    ...(document.querySelector('iframe') ? ['iframe'] : []),
+    ...(text.toLowerCase().includes(resourceHost) || /\bpmcp\b/i.test(text) ? ['names-resource'] : []),
+  ];
+  if (approving.length === 0) return {state:'none', page};
+  if (approving.length !== 1) return {state:'button-count', page};
+  const [button] = approving;
+  const form = button.form;
+  if (!form) return {state:'no-form', page};
+  if (forms.length !== 1 || forms[0] !== form) return {state:'form-count', page};
+  if (form.method !== 'post') return {state:'method', page};
+  const action = new URL(form.action);
+  if (action.origin !== location.origin || action.username || action.password) return {state:'action-origin', page};
+  if (form.target && form.target !== '_self') return {state:'target', page};
+  if (['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
+    .some(attribute => button.hasAttribute(attribute))) return {state:'submit-override', page};
+  if (!page.includes('names-resource')) return {state:'resource-unnamed', page};
+  if (!approve) return {state:'ready', page};
+  HTMLFormElement.prototype.requestSubmit.call(form, button);
+  return {state:'submitted', page};
+}
+
+const consentScript = 'return (' + accessConsent.toString() + ')(...arguments);';
+const consentPageLabels = new Set(['status-2xx', 'status-3xx', 'status-4xx', 'status-5xx', 'status-unknown',
+  'forms-0', 'forms-1', 'forms-many', 'buttons-0', 'buttons-1', 'buttons-many', 'approve-button', 'deny-button',
+  'pin-field', 'email-field', 'iframe', 'names-resource']);
+const consentRejections = new Set(['button-count', 'no-form', 'form-count', 'method', 'action-origin', 'target',
+  'submit-override', 'resource-unnamed']);
+const consentDescribeMs = 5000;
+
 
 function driverCommand(port, session, path, body, signal) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -269,6 +321,10 @@ export class Phase86ChromeDriverPin {
       await this.#submit(pin, received, deadline, report, expectedNonce);
       report?.('pin-submitted');
       let callbackObserved = false, accessAuthorizedObserved = false;
+      let consentApproved = false, consentDescribed = false, consentSince = 0, consentHref, approvedHref;
+      const consentPages = this.#accessAuthorized && [[this.#accessAuthorized.origin, this.#accessAuthorized.pathname],
+        [this.#authorization.origin, '/cdn-cgi/access/']];
+      const resourceHost = this.#accessAuthorized?.hostname;
       for (;;) {
         let current;
         try {
@@ -280,7 +336,53 @@ export class Phase86ChromeDriverPin {
             if (outcome === 'rejected') report('pin-redirect-cloudflare-rejected');
             if (outcome === 'code-used' || outcome === 'rejected') break;
           }
+          if (consentPages && !consentApproved) {
+            let consent = await this.#command('/execute/sync',
+              {script:consentScript, args:[consentPages, resourceHost, false]}, deadline);
+            const state = consent?.state;
+            if (current.href !== consentHref) {
+              consentHref = current.href;
+              consentSince = Date.now();
+            }
+            const describe = () => {
+              if (consentDescribed) return;
+              consentDescribed = true;
+              const labels = Array.isArray(consent?.page) ? consent.page : [];
+              for (const label of new Set(labels)) {
+                if (consentPageLabels.has(label)) report?.('consent-page-' + label);
+              }
+            };
+            if (consentRejections.has(state)) {
+              describe();
+              report?.('consent-rejected-' + state);
+              throw Error('phase86-browser-consent-rejected');
+            }
+            if (state === 'ready') {
+              describe();
+              consent = await this.#command('/execute/sync',
+                {script:consentScript, args:[consentPages, resourceHost, true]}, deadline);
+              if (consent?.state !== 'submitted') {
+                report?.('consent-submit-rejected');
+                throw Error('phase86-browser-consent-rejected');
+              }
+              consentApproved = true;
+              approvedHref = current.href;
+              report?.('consent-approved');
+            } else if (state === 'none' && Date.now() - consentSince >= consentDescribeMs) {
+              describe();
+            }
+          } else if (consentPages && current.href !== approvedHref) {
+            // A second consent page after the approved one has navigated away is never approved.
+            approvedHref = undefined;
+            const again = await this.#command('/execute/sync',
+              {script:consentScript, args:[consentPages, resourceHost, false]}, deadline);
+            if (again?.state === 'ready') {
+              report?.('consent-repeated');
+              throw Error('phase86-browser-consent-repeated');
+            }
+          }
         } catch (error) {
+          if (/^phase86-browser-consent-/.test(error?.message)) throw error;
           report?.(deadline.aborted ? 'pin-redirect-deadline-exceeded' : 'pin-redirect-command-failed');
           throw error;
         }
