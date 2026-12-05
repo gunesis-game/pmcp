@@ -5,11 +5,13 @@ import {qualifiedCiNote} from './phase86-ci-note.mjs';
 // No default approval, provider transport, or credential handling.
 const sha=value=>typeof value==='string' && /^[a-f0-9]{40}$/.test(value);
 const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+const principal=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
 const exactList=(actual,expected)=>Array.isArray(actual) && actual.length===expected.length &&
   new Set(actual).size===actual.length && expected.every(v=>actual.includes(v));
 
 export function livePreflight(expected,observed){
   if(!expected || !observed || !sha(expected.main) || !uuid(expected.activeVersion) ||
+     !principal(expected.principal) || !principal(expected.mailboxFingerprint) ||
      !Array.isArray(expected.callbacks) || expected.callbacks.length!==3 ||
      new Set(expected.callbacks).size!==3 || !expected.callbacks.includes(redirect) ||
      !expected.callbacks.includes('https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback')) return false;
@@ -27,7 +29,10 @@ export function livePreflight(expected,observed){
     observed.activationGateClosed===true && observed.singlePrincipal===true &&
     observed.managedOAuth===true && observed.dynamicRegistration===true &&
     observed.allowAnyLocalhost===false && observed.allowAnyLoopback===false &&
-    observed.accountMembersOnly===true && observed.identityProvider==='cloudflare' &&
+    observed.accountMembersOnly===false && observed.identityProvider==='onetimepin' &&
+    observed.mailboxFingerprint===expected.mailboxFingerprint &&
+    exactList(observed.readPrincipals,[expected.principal]) &&
+    exactList(observed.writePrincipals,[expected.principal]) &&
     exactList(observed.callbacks,expected.callbacks) && observed.workersDev===false &&
     observed.previewUrls===false;
 }
