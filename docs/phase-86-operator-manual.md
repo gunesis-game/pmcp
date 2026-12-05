@@ -25,18 +25,18 @@ Completed 2026-12-05 ([#22](https://github.com/gunesis-game/pmcp/issues/22)); no
 - Environment secret `PMCP_PHASE86_PREFLIGHT_TOKEN`: Cloudflare token `pmcp-phase86-preflight`, Read only: Workers Scripts, Access: Apps and Policies, Access: Identity Providers, on the PMCP account ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#phase-86-preflight-read-credential--2026-12-05)). Every run's preflight checks that it works and that only PMCP admits the workflow identity.
 
 **Replacing the preflight token** (before it expires, about a year after creation):
-1. https://dash.cloudflare.com/profile/api-tokens → **Create Token** → name `pmcp-phase86-preflight` → start from scratch, not a template.
-2. One policy: type **Account**, resource rule your PMCP account only, the three permissions above, each **Read**. Optional **Token expiration**; leave **Client IP Address Filtering** empty.
-3. **Continue to summary** → check → **Create Token** → copy the secret (shown once, starts `cfut_`).
+1. Cloudflare dashboard → your PMCP account → **Manage Account → Account API tokens** → **Create a token** → name `pmcp-phase86-preflight`, custom (no template).
+2. One policy block on your PMCP account with the three permissions above, each **Read**. Expiration is optional; leave IP address filtering at **All IP addresses allowed**.
+3. **Review token** → check the summary → create it → copy the secret (shown once).
 4. Store it, replacing the old value: `gh secret set PMCP_PHASE86_PREFLIGHT_TOKEN --env phase86-live -R gunesis-game/pmcp` prompts for the value without showing it.
 5. Delete the old token in Cloudflare.
 
-### Bot Fight Mode token (needed before the next run)
+### Bot Fight Mode token
 
-The controller turns Bot Fight Mode off for `gunesis.net` only while it runs and always turns it back on ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#bot-fight-mode-during-phase-86-sign-in--2026-12-06)). It needs a separate Cloudflare token:
-1. https://dash.cloudflare.com/profile/api-tokens → **Create Token** → name `pmcp-phase86-bot-fight` → start from scratch.
-2. One policy: type **Zone**, resource rule **Specific zone** `gunesis.net` only, permission **Bot Management: Edit**. Leave **Client IP Address Filtering** empty.
-3. Create it, then store it: `gh secret set PMCP_PHASE86_ZONE_TOKEN --env phase86-live -R gunesis-game/pmcp`.
+Provisioned 2026-12-05. The controller turns Bot Fight Mode off for `gunesis.net` only while it runs and always turns it back on ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#bot-fight-mode-during-phase-86-sign-in--2026-12-06)). It uses a separate Cloudflare token. To replace it:
+1. **Manage Account → Account API tokens** → **Create a token** → name `pmcp-phase86-bot-fight`, custom.
+2. One policy block: **Zone**, specific zone `gunesis.net` only, permission **Bot Management: Edit**. IP address filtering: **All IP addresses allowed**.
+3. Create it, then store it: `gh secret set PMCP_PHASE86_ZONE_TOKEN --env phase86-live -R gunesis-game/pmcp`, and delete the old token.
 
 If a run ends without its "Turn Bot Fight Mode back on" step passing, turn it back on under **Security → Settings → Bot traffic** in the Cloudflare dashboard.
 
@@ -47,9 +47,14 @@ If a run ends without its "Turn Bot Fight Mode back on" step passing, turn it ba
 
 ### Replacing the recovery token
 
-1. Create a short-lived token in Cloudflare **Account API Tokens** with *Individual Access App Admin* restricted to the PMCP Access app and *Access: Organizations Write* plus *Access: Users Read* restricted to the PMCP account.
-2. Set expiry to the end of the planned run day.
-3. Replace the `phase86-live` environment secret `PMCP_PHASE86_RECOVERY_TOKEN` and revoke the superseded token. Only the Linux recovery runner receives this secret.
+The current token, `pmcp-phase86-recovery`, has no expiration ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#d3-recovery-token-without-expiry--2026-12-06)); automatic rotation is deferred to [#23](https://github.com/gunesis-game/pmcp/issues/23). Replace it if exposure is suspected or its permissions change:
+1. **Manage Account → Account API tokens** → **Create a token** → name `pmcp-phase86-recovery`, custom, expiration **No expiration**.
+2. Two policy blocks:
+   - your PMCP account (entire account): *Access: Organizations Write* and *Access: Users Read*;
+   - **Access Apps** → `PMCP` only: *Individual Access App Admin*.
+
+   Nothing else: no *Access: Apps Read*, and no account-wide app write. IP address filtering: **All IP addresses allowed**.
+3. Store it as the `phase86-live` environment secret `PMCP_PHASE86_RECOVERY_TOKEN` (`gh secret set PMCP_PHASE86_RECOVERY_TOKEN --env phase86-live -R gunesis-game/pmcp`) and delete the superseded token. Only the Linux recovery runner receives this secret.
 
 ## Running the workflow
 
