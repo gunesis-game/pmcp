@@ -32,3 +32,14 @@ Append-only. Continues the OAuth revocation history in [phase-86-89-oauth-revoca
 **Workflow identity scope.** The workflow identity is admitted by the PMCP application only, because `revoke_user` reaches every application that identity can use.
 
 **Not authorized by this decision.** Credential provisioning or rotation, Access policy changes, callback changes, any `signin` or `live` run, Worker promotion and production activation keep their own approvals. `signin` and `live` stay refused until this decision is implemented and the workflow is updated. `PMCP_FREE_TIER_VERIFIED` stays `false`. Implementation is tracked in [#5](https://github.com/gunesis-game/pmcp/issues/5) and [#20](https://github.com/gunesis-game/pmcp/issues/20).
+
+## Controller revocation request channel — 2026-12-05
+
+**Question.** Under the [per-identity decision](#per-identity-s1s3-decision--2026-12-05) the live Windows runner never holds the D3 credential, so the controller must ask the independent recovery runner to call `revoke_user` mid-run, and the acknowledgement must reach the controller before the first probe at r + 5 s (250 ms dispatch tolerance). Offered (a) a GitHub-only channel: the controller posts a commit status as the request, adding `statuses: write` to the live job only, and reads the confirmation from the recovery job's step through the Actions jobs API, with the stated risk that polling delay may miss the 5-second window and fail the run on timing; (b) a separate revoke-only credential on the live runner; or (c) measuring probe times from the acknowledgement instead of the request, the operator answered "Option (a)".
+
+**Decision (binding).**
+- The live job alone gains `statuses: write`. The controller posts commit statuses on the run's exact commit with fixed contexts and this run's URL as the target; they carry no credential, address or token-derived value.
+- The recovery job reads commit statuses (`statuses: read`) and accepts only a status with the exact context, this run's target URL and the GitHub Actions bot as creator.
+- Confirmation returns through the recovery job's dedicated step outcome, read by the controller through the Actions jobs API it already uses.
+- The Phase 86 timing contract is unchanged: r is the revocation request time, and an acknowledgement after r + 5 s fails the run on timing. That failure is a demonstrated timing blocker, not a reason to retry or relax the tolerance.
+- No new credential, secret or infrastructure. `signin` and `live` remain refused until the remaining S1–S3 work is implemented.
