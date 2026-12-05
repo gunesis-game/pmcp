@@ -1,6 +1,6 @@
 # Guide for AI agents working on PMCP
 
-This file tells an AI agent where to look. It adds no rules of its own: the binding rules are in [docs/directives.md](docs/directives.md) and [docs/decisions.md](docs/decisions.md).
+This file tells an AI agent where to look and how to start a session. It adds no rules of its own: the binding rules are in [docs/directives.md](docs/directives.md) and [docs/decisions.md](docs/decisions.md).
 
 ## Always
 
@@ -13,6 +13,25 @@ This file tells an AI agent where to look. It adds no rules of its own: the bind
 Identity: author and commit as yourself, never with the operator's name or email; push and edit issues through the connected `gunesis-game-owner` account your GitHub integration uses, which is approved ([rule](docs/directives.md#ai-agent-commit-identity)).
 
 Never: contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
+
+## Claude: session start checklist
+
+Run these checks at the start of every session, before the first GitHub call or file change, including read-only questions. Report any failed check to the operator before doing other work.
+
+1. **Read the rules first.** Read [docs/directives.md](docs/directives.md) before anything else, even for a status question: it decides which tools you may use.
+2. **Check gh.** Run `gh auth status`. The expected login is `gunesis-game-owner` (keyring) with `repo` and `workflow` scopes.
+   - **Override environment overrides.** If an environment variable (such as `GITHUB_TOKEN`, `GH_TOKEN` or `GH_ENTERPRISE_TOKEN`) replaces gh's own keyring login, clear it in every command you run: Git Bash `env -u GITHUB_TOKEN -u GH_TOKEN gh …`, or PowerShell `Remove-Item Env:GITHUB_TOKEN, Env:GH_TOKEN -ErrorAction SilentlyContinue` earlier in the same command. Shell state does not carry between commands, so repeat it every time. Then rerun `gh auth status` and confirm the active account is `gunesis-game-owner`. Do not stop or ask the operator for this.
+   - If gh has no valid keyring login at all, stop and ask the operator to run `gh auth login -h github.com`.
+   - Never fall back to GitHub MCP, web pages or documentation when gh fails. Other agents use GitHub MCP; Claude does not ([rule](docs/directives.md#engineering-rules)).
+3. **Sync `main`.** Run `git fetch origin` and `git status -sb`. If the checkout is behind, run `git pull --ff-only` before reading docs or code: a stale checkout gives stale status and decisions. Work only on `main`.
+4. **Read open work** with `gh issue list -R gunesis-game/pmcp`, then [docs/status.md](docs/status.md) and the issues for the area you will touch.
+5. **Check the toolchain.** The full suite needs Node 26.13.1 and pnpm 12.24.0 with dependencies installed ([architecture](docs/architecture.md)). Check `node --version` and whether `node_modules` exists.
+   - If either is missing, tell the operator the full suite cannot run locally. Run only test files that work on the available Node (`node --test tests/<file>.test.mjs`), and treat CI as the authoritative result.
+   - Do not install toolchains or change pnpm settings (for example `minimumReleaseAge`) to work around this.
+   - Never report the full suite as passing from a partial local run.
+6. **Know the shell.** The operator's machine is Windows: Git Bash and Windows PowerShell 5.1. Python is not installed; write helper scripts in Node, outside the repository.
+7. **After every push**, read the CI result for the exact commit with `gh run list -R gunesis-game/pmcp`. Application changes also get a version-bot commit (`chore: increment application patch version`): pull it before the next change.
+8. **Check doc anchors.** GitHub heading anchors drop en and em dashes, so `S1–S3` becomes `s1s3` and ` — ` becomes `--`. Check every anchor you link.
 
 ## Find the right document
 
