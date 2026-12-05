@@ -5,7 +5,7 @@ import {Phase86GmailPin} from './phase86-gmail-pin.mjs';
 
 const maxDriverResponse = 32 * 1024;
 const formRenderMs = 12000;
-const actionRoutes = new Set(['action-route-verify', 'action-route-verify-pin', 'action-route-verify-otp', 'action-route-otp', 'action-route-pin', 'action-route-code', 'action-route-callback', 'action-route-oauth', 'action-route-sso', 'action-route-unknown']);
+const actionRoutes = new Set(['action-route-verify', 'action-route-verify-pin', 'action-route-verify-otp', 'action-route-otp', 'action-route-pin', 'action-route-code', 'action-route-callback-exact', 'action-route-callback-nested', 'action-route-oauth', 'action-route-sso', 'action-route-unknown']);
 const rendering = new Set(['waiting', 'field-count', 'field-form', 'submit-count']);
 const email = 'input[type="email"], input[name="email"]';
 const pin = 'input[autocomplete="one-time-code"], input[name="pin"], input[name="code"], input[name="otp"]';
@@ -37,6 +37,11 @@ function accessForm(origin, selector, value) {
     .some(attribute => button.hasAttribute(attribute))) return 'submit-override';
   if (!/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) {
     const match = /^\/cdn-cgi\/access\/(verify|verify-pin|verify-otp|otp|pin|code|callback|oauth|sso)(?:\/|$)/.exec(action.pathname);
+    if (match?.[1] === 'callback') {
+      return action.pathname === '/cdn-cgi/access/callback'
+        ? 'action-route-callback-exact'
+        : 'action-route-callback-nested';
+    }
     return match ? 'action-route-' + match[1] : 'action-route-unknown';
   }
   if (value === null) return 'ready';
