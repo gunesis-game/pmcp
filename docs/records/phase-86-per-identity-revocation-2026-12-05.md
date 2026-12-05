@@ -93,3 +93,11 @@ Append-only. Continues the OAuth revocation history in [phase-86-89-oauth-revoca
 - The agent reads each published record after the run. Content outside the approved fields is treated as a disclosure incident and reported to the operator.
 - Each record still shows `live-acceptance: pending review`. Acceptance is a separate operator decision after the agent's evidence review, and the authorization reference (the run's approval on #5) is added then.
 - Unchanged: no raw credentials, headers, identity, IP or location, raw configuration or raw logs in Git or logs.
+
+## D3 recovery token reuse and rotation — 2026-12-05
+
+The operator approved reusing a valid, correctly scoped recovery token until it expires and replacing it sooner if exposure is suspected or its permissions change. Operator direction (verbatim): "yes do that now and this should fan out into all documentation that makes reference to it and all GitHub issues with the right framinng"
+
+This supersedes the earlier per-run rotation rule and the operator manual's post-run deletion step. Check that the token is active and will remain valid through the expected run. Keep its short expiry, the PMCP-app-only Individual Access App Admin scope, the account Access: Organizations Write and Access: Users Read scopes, and custody only in the protected environment's independent Linux recovery job. Revoke a superseded token when replacing it. A token's reuse does not carry forward authorization for another `signin` or `live` run, or change either environment review.
+
+The operator separately approved one new `signin` run. It may use the existing valid recovery token under this amendment. CI evidence and the approved preflight are still required for the exact dispatched main commit.

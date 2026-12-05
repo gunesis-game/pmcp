@@ -19,7 +19,7 @@ Do not read these end to end. Use the [decision register](../decisions.md) to fi
 | 9 | [Product contract corrections and initial-release policies (2026-12-03)](product-corrections-2026-12-03.md) | Five-tool product corrections (issue #4), recovery acceptance reconciliation and the binding initial-release product policies. | 11 KB |
 | 10 | [Phase 86–89 OAuth revocation rescoping and execution qualification (2026-12-03 onward)](phase-86-89-oauth-revocation.md) | Binding Phase 86 single-principal OAuth revocation amendment (issue #5), Phase 89 execution qualification, the Windows live acceptance amendment, AI-agent working rules (commit identity, GitHub tooling and account), read-only Cloudflare observations, the Phase 86 D1–D3 decisions, S1–S3 reinstatement, Access policy membership, the Gmail identity requirement and the ordinary workflow identity. Full; closed to new entries. | 40 KB |
 | 11 | [CI workflow structure records (2026-12-05 onward)](ci-workflows-2026-12-05.md) | Workflow stages, names, test split, caching, the CI evidence note v2 and CI dispatch for empty audited commits. Active. | 6 KB |
-| 12 | [Phase 86 per-identity revocation acceptance (2026-12-05 onward)](phase-86-per-identity-revocation-2026-12-05.md) | Per-identity S1–S3 criteria, the amended D3 recovery credential and the workflow identity's application scope. Active. | 6 KB |
+| 12 | [Phase 86 per-identity revocation acceptance (2026-12-05 onward)](phase-86-per-identity-revocation-2026-12-05.md) | Per-identity S1–S3 criteria, D3 recovery credential scope and reuse policy, and the workflow identity's application scope. Active. | 6 KB |
 
 ## Rules
 

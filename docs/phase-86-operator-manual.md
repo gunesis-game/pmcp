@@ -4,7 +4,7 @@
 
 What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
 
-**Current state (2026-12-05):** `dry`, `credentials`, and `signin` can pass the mode check. The first `signin` still requires the operator's approval, a fresh recovery token, and both environment reviews. `live` remains refused pending `signin` qualification in [#20](https://github.com/gunesis-game/pmcp/issues/20).
+**Current state (2026-12-05):** `dry`, `credentials`, and `signin` can pass the mode check. Each `signin` requires run approval, a valid D3 recovery token, and both environment reviews. `live` remains refused pending `signin` qualification in [#20](https://github.com/gunesis-game/pmcp/issues/20).
 
 ## At a glance
 
@@ -15,7 +15,7 @@ What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Clou
 | `signin` | Signs in once as the workflow identity and discards the code unused | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 | `live` *(when enabled)* | Full S1–S6 revocation run | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 
-You never need the Cloudflare dashboard during a run. You need it only to rotate the Cloudflare tokens below.
+You never need the Cloudflare dashboard during a run. Use it when a Cloudflare token needs replacement.
 
 ## Setup (done)
 
@@ -34,16 +34,13 @@ Completed 2026-12-05 ([#22](https://github.com/gunesis-game/pmcp/issues/22)); no
 ## Before each `signin` or enabled `live` run
 
 1. **Approve the run** in a comment on [#5](https://github.com/gunesis-game/pmcp/issues/5) (or tell the agent in chat, who records it). Each genuine run needs its own approval.
-2. **Rotate the recovery credential** (D3, [decision](records/phase-86-per-identity-revocation-2026-12-05.md#per-identity-s1s3-decision--2026-12-05)). Create a new Cloudflare API token:
-   - *Individual Access App Admin*, restricted to the PMCP Access application only.
-   - *Access: Organizations Write* and *Access: Users Read*, for the PMCP account.
-   - Expiry: the end of the day of the run.
-   - Store it as the `phase86-live` environment secret `PMCP_PHASE86_RECOVERY_TOKEN`, replacing the old value, and delete the previous token in Cloudflare.
+2. **Check the recovery credential** ([D3 amendment](records/phase-86-per-identity-revocation-2026-12-05.md#d3-recovery-token-reuse-and-rotation--2026-12-05)). Reuse the existing token if it is active, correctly scoped and valid through the expected run. Replace it at expiry or sooner if exposure is suspected or its permissions change.
 
-   Only the Linux recovery runner receives this token. The live Windows runner never does.
-3. Nothing else. There are no values to copy from Cloudflare; the run reads them itself.
+### Replacing the recovery token
 
-Create the recovery token on the same Cloudflare page, with the same steps as for the preflight token, using the permissions in step 2.
+1. Create a short-lived token in Cloudflare **Account API Tokens** with *Individual Access App Admin* restricted to the PMCP Access app and *Access: Organizations Write* plus *Access: Users Read* restricted to the PMCP account.
+2. Set expiry to the end of the planned run day.
+3. Replace the `phase86-live` environment secret `PMCP_PHASE86_RECOVERY_TOKEN` and revoke the superseded token. Only the Linux recovery runner receives this secret.
 
 ## Running the workflow
 
@@ -85,7 +82,7 @@ For the first `signin` run, verify the email subject is `Login code for <issuer 
 
 ## After each run
 
-1. Delete the recovery token in Cloudflare if it has not expired yet.
+1. Keep the recovery token available for later approved runs while it remains valid under D3.
 2. Leave the preflight token in place.
 3. Do not start another `signin` or `live` run without a new approval.
 
