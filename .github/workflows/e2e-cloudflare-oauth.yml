@@ -165,6 +165,18 @@ jobs:
           PMCP_PHASE86_RECOVERY_MODE: ${{ inputs.mode }}
         shell: pwsh
         run: node scripts/phase86-recovery-job.mjs wait-for-arm
+      # Bot Fight Mode on the gunesis.net zone challenges the headless sign-in
+      # browser and cannot be skipped by rule on the Free plan. It is off only
+      # from here until the restore step at the end of this job, which runs
+      # whatever happens and always leaves it on.
+      - name: Turn off Bot Fight Mode for the sign-in
+        id: bot-fight-off
+        env:
+          PMCP_PHASE86_ZONE_TOKEN: ${{ secrets.PMCP_PHASE86_ZONE_TOKEN }}
+        shell: pwsh
+        run: |
+          node scripts/phase86-bot-fight-mode.mjs disable
+          if ($LASTEXITCODE -ne 0) { throw 'Bot Fight Mode was not turned off.' }
       # The preflight compares Cloudflare with the approved snapshot before
       # sign-in and again before the code exchange.
       - name: Execute Phase 86 run
@@ -193,6 +205,14 @@ jobs:
         if: steps.execute-live.outputs.clean_completion == 'phase86-clean-complete'
         shell: pwsh
         run: Write-Output 'phase86-clean-complete'
+      - name: Turn Bot Fight Mode back on
+        if: ${{ always() && steps.bot-fight-off.outcome != 'skipped' }}
+        env:
+          PMCP_PHASE86_ZONE_TOKEN: ${{ secrets.PMCP_PHASE86_ZONE_TOKEN }}
+        shell: pwsh
+        run: |
+          node scripts/phase86-bot-fight-mode.mjs restore
+          if ($LASTEXITCODE -ne 0) { throw 'Bot Fight Mode was not turned back on.' }
   credentials:
     name: Protected Gmail credential binding
     needs: preflight

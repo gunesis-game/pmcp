@@ -31,6 +31,15 @@ Completed 2026-12-05 ([#22](https://github.com/gunesis-game/pmcp/issues/22)); no
 4. Store it, replacing the old value: `gh secret set PMCP_PHASE86_PREFLIGHT_TOKEN --env phase86-live -R gunesis-game/pmcp` prompts for the value without showing it.
 5. Delete the old token in Cloudflare.
 
+### Bot Fight Mode token (needed before the next run)
+
+The controller turns Bot Fight Mode off for `gunesis.net` only while it runs and always turns it back on ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#bot-fight-mode-during-phase-86-sign-in--2026-12-06)). It needs a separate Cloudflare token:
+1. https://dash.cloudflare.com/profile/api-tokens → **Create Token** → name `pmcp-phase86-bot-fight` → start from scratch.
+2. One policy: type **Zone**, resource rule **Specific zone** `gunesis.net` only, permission **Bot Management: Edit**. Leave **Client IP Address Filtering** empty.
+3. Create it, then store it: `gh secret set PMCP_PHASE86_ZONE_TOKEN --env phase86-live -R gunesis-game/pmcp`.
+
+If a run ends without its "Turn Bot Fight Mode back on" step passing, turn it back on under **Security → Settings → Bot traffic** in the Cloudflare dashboard.
+
 ## Before each `signin` or enabled `live` run
 
 1. **Approve the run** in a comment on [#5](https://github.com/gunesis-game/pmcp/issues/5) (or tell the agent in chat, who records it). Each genuine run needs its own approval.
