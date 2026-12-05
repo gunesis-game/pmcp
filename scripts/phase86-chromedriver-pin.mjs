@@ -29,7 +29,10 @@ function accessForm(origin, selector, value) {
   const [button] = buttons;
   if (form.method !== 'post') return 'method';
   if (action.origin !== origin || action.username || action.password) return 'action-origin';
-  if (!/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) return 'action-path';
+  if (!/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) {
+    const match = /^\/cdn-cgi\/access\/(verify|verify-pin|verify-otp|otp|pin|code|callback|oauth|sso)(?:\/|$)/.exec(action.pathname);
+    return match ? 'action-route-' + match[1] : 'action-route-unknown';
+  }
   if (form.target && form.target !== '_self') return 'target';
   if (buttons.length !== 1) return 'submit-count';
   if (['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
@@ -128,7 +131,10 @@ export class Phase86ChromeDriverPin {
       }
       if (status === 'ready') break;
       if (!rendering.has(status)) {
-        if (['method', 'action-origin', 'action-path', 'target', 'submit-override'].includes(status)) {
+        if (['action-route-verify', 'action-route-verify-pin', 'action-route-verify-otp', 'action-route-otp', 'action-route-pin', 'action-route-code', 'action-route-callback', 'action-route-oauth', 'action-route-sso', 'action-route-unknown'].includes(status)) {
+          report?.('pin-form-rejected-action-path');
+          report?.('pin-form-' + status);
+        } else if (['method', 'action-origin', 'target', 'submit-override'].includes(status)) {
           report?.('pin-form-rejected-' + status);
         } else {
           report?.(status === 'wrong-page' ? 'pin-form-page-rejected' : 'pin-form-rejected');
