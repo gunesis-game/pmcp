@@ -62,15 +62,29 @@ test('the recovery credential is consumed only when arming or recovering on the 
     assert.equal(options.token,testToken);
     return {revoke:async () => { revocations++; return true; }};
   };
+  const identityConfigs = [];
+  const makeIdentityRevoker = options => {
+    identityConfigs.push(options);
+    return {
+      identities:async () => { throw Error('identity-unavailable'); },
+      revokeWorkflow:async () => assert.fail('identity revocation needs identities first'),
+    };
+  };
   const armEnv = {...env,PMCP_PHASE86_RECOVERY_TOKEN:testToken};
-  assert.deepEqual(await phase86RecoveryEntry(['arm'], {env:armEnv,makeRevoker}),
+  assert.deepEqual(await phase86RecoveryEntry(['arm'], {env:armEnv,makeRevoker,makeIdentityRevoker}),
     {exitCode:0,message:'phase86-recovery-armed'});
   assert.equal(revocations,0);
   assert.equal(Object.hasOwn(armEnv,'PMCP_PHASE86_RECOVERY_TOKEN'),false);
   const revokeEnv = {...env,PMCP_PHASE86_RECOVERY_TOKEN:testToken,PMCP_PHASE86_RECOVERY_REQUIRED:'required'};
-  assert.deepEqual(await phase86RecoveryEntry(['revoke'], {env:revokeEnv,makeRevoker}),
+  // Per-identity recovery failed, so app-wide containment runs once.
+  assert.deepEqual(await phase86RecoveryEntry(['revoke'], {env:revokeEnv,makeRevoker,makeIdentityRevoker}),
     {exitCode:0,message:'phase86-recovery-acknowledged'});
   assert.equal(revocations,1);
+  assert.equal(identityConfigs.length,2);
+  for (const options of identityConfigs) {
+    assert.deepEqual(options,{token:testToken,approved:true,
+      workflowFingerprint:'c82d225fa10ef96214f77ee2192777565db2bbfede2fde7bfed8b16056e263ba'});
+  }
   assert.equal(Object.hasOwn(revokeEnv,'PMCP_PHASE86_RECOVERY_TOKEN'),false);
 });
 
@@ -97,4 +111,30 @@ test('Windows can only observe a fresh arm marker and never load the recovery to
   assert.deepEqual(await phase86RecoveryEntry(['wait-for-arm'], {
     env:{...win,PMCP_PHASE86_RECOVERY_TOKEN:'unexpected'},readJobs,makeRevoker,
   }),{exitCode:2,message:'phase86-recovery-context-rejected'});
+});
+
+test('per-identity recovery revokes only the workflow identity and skips app-wide containment once cleared', async () => {
+  const calls = [];
+  const identity = remaining => ({
+    identities:async () => { calls.push('identities'); return {workflow:'w',others:['o']}; },
+    revokeWorkflow:async () => { calls.push('revoke_user'); return true; },
+    sessions:async which => { calls.push('sessions:' + which); return {w:remaining}; },
+  });
+  const run = async remaining => {
+    calls.length = 0;
+    let appWide = 0;
+    const result = await phase86RecoveryEntry(['revoke'], {
+      env:{...env,PMCP_PHASE86_RECOVERY_TOKEN:'synthetic-token',PMCP_PHASE86_RECOVERY_REQUIRED:'required'},
+      makeIdentityRevoker:() => identity(remaining),
+      makeRevoker:() => ({revoke:async () => { appWide++; return true; }}),
+      wait:async ms => { calls.push('wait:' + ms); },
+    });
+    return {result, appWide};
+  };
+  const cleared = await run([]);
+  assert.deepEqual(cleared,{result:{exitCode:0,message:'phase86-recovery-identity-revoked'},appWide:0});
+  assert.deepEqual(calls,['identities','revoke_user','wait:75000','sessions:workflow']);
+  // A PMCP session that survives the bound falls back to app-wide containment.
+  const remaining = await run(['f'.repeat(64)]);
+  assert.deepEqual(remaining,{result:{exitCode:0,message:'phase86-recovery-acknowledged'},appWide:1});
 });

@@ -2,6 +2,8 @@ import {appendFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {Phase86RecoveryRevocation} from './phase86-recovery-revocation.mjs';
+import {Phase86IdentityRevocation} from './phase86-identity-revocation.mjs';
+import {workflowMailboxFingerprint} from './phase86-access-api.mjs';
 
 const repository = 'gunesis-game/pmcp';
 const target = {
@@ -15,6 +17,8 @@ const watchStep = 'Observe controller completion';
 const controllerStartWindowMs = 90_000;
 const cleanStep = 'Confirm clean Phase 86 completion';
 const tokenKey = 'PMCP_PHASE86_RECOVERY_TOKEN';
+// Documented per-user revocation bound (1 minute) plus a fixed margin.
+const identityClearanceMs = 75_000;
 const gmailKeys = ['PMCP_GMAIL_ADDRESS', 'PMCP_GMAIL_APP_PASSWORD',
   'PMCP_PHASE86_GMAIL_ADDRESS', 'PMCP_PHASE86_GMAIL_APP_PASSWORD'];
 
@@ -91,8 +95,26 @@ async function observe(env, operation, readJobs) {
   return operation === 'watch' ? 'required' : 'closed';
 }
 
+// Per-identity S2 recovery: revoke only the workflow identity, then require its
+// PMCP sessions to be gone after the documented bound. Any failure or
+// remaining session returns false, and the caller falls back to app-wide containment.
+export async function recoverIdentity(identity, {wait = ms => delay(ms)} = {}) {
+  try {
+    await identity.identities(AbortSignal.timeout(15000));
+    await identity.revokeWorkflow(AbortSignal.timeout(30000));
+    await wait(identityClearanceMs);
+    const remaining = await identity.sessions('workflow', AbortSignal.timeout(30000));
+    const lists = Object.values(remaining);
+    return lists.length === 1 && lists[0].length === 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function phase86RecoveryEntry(args, {env = process.env, readJobs = workflowJobs,
-  makeRevoker = configuration => new Phase86RecoveryRevocation(configuration), write = appendFile} = {}) {
+  makeRevoker = configuration => new Phase86RecoveryRevocation(configuration),
+  makeIdentityRevoker = configuration => new Phase86IdentityRevocation(configuration),
+  wait, write = appendFile} = {}) {
   const [operation, ...extra] = args;
   if (extra.length || !['arm','wait-for-arm','watch','revoke'].includes(operation) ||
       !contextAllows(env, operation)) return {exitCode:2,message:'phase86-recovery-context-rejected'};
@@ -113,8 +135,12 @@ export async function phase86RecoveryEntry(args, {env = process.env, readJobs = 
     }
     const token = env[tokenKey];
     delete env[tokenKey];
+    // Both boundaries validate the credential's configuration when arming.
+    const identity = makeIdentityRevoker({token,approved:true,workflowFingerprint:workflowMailboxFingerprint});
     const revoker = makeRevoker({...target,token,approved:true});
     if (operation === 'arm') return {exitCode:0,message:'phase86-recovery-armed'};
+    if (await recoverIdentity(identity, {wait})) return {exitCode:0,message:'phase86-recovery-identity-revoked'};
+    // Containment: app-wide revocation signs out every identity.
     if (await revoker.revoke(AbortSignal.timeout(30000)) !== true) throw Error('recovery-unconfirmed');
     return {exitCode:0,message:'phase86-recovery-acknowledged'};
   } catch {
