@@ -4,6 +4,8 @@ import {oauth, redirect} from '../tests/fixtures/phase86-client-wire.mjs';
 import {Phase86GmailPin} from './phase86-gmail-pin.mjs';
 
 const maxDriverResponse = 32 * 1024;
+const formRenderMs = 12000;
+const rendering = new Set(['waiting', 'field-count', 'field-form', 'submit-count']);
 const email = 'input[type="email"], input[name="email"]';
 const pin = 'input[autocomplete="one-time-code"], input[name="pin"], input[name="code"], input[name="otp"]';
 
@@ -110,29 +112,33 @@ export class Phase86ChromeDriverPin {
   }
 
   async #submit(selector, value, signal, report) {
+    const ready = AbortSignal.any([signal, AbortSignal.timeout(formRenderMs)]);
+    let status = 'waiting';
+    const reportMissingForm = () => {
+      if (status === 'waiting') report?.('pin-form-field-unavailable');
+      else report?.('pin-form-rejected-' + status);
+    };
     for (;;) {
-      let status;
       try {
-        status = await this.#form(selector, null, signal);
+        status = await this.#form(selector, null, ready);
       } catch (error) {
-        report?.('pin-form-inspection-command-failed');
+        if (ready.aborted) reportMissingForm();
+        else report?.('pin-form-inspection-command-failed');
         throw error;
       }
       if (status === 'ready') break;
-      if (status !== 'waiting') {
-        const guards = new Set(['field-count', 'field-form', 'method', 'action-origin', 'action-path', 'target', 'submit-count', 'submit-override']);
-        if (guards.has(status)) report?.('pin-form-rejected-' + status);
-        else report?.(status === 'wrong-page' ? 'pin-form-page-rejected' : 'pin-form-rejected');
+      if (!rendering.has(status)) {
+        if (['method', 'action-origin', 'action-path', 'target', 'submit-override'].includes(status)) {
+          report?.('pin-form-rejected-' + status);
+        } else {
+          report?.(status === 'wrong-page' ? 'pin-form-page-rejected' : 'pin-form-rejected');
+        }
         throw Error('phase86-browser-form-rejected');
       }
-      if (signal.aborted) {
-        report?.('pin-form-field-unavailable');
-        signal.throwIfAborted();
-      }
       try {
-        await delay(100, undefined, {signal});
+        await delay(100, undefined, {signal:ready});
       } catch (error) {
-        report?.('pin-form-field-unavailable');
+        reportMissingForm();
         throw error;
       }
     }
@@ -170,7 +176,7 @@ export class Phase86ChromeDriverPin {
           await this.#submit(email, mailbox, mailSignal);
           report?.('email-submitted');
           if (report) {
-            const inspect = AbortSignal.any([mailSignal, AbortSignal.timeout(5000)]);
+            const inspect = AbortSignal.any([mailSignal, AbortSignal.timeout(formRenderMs)]);
             try {
               while (await this.#form(pin, null, inspect) !== 'ready') {
                 await delay(250, undefined, {signal:inspect});
