@@ -1,7 +1,7 @@
 # End-to-end test against live Cloudflare Access Managed OAuth (Phase 86, issue #5).
 # Manual only. Refuses a commit without a passing CI evidence note.
 # Modes: dry (synthetic, no secrets), credentials (protected secret format check),
-# signin and live (still refused by the preflight job until qualified, #20).
+# signin (protected qualification), and live (refused pending qualification, #20).
 # signin and live take two phase86-live reviews: the snapshot job reads
 # Cloudflare and summarises it; approving the live and recovery jobs approves
 # that snapshot (docs/phase-86-operator-manual.md).
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Dry rehearsal or protected credential check
+        description: Phase 86 execution mode
         required: true
         default: dry
         type: choice
@@ -35,7 +35,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF" = refs/heads/main
           case "$MODE" in
-            dry|credentials) ;;
+            dry|credentials|signin) ;;
             *) echo 'Live boundaries not qualified.'; exit 2 ;;
           esac
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"

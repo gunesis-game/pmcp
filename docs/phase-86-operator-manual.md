@@ -4,7 +4,7 @@
 
 What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
 
-**Current state (2026-12-05):** `dry` and `credentials` work. The snapshot, both reviews and the `signin` entry are built, but `signin` and `live` are still refused by the workflow until the build in [#20](https://github.com/gunesis-game/pmcp/issues/20) is finished; steps marked *(when enabled)* do not work yet.
+**Current state (2026-12-05):** `dry`, `credentials`, and `signin` can pass the mode check. The first `signin` still requires the operator's approval, a fresh recovery token, and both environment reviews. `live` remains refused pending `signin` qualification in [#20](https://github.com/gunesis-game/pmcp/issues/20).
 
 ## At a glance
 
@@ -12,7 +12,7 @@ What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Clou
 | --- | --- | --- | --- |
 | `dry` | Synthetic rehearsal; records a dry evidence note | No | None |
 | `credentials` | Checks the Gmail secrets are present and well-formed | No | 1 environment review |
-| `signin` *(when enabled)* | Signs in once as the workflow identity and discards the code unused | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
+| `signin` | Signs in once as the workflow identity and discards the code unused | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 | `live` *(when enabled)* | Full S1–S6 revocation run | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 
 You never need the Cloudflare dashboard during a run. You need it only to rotate the Cloudflare tokens below.
@@ -31,7 +31,7 @@ Completed 2026-12-05 ([#22](https://github.com/gunesis-game/pmcp/issues/22)); no
 4. Store it, replacing the old value: `gh secret set PMCP_PHASE86_PREFLIGHT_TOKEN --env phase86-live -R gunesis-game/pmcp` prompts for the value without showing it.
 5. Delete the old token in Cloudflare.
 
-## Before each `signin` or `live` run *(when enabled)*
+## Before each `signin` or enabled `live` run
 
 1. **Approve the run** in a comment on [#5](https://github.com/gunesis-game/pmcp/issues/5) (or tell the agent in chat, who records it). Each genuine run needs its own approval.
 2. **Rotate the recovery credential** (D3, [decision](records/phase-86-per-identity-revocation-2026-12-05.md#per-identity-s1s3-decision--2026-12-05)). Create a new Cloudflare API token:
@@ -57,7 +57,7 @@ No approvals. Green means the synthetic rehearsal passed and its evidence note w
 ### `credentials`
 Approve the one `phase86-live` review when GitHub asks (the yellow **Review deployments** button on the run page). Green means both Gmail secrets are present and well-formed. Nothing is sent to Gmail.
 
-### `signin` and `live` *(when enabled)*
+### `signin` and enabled `live` runs
 
 1. **First review — let the preflight read Cloudflare.** Approve the `phase86-live` review for the **Phase 86 preflight snapshot** job. It only reads; nothing is signed in.
 2. **Read the run summary.** The preflight job lists what it found, without email addresses ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#per-run-approved-preflight-snapshot--2026-12-05)):
@@ -71,6 +71,8 @@ Approve the one `phase86-live` review when GitHub asks (the yellow **Review depl
 4. **Wait.** Do not re-run, cancel or approve anything else. A `live` run takes up to about 20 minutes. Never use **Re-run jobs**: only attempt 1 is accepted, and a re-run is refused.
 
 ## Reading the result
+
+For the first `signin` run, verify the email subject is `Login code for <issuer hostname>`. Record only whether it matched, without sharing the code or the email contents.
 
 | You see | Meaning | What to do |
 | --- | --- | --- |
