@@ -1,5 +1,6 @@
-// Phase 86 manual entry point. Sign-in is wired to the approved preflight
-// snapshot; live stays unavailable until qualified. No provider import in dry mode.
+// Phase 86 manual entry point. Sign-in and live are wired to the approved
+// preflight snapshot; the workflow decides whether they may run. No provider
+// import in dry mode.
 import {pathToFileURL} from 'node:url';
 import {dryEvidence} from './phase86-dry-evidence.mjs';
 import {takeGmailCredentials} from './phase86-gmail-credentials.mjs';
@@ -53,19 +54,54 @@ async function runSignin(env, {reader, boundaries, qualify, send} = {}) {
   }
 }
 
-export async function phase86Entry(args, {simulate, project, env = process.env, signin} = {}) {
+// Live S1–S6 run. Same approved preflight as signin; the configuration digest
+// of the first preflight read and of a read after the run, and the clock
+// offset, go into the S6 projection, which is the only output besides status.
+async function runLive(env, {reader, boundaries, execute, write} = {}) {
+  let evidence;
+  try {
+    const {approvedSnapshot} = await import('./phase86-preflight-snapshot.mjs');
+    const {createLivePreflight} = await import('./phase86-live-preflight.mjs');
+    const {controllerEvidence} = await import('./phase86-live-evidence.mjs');
+    reader ??= (await import('./phase86-preflight-reader.mjs')).phase86PreflightReader;
+    boundaries ??= (await import('./phase86-live-boundaries.mjs')).phase86Boundaries;
+    execute ??= (await import('../tests/fixtures/phase86-live-composition.mjs')).executePhase86;
+    write ??= (await import('node:fs/promises')).appendFile;
+    if (typeof env.GITHUB_OUTPUT !== 'string' || env.GITHUB_OUTPUT.length === 0) throw Error('output');
+    const expected = approvedSnapshot(env);
+    const observe = reader({env, approvedVersion:expected.activeVersion});
+    const capture = {};
+    const read = async () => {
+      const observed = await observe();
+      capture.before ??= observed.configurationDigest;
+      capture.clockOffset ??= observed.clockOffset;
+      return observed;
+    };
+    let result;
+    try {
+      result = await execute(boundaries({env, preflight:createLivePreflight(expected, read), mode:'live'}));
+    } catch {}
+    try { capture.after = (await observe()).configurationDigest; } catch {}
+    evidence = controllerEvidence({result, ...capture});
+    await write(env.GITHUB_OUTPUT, 'evidence=' + evidence + '\n', 'utf8');
+  } catch {
+    return {exitCode:1, message:'phase86-live-failed'};
+  } finally {
+    for (const key of runnerSecrets) delete env[key];
+  }
+  return JSON.parse(evidence).outcome === 'pass'
+    ? {exitCode:0, message:'phase86-live-pass'} : {exitCode:1, message:'phase86-live-failed'};
+}
+
+export async function phase86Entry(args, {simulate, project, env = process.env, signin, live} = {}) {
   const [mode, ...extra] = args;
   if (extra.length || !['dry','credentials','signin','live'].includes(mode)) {
     return {exitCode:2, message:'phase86-invalid-mode'};
   }
   if (mode === 'credentials') return checkCredentialBinding(env);
-  // Live stays refused until its S6 evidence projection is qualified (#20).
-  if (mode === 'live') {
-    return {exitCode:2, message:'phase86-live-boundaries-not-qualified'};
-  }
-  if (mode === 'signin') {
+  if (mode === 'signin' || mode === 'live') {
     if (!liveContext(env)) return {exitCode:2, message:'phase86-live-context-rejected'};
-    return runSignin(env, signin);
+    return mode === 'signin' ? runSignin(env, signin) : runLive(env, live);
   }
   try {
     const run = simulate ?? (await import('../tests/fixtures/phase86-harness.mjs')).simulate;

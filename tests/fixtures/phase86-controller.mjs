@@ -1,9 +1,20 @@
 import {boundedToken} from './phase86-bounded-token.mjs';
 import {continuity} from './phase86-continuity.mjs';
 
-// Offline controller only; no live transport.
+// Failure codes the controller itself raises; anything else is 'other', so no
+// boundary exception text can reach the evidence (S6 projection).
+export const failureCodes = ['preflight','ambiguous-issuance','expiry','continuity','baseline','identify',
+  'revoke','revoke-deadline','schedule','expiry-margin','probe','deadline','sustained','ambiguous-refresh',
+  'refresh','clock'];
+
+// Offline controller only; no live transport. io.utc (epoch ms, optional)
+// stamps issuance and the revocation request for the S6 record.
 export async function run(io) {
-  const evidence = { probes: [], cleanup: false, destroyed: false };
+  const evidence = { probes: [], cleanup: false, destroyed: false, timing: {}, utc: {} };
+  const stamp = key => {
+    const value = io.utc?.();
+    if (Number.isSafeInteger(value) && value > 0) evidence.utc[key] = value;
+  };
   let started = false, credentials, grant;
   let lastTime = -Infinity;
   const now = () => {
@@ -25,17 +36,24 @@ export async function run(io) {
     catch { throw Error('ambiguous-issuance'); }
     if (!grant || !Number.isFinite(grant.expiresIn)) throw Error('ambiguous-issuance');
     const t0 = now();
+    stamp('issued');
     if (!Buffer.isBuffer(grant.access) || !Buffer.isBuffer(grant.refresh)) throw Error('ambiguous-issuance');
     credentials = continuity(grant.access,grant.refresh);
     evidence.fingerprints = credentials.evidence();
     if (!Number.isFinite(grant.expiresIn) || grant.expiresIn < 600) throw Error('expiry');
     if (!credentials.check('access',grant.access)) throw Error('continuity');
-    if (await io.baseline(grant.access) !== 'worker-admitted' || now() - t0 > 60) throw Error('baseline');
+    evidence.baseline = await io.baseline(grant.access);
+    evidence.timing.baseline = now() - t0;
+    if (evidence.baseline !== 'worker-admitted' || evidence.timing.baseline > 60) throw Error('baseline');
     // Per-identity S1: the independent runner confirms the issued session
     // before revocation is requested; r is still the request time below.
     if (await io.identify() !== true || now() - t0 > 120) throw Error('identify');
+    evidence.timing.identified = now() - t0;
     const r = now(); // Contract: revocation request, not acknowledgement.
+    stamp('revocationRequested');
+    evidence.timing.revocationRequested = r - t0;
     if (r - t0 > 120 || await io.revoke() !== true) throw Error('revoke');
+    evidence.timing.revocationAcknowledged = now() - r;
     if (now() - t0 > 120) throw Error('revoke-deadline');
     let first = null, consecutive = 0;
     for (const offset of [5,15,30,60,90,120]) {
@@ -46,6 +64,7 @@ export async function run(io) {
       evidence.probes.push({offset, dispatchedAfterRevocation:dispatched-r, result: ['access-rejected','worker-admitted'].includes(result) ? result : 'unexpected'});
       if (result === 'access-rejected') {
         first ??= now() - r;
+        evidence.timing.firstRejection = first;
         consecutive++;
       } else if (result !== 'worker-admitted' || first !== null) throw Error('probe');
       if (offset === 60 && (first === null || first > 60)) throw Error('deadline');
@@ -57,10 +76,13 @@ export async function run(io) {
     try { refresh = await boundedToken(io.tokenSignal(), signal => io.refresh(signal,grant.refresh)); }
     catch { throw Error('ambiguous-refresh'); }
     if (refresh === 'ambiguous' || refresh == null) throw Error('ambiguous-refresh');
+    evidence.refresh = refresh;
     if (refresh !== 'invalid_grant') throw Error('refresh');
     evidence.outcome = 'simulated-pass';
   } catch (error) {
     evidence.outcome = 'failed';
+    const code = error instanceof Error ? error.message : '';
+    evidence.failure = failureCodes.includes(code) ? code : 'other';
     evidence.ambiguous = ['ambiguous-issuance','ambiguous-refresh'].includes(error instanceof Error ? error.message : '');
     if (evidence.ambiguous) evidence.assessmentRequired = true;
   } finally {

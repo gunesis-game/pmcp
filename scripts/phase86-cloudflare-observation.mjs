@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {issuer, resource} from '../tests/fixtures/phase86-client-wire.mjs';
 import {apiRoot, appId, cloudflareResult, mailboxFingerprint, policyEmails, workflowMailboxFingerprint} from './phase86-access-api.mjs';
 
@@ -46,6 +47,14 @@ function othersAdmit(apps, workflow) {
     });
   });
 }
+
+// S6 before/after digest of PMCP's OAuth configuration and Access policy.
+// Keys are sorted so the digest changes only when a value does.
+const canonical = value => Array.isArray(value) ? value.map(canonical)
+  : value && typeof value === 'object'
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+const configurationDigest = app => createHash('sha256')
+  .update(JSON.stringify(canonical({oauth_configuration:app.oauth_configuration, policies:app.policies}))).digest('hex');
 
 function binding(version, name) {
   const matches = version.resources?.bindings?.filter(item => item.name === name);
@@ -147,6 +156,7 @@ export class Phase86CloudflareObservation {
         allowAnyLocalhost:registration.allow_any_on_localhost, allowAnyLoopback:registration.allow_any_on_loopback,
         accountMembersOnly:false, identityProvider:provider.type,
         mailboxFingerprints, workflowExclusive, callbacks:registration.allowed_uris,
+        configurationDigest:configurationDigest(app),
         workersDev:alternateRoutes.enabled, previewUrls:alternateRoutes.previews_enabled,
         ...(this.#snapshot ? {deployedOn:current.deployedOn} : {}),
       };

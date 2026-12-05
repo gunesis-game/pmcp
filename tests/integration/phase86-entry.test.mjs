@@ -21,18 +21,17 @@ test('Phase 86 manual entry rejects missing, unknown or additional mode argument
   }
 });
 
-test('Phase 86 live refuses, and signin outside the reviewed controller job invokes no boundary',async()=>{
+test('signin and live outside the reviewed controller job invoke no boundary',async()=>{
   let calls=0;
   const fail=()=>{calls++;throw Error('unexpected');};
-  const dependencies={simulate:fail,project:fail,signin:{reader:fail,boundaries:fail,qualify:fail,send:fail}};
-  assert.deepEqual(await phase86Entry(['live'],{...dependencies,env:controllerEnv()}),
-    {exitCode:2,message:'phase86-live-boundaries-not-qualified'});
-  for(const patch of [{GITHUB_JOB:'recovery'},{RUNNER_OS:'Linux'},{GITHUB_RUN_ATTEMPT:'2'},
+  const dependencies={simulate:fail,project:fail,signin:{reader:fail,boundaries:fail,qualify:fail,send:fail},
+    live:{reader:fail,boundaries:fail,execute:fail,write:fail}};
+  for(const mode of ['signin','live'])for(const patch of [{GITHUB_JOB:'recovery'},{RUNNER_OS:'Linux'},{GITHUB_RUN_ATTEMPT:'2'},
     {GITHUB_EVENT_NAME:'push'},{PMCP_PHASE86_RECOVERY_TOKEN:'synthetic'}]){
-    assert.deepEqual(await phase86Entry(['signin'],{...dependencies,env:{...controllerEnv(),...patch}}),
+    assert.deepEqual(await phase86Entry([mode],{...dependencies,env:{...controllerEnv(),...patch}}),
       {exitCode:2,message:'phase86-live-context-rejected'});
   }
-  for(const [mode,message] of [['signin','phase86-live-context-rejected'],['live','phase86-live-boundaries-not-qualified']]){
+  for(const [mode,message] of [['signin','phase86-live-context-rejected'],['live','phase86-live-context-rejected']]){
     const result=spawnSync(process.execPath,[entry,mode],{encoding:'utf8',env:{},timeout:10000});
     assert.equal(result.status,2);
     assert.equal(result.stdout,'');
@@ -155,11 +154,56 @@ test('credential binding command emits only fixed status and leaves signin and l
   for (const [args, status, stdout, stderr] of [
     [['credentials'], 0, 'phase86-credential-binding-pass', ''],
     [['signin'], 2, '', 'phase86-live-context-rejected'],
-    [['live'], 2, '', 'phase86-live-boundaries-not-qualified'],
+    [['live'], 2, '', 'phase86-live-context-rejected'],
   ]) {
     const result = spawnSync(process.execPath, [entry, ...args], {encoding:'utf8', env, timeout:10000});
     assert.equal(result.status, status);
     assert.equal(result.stdout.trim(), stdout);
     assert.equal(result.stderr.trim(), stderr);
   }
+});
+
+test('live runs the composition with the approved preflight and writes only the projected S6 evidence',async()=>{
+  const env={...controllerEnv(),GITHUB_OUTPUT:'output'};
+  const digests=['b'.repeat(64),'c'.repeat(64),'e'.repeat(64)];
+  let reads=0;
+  const written=[];
+  const live={
+    reader:({approvedVersion})=>{assert.equal(approvedVersion,version);return async()=>({configurationDigest:digests[reads++],clockOffset:reads});},
+    boundaries:({preflight,mode})=>{assert.equal(mode,'live');return {preflight};},
+    execute:async({preflight})=>{
+      assert.equal(await preflight({redirect}),false);
+      assert.equal(await preflight({redirect}),false);
+      return {client:{clientId:'phase86.fixture@gmail.com'},evidence:{outcome:'simulated-pass',cleanup:true,destroyed:true}};
+    },
+    write:async(path,text)=>written.push([path,text]),
+  };
+  assert.deepEqual(await phase86Entry(['live'],{env,live}),{exitCode:0,message:'phase86-live-pass'});
+  assert.equal(written.length,1);
+  const [path,text]=written[0];
+  assert.equal(path,'output');
+  assert.ok(text.startsWith('evidence={') && text.endsWith('}\n') && text.split('\n').length===2);
+  const evidence=JSON.parse(text.slice('evidence='.length));
+  // Before is the first preflight read, after is a read once the run ended.
+  assert.deepEqual(evidence.configuration,{before:digests[0],after:digests[2]});
+  assert.equal(evidence.clockOffset,1);
+  assert.equal(evidence.client.id,'unrecognised-format');
+  assert.ok(!text.includes('@'));
+  for(const key of secretKeys)assert.equal(Object.hasOwn(env,key),false,key);
+});
+
+test('a failed or throwing live run still records its evidence and exits 1',async()=>{
+  for(const execute of [async()=>({evidence:{outcome:'failed',failure:'probe'}}),async()=>{throw Error('private');}]){
+    const written=[];
+    const env={...controllerEnv(),GITHUB_OUTPUT:'output'};
+    assert.deepEqual(await phase86Entry(['live'],{env,live:{reader:()=>async()=>({}),boundaries:()=>({}),execute,
+      write:async(path,text)=>written.push(text)}}),{exitCode:1,message:'phase86-live-failed'});
+    assert.equal(written.length,1);
+    assert.equal(JSON.parse(written[0].slice(9)).outcome,'failed');
+    assert.ok(!written[0].includes('private'));
+  }
+  const env={...controllerEnv(),GITHUB_OUTPUT:'output',PMCP_PHASE86_APPROVED_VERSION:'latest'};
+  assert.deepEqual(await phase86Entry(['live'],{env,live:{reader:()=>assert.fail(),write:()=>assert.fail()}}),
+    {exitCode:1,message:'phase86-live-failed'});
+  for(const key of secretKeys)assert.equal(Object.hasOwn(env,key),false,key);
 });

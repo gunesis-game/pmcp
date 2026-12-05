@@ -70,6 +70,8 @@ function fixture(change = () => {}, config = {approvedVersion}) {
 test('Cloudflare observation exposes exact active state and a mailbox hash without raw provider data', async () => {
   const f = fixture();
   const result = await f.read.read(new AbortController().signal);
+  assert.match(result.configurationDigest, /^[a-f0-9]{64}$/);
+  delete result.configurationDigest;
   assert.deepEqual(result, {
     activeVersion:approvedVersion,activeTraffic:100,freeTierVerified:'false',
     securityGateClosed:true,activationGateClosed:true,
@@ -189,4 +191,12 @@ test('the snapshot reader reports whichever version is active, with its deployme
     assert.throws(() => new Phase86CloudflareObservation({...config,readToken}),
       {message:'phase86-observation-configuration-rejected'});
   }
+});
+
+test('the configuration digest ignores key order and changes with any policy or OAuth value', async () => {
+  const read = change => fixture(change).read.read(new AbortController().signal).then(result => result.configurationDigest);
+  const base = await read();
+  assert.equal(await read(d => { d.app.oauth_configuration = Object.fromEntries(Object.entries(d.app.oauth_configuration).reverse()); }), base);
+  assert.notEqual(await read(d => { d.app.oauth_configuration.extra = 1; }), base);
+  assert.notEqual(await read(d => { d.app.policies[0].session_duration = '1h'; }), base);
 });

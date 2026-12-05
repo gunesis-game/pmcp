@@ -9,13 +9,14 @@ const base = () => ({GITHUB_REPOSITORY:'gunesis-game/pmcp', GITHUB_SHA:sha, GH_T
 function io({main = sha, ref = 'refs/heads/main', status = 200} = {}) {
   const calls = [];
   return {calls, options:{
+    utc:() => Date.parse('2026-12-05T10:00:02.400Z'),
     observation:{read:async signal => { assert.ok(signal instanceof AbortSignal); calls.push('cloudflare'); return {activeTraffic:100}; }},
     git:async args => { calls.push(args.join(' ')); return args[0] === 'rev-parse' ? sha + '\n' : 'PMCP CI evidence v2\nline\n'; },
     request:async (url, options) => {
       calls.push(url);
       assert.equal(options.redirect, 'error');
       assert.equal(options.headers.Authorization, 'Bearer fixture-metadata-token');
-      return Response.json({ref, object:{sha:main}}, {status});
+      return Response.json({ref, object:{sha:main}}, {status, headers:{date:'Sat, 05 Dec 2026 10:00:00 GMT'}});
     },
   }};
 }
@@ -26,7 +27,7 @@ test('combines current main, checkout, the CI note and the Cloudflare state on e
   const read = phase86PreflightReader({env, ...options});
   // The read-only token leaves the environment once the reader holds it.
   assert.equal(Object.hasOwn(env, 'PMCP_PHASE86_PREFLIGHT_TOKEN'), false);
-  const expected = {activeTraffic:100, main:sha, checkout:sha, ciNote:'PMCP CI evidence v2\nline'};
+  const expected = {activeTraffic:100, main:sha, checkout:sha, ciNote:'PMCP CI evidence v2\nline', clockOffset:2};
   assert.deepEqual(await read(), expected);
   assert.deepEqual(await read(), expected);
   assert.equal(calls.filter(call => call === 'cloudflare').length, 2);

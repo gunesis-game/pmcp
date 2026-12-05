@@ -95,5 +95,8 @@ export function phase86Client(send) {
     return classifyRefresh(response);
   }
 
-  return {register, authorizationUrl, exchange, probe, refresh};
+  // For the S6 record: registration accepted only this exact public client.
+  const registration = () => clientId ? {clientId, authMethod:'none', grantTypes:[...grants]} : null;
+
+  return {register, authorizationUrl, exchange, probe, refresh, registration};
 }

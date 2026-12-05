@@ -12,10 +12,11 @@ const sha = /^[a-f0-9]{40}$/;
 const defaults = {
   git:async args => (await run('git', args, {timeout:15000, maxBuffer:64 * 1024, windowsHide:true})).stdout,
   request:fetch,
+  utc:() => Date.now(),
 };
 
 export function phase86PreflightReader({env, approvedVersion, observation, ...io} = {}) {
-  const {git, request} = {...defaults, ...io};
+  const {git, request, utc} = {...defaults, ...io};
   if (env?.GITHUB_REPOSITORY !== 'gunesis-game/pmcp' || !sha.test(env.GITHUB_SHA ?? '') ||
       typeof env.GH_TOKEN !== 'string' || env.GH_TOKEN.length === 0 ||
       Object.hasOwn(env, 'PMCP_PHASE86_RECOVERY_TOKEN')) {
@@ -31,16 +32,21 @@ export function phase86PreflightReader({env, approvedVersion, observation, ...io
       request('https://api.github.com/repos/gunesis-game/pmcp/git/ref/heads/main', {
         method:'GET', redirect:'error', credentials:'omit', signal,
         headers:{Authorization:'Bearer ' + token, Accept:'application/vnd.github+json'},
-      }).then(response => {
+      }).then(async response => {
         if (!response.ok) throw Error('main');
-        return response.json();
+        // S6 clock offset: runner UTC minus GitHub's Date header (whole seconds).
+        const served = Date.parse(response.headers.get('date') ?? '');
+        const received = utc();
+        return {body:await response.json(),
+          clockOffset:Number.isFinite(served) ? Math.round((received - served) / 1000) : null};
       }),
       git(['rev-parse', 'HEAD']),
       git(['notes', '--ref=ci-evidence', 'show', env.GITHUB_SHA]),
       observation.read(signal),
     ]);
-    const main = mainRef?.object?.sha;
-    if (!sha.test(main ?? '') || mainRef.ref !== 'refs/heads/main') throw Error('main');
-    return {...cloudflare, main, checkout:checkout.trim(), ciNote:ciNote.replace(/\r?\n$/, '')};
+    const main = mainRef.body?.object?.sha;
+    if (!sha.test(main ?? '') || mainRef.body.ref !== 'refs/heads/main') throw Error('main');
+    return {...cloudflare, main, checkout:checkout.trim(), ciNote:ciNote.replace(/\r?\n$/, ''),
+      clockOffset:mainRef.clockOffset};
   };
 }

@@ -102,6 +102,7 @@ export async function executePhase86({preflight, authorizeBrowser, identify, rev
   try {
     const evidence = await run({
       now: clock.now,
+      utc: () => Date.now(),
       waitUntil: clock.waitUntil,
       preflight: session.prepare,
       tokenSignal: () => AbortSignal.timeout(30000),
@@ -113,8 +114,8 @@ export async function executePhase86({preflight, authorizeBrowser, identify, rev
       revoke,
       destroy: session.close,
     });
-    // Project live acceptance only after independent evidence and disclosure review.
-    return {mode:'live-composition', evidence};
+    // Projected for S6 by scripts/phase86-live-evidence.mjs; acceptance only after review.
+    return {mode:'live-composition', evidence, client:client.registration()};
   } finally {
     await session.close();
   }
