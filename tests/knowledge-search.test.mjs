@@ -1,16 +1,13 @@
 import {KnowledgeSearchRows} from "../src/storage/KnowledgeSearchRows.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {readFileSync} from "node:fs";
-import {DatabaseSync} from "node:sqlite";
+import {knowledgeDatabase} from "./helpers/knowledge-database.mjs";
 import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
 import {KnowledgeStore} from "../src/storage/KnowledgeStore.ts";
 import {SearchCursor} from "../src/knowledge/SearchCursor.ts";
-const schema=readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8");
 const identity={principal:"owner",scopes:["pmcp:read","pmcp:write"]};
 async function fixture(){
- const db=new DatabaseSync(":memory:"),adapter=new SqliteKnowledgeDatabase(db);
- db.exec(schema);
+ const {db,adapter}=knowledgeDatabase();
  const writer=new KnowledgeStore(adapter);
  const created=await writer.write(identity,{operation:"create",markdown:"# Collection: auth\nContexts: oauth\n\n## Section: login\n\nOAuth login.\n\n## Section: signup\n\nOAuth signup.\n\n## Context: oauth\n\nBackground.\n"});
  await writer.write(identity,{operation:"create",markdown:"# Collection: private\n\n## Context: secret\n\nOAuth secret.\n"});

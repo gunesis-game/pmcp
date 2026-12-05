@@ -2,18 +2,13 @@ import {KnowledgeRows} from "../src/storage/KnowledgeRows.ts";
 import { WriteAcknowledgement } from "../src/tools/WriteAcknowledgement.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {readFileSync} from "node:fs";
-import {DatabaseSync} from "node:sqlite";
-import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
+import {knowledgeDatabase} from "./helpers/knowledge-database.mjs";
 import {KnowledgeStore} from "../src/storage/KnowledgeStore.ts";
 
-const schema=readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8");
 const identity={principal:"writer",scopes:["pmcp:write"]};
 const input="# Collection: auth\nContexts: oauth\n\n## Section: login\n\nShared\n\n## Context: oauth\n\nShared\n";
 function fixture(){
-  const db=new DatabaseSync(":memory:");
-  const adapter=new SqliteKnowledgeDatabase(db);
-  db.exec(schema);
+  const {db,adapter}=knowledgeDatabase();
   return {db,adapter,store:new KnowledgeStore(adapter)};
 }
 test("atomic publication deduplicates content and unchanged submission writes zero rows",async()=>{

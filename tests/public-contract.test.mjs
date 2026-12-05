@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {readFileSync} from "node:fs";
-import {DatabaseSync} from "node:sqlite";
-import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
+import {knowledgeDatabase} from "./helpers/knowledge-database.mjs";
 import {KnowledgeTools} from "../src/tools/KnowledgeTools.ts";
 import {ToolBoundary} from "../src/tools/ToolBoundary.ts";
 import {RateLimiter} from "../src/security/RateLimiter.ts";
 
-const schema=readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8");
 function fixture(){
- const db=new DatabaseSync(":memory:");db.exec(schema);
+ const {db,adapter}=knowledgeDatabase();
  const identity={principal:"acceptance",scopes:["pmcp:read","pmcp:write"]};
- const boundary=new ToolBoundary(new KnowledgeTools(new SqliteKnowledgeDatabase(db)).handlersFor(identity),{...identity,limiter:new RateLimiter()});
+ const boundary=new ToolBoundary(new KnowledgeTools(adapter).handlersFor(identity),{...identity,limiter:new RateLimiter()});
  const call=async(name,args,code)=>{
   const result=await boundary.callTool(name,args);
   assert.equal(result.content.length,1);

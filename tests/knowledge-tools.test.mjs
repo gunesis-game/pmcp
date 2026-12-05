@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
-import {DatabaseSync} from "node:sqlite";
-import {SqliteKnowledgeDatabase} from "../src/storage/SqliteKnowledgeDatabase.ts";
+import {knowledgeDatabase} from "./helpers/knowledge-database.mjs";
 import {TursoKnowledgeDatabase} from "../src/storage/TursoKnowledgeDatabase.ts";
 import {KnowledgeTools} from "../src/tools/KnowledgeTools.ts";
 import {ToolBoundary} from "../src/tools/ToolBoundary.ts";
 import {RateLimiter} from "../src/security/RateLimiter.ts";
 
 test("five public operations share the same scope and knowledge boundary",async()=>{
- const db=new DatabaseSync(":memory:");
+ const {db,adapter}=knowledgeDatabase();
 
  try{
-  const adapter=new SqliteKnowledgeDatabase(db);
-  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
   const tools=new KnowledgeTools(adapter);
   const guide=readFileSync(new URL("../guides/write-guide.md",import.meta.url),"utf8");
   const limiter=new RateLimiter();
@@ -67,11 +64,10 @@ test("uncertain remote publication reaches public tool feedback without leaking 
 });
 
 test("public write feedback distinguishes invalid definitions from service failures",async()=>{
- const db=new DatabaseSync(":memory:");
+ const {db,adapter}=knowledgeDatabase();
  try{
-  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
   const writer={principal:"writer",scopes:["pmcp:write"]};
-  const boundary=new ToolBoundary(new KnowledgeTools(new SqliteKnowledgeDatabase(db)).handlersFor(writer),{...writer,limiter:new RateLimiter()});
+  const boundary=new ToolBoundary(new KnowledgeTools(adapter).handlersFor(writer),{...writer,limiter:new RateLimiter()});
   const missing=await boundary.callTool("write_knowledge",{operation:"create",markdown:"# Collection: auth\n\n## Section: login\n\nOAuth login.\n"});
   assert.equal(missing.isError,true);
   assert.match(missing.content[0].text,/# Error: VALIDATION_FAILED/);
@@ -86,10 +82,9 @@ test("public write feedback distinguishes invalid definitions from service failu
 });
 
 test("conflict recovery provides current exact revision only to read-authorized writers",async()=>{
- const db=new DatabaseSync(":memory:");
+ const {db,adapter}=knowledgeDatabase();
  try{
-  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
-  const tools=new KnowledgeTools(new SqliteKnowledgeDatabase(db));
+  const tools=new KnowledgeTools(adapter);
   const both={principal:"both",scopes:["pmcp:read","pmcp:write"]};
   const writer={principal:"writer",scopes:["pmcp:write"]};
   const limiter=new RateLimiter();
@@ -112,10 +107,9 @@ test("conflict recovery provides current exact revision only to read-authorized 
 });
 
 test("fork acknowledgements expose usage only to callers with read scope",async()=>{
- const db=new DatabaseSync(":memory:");
+ const {db,adapter}=knowledgeDatabase();
  try{
-  db.exec(readFileSync(new URL("../src/storage/knowledge-v1.sql",import.meta.url),"utf8"));
-  const tools=new KnowledgeTools(new SqliteKnowledgeDatabase(db));
+  const tools=new KnowledgeTools(adapter);
   const both={principal:"both",scopes:["pmcp:read","pmcp:write"]};
   const writer={principal:"writer",scopes:["pmcp:write"]};
   const limiter=new RateLimiter();
