@@ -117,3 +117,17 @@ The operator separately approved one new `signin` run. It may use the existing v
 **Operator decision (verbatim):** "I am overwriting that decision, out of scope and later we can introduce a git workflow job to rotate tokens"
 
 This amends the [D3 reuse and rotation amendment](#d3-recovery-token-reuse-and-rotation--2026-12-05): the recovery token no longer keeps a short expiry. The operator replaced it on 2026-12-05 with an account API token `pmcp-phase86-recovery` with no expiration and no IP filtering, scoped exactly as D3 requires: account Access: Organizations Write and Access: Users Read, and Individual Access App Admin on the PMCP Access application only. Everything else in D3 is unchanged: custody only in the `phase86-live` environment's independent Linux recovery job, replacement sooner if exposure is suspected or permissions change, revocation of a superseded token, and no carried-forward authorization for any `signin` or `live` run. A workflow job to rotate the Phase 86 tokens is out of scope and deferred to [#23](https://github.com/gunesis-game/pmcp/issues/23). Residual risk: a leaked recovery token stays usable until it is deleted.
+
+## First passing signin run — 2026-12-06
+
+**Run.** [47584553807](https://github.com/gunesis-game/pmcp/actions/runs/47584553807), attempt 1, on `main` at `29aad3c` (CI evidence from [47584200654](https://github.com/gunesis-game/pmcp/actions/runs/47584200654)), approved by the operator and dispatched by them. Every job passed.
+
+**Observed sequence (fixed labels only).** The workflow identity's email PIN sign-in completed with the PIN email matched to the run's own request. Cloudflare Managed OAuth then showed its consent page on `pmcp.gunesis.net/cdn-cgi/access/oauth/consent`: HTTP 2xx, one form submitted by GET, Approve and Deny buttons, naming PMCP. The strict consent check approved it ([GET decision](https://github.com/gunesis-game/pmcp/commit/b90f911)), Access redirected to the D1 loopback callback, and the controller discarded the authorization code unused. Browser cleanup passed, the controller reported clean completion, Bot Fight Mode was restored, and the recovery job stood down without revoking.
+
+**Operator confirmation.** Asked whether the PIN email subject was `Cloudflare Access login code for pmcp.gunesis.net`, the operator answered: "Yes, it matched". No code or email content was shared.
+
+**Harness fixes that led here.** `ca1f109` accepts the consent page on the application domain; `b90f911` accepts its GET submission only to `/cdn-cgi/access/oauth/` on that origin; `8dcf36a` retries read-only browser checks after the PIN and reports the WebDriver error type; `29aad3c` reads the form's real `action`, `method`, `target` and `elements` values, which the consent page's named controls otherwise shadow (runs 47582617033 and 47583684590 failed on this).
+
+**State after the run.** Cloudflare showed Bot Fight Mode on and one active Access session for the workflow identity: the sign-in session, not an OAuth grant. A clean `signin` run does not revoke it by design; it expires on its own.
+
+This qualifies `signin` for [#20](https://github.com/gunesis-game/pmcp/issues/20). It does not enable `live`, carries no approval for another run, and records no S1–S6 acceptance.

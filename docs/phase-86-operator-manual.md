@@ -4,7 +4,7 @@
 
 What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
 
-**Current state (2026-12-05):** `dry`, `credentials`, and `signin` can pass the mode check. Each `signin` requires run approval, a valid D3 recovery token, and both environment reviews. `live` remains refused pending `signin` qualification in [#20](https://github.com/gunesis-game/pmcp/issues/20).
+**Current state (2026-12-06):** `dry`, `credentials`, and `signin` can pass the mode check. `signin` first passed on 2026-12-06 ([record](records/phase-86-per-identity-revocation-2026-12-05.md#first-passing-signin-run--2026-12-06)); each further run still requires its own approval, a valid D3 recovery token, and both environment reviews. `live` remains refused until it is enabled in [#20](https://github.com/gunesis-game/pmcp/issues/20).
 
 ## At a glance
 
@@ -83,7 +83,7 @@ Approve the one `phase86-live` review when GitHub asks (the yellow **Review depl
 
 ## Reading the result
 
-For the first `signin` run, verify the email subject is `Cloudflare Access login code for pmcp.gunesis.net`. Record only whether it matched, without sharing the code or the email contents.
+The PIN email subject is `Cloudflare Access login code for pmcp.gunesis.net` (confirmed on the first passing `signin` run). Never share the code or the email contents.
 
 | You see | Meaning | What to do |
 | --- | --- | --- |
