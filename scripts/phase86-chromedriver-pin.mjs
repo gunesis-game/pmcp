@@ -12,7 +12,7 @@ const pin = 'input[autocomplete="one-time-code"], input[name="pin"], input[name=
 
 // Runs in the top-level document through the owned local WebDriver session.
 // Inspection is read-only. The submission call revalidates before touching credentials.
-function accessForm(origin, selector, value, pinForm) {
+function accessForm(origin, selector, value, pinForm, readState, expectedState) {
   if (window.top !== window || location.origin !== origin ||
       !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(location.pathname)) {
     return 'wrong-page';
@@ -44,6 +44,17 @@ function accessForm(origin, selector, value, pinForm) {
         : 'action-route-callback-nested';
     }
     return match ? 'action-route-' + match[1] : 'action-route-unknown';
+  }
+  if (readState || expectedState !== null) {
+    const states = action.searchParams.getAll('state');
+    const fields = [...form.elements].filter(element => element.name === 'state' && !element.disabled);
+    if (states.length > 1 || fields.length > 1) return 'request-state-unavailable';
+    if (fields.length === 1) states.push(fields[0].value);
+    const state = states[0];
+    if (typeof state !== 'string' || !/^[!-~]{8,4096}$/.test(state) ||
+        states.some(candidate => candidate !== state)) return 'request-state-unavailable';
+    if (readState) return {state};
+    if (state !== expectedState) return 'request-state-unavailable';
   }
   if (value === null) return 'ready';
   field.value = value;
@@ -103,6 +114,7 @@ export class Phase86ChromeDriverPin {
   #done;
   #requestPin;
   #used = false;
+  #correlate;
 
   constructor({port, session, syntheticOrigin, requestPin}) {
     if (!Number.isInteger(port) || port < 1024 || port > 65535 ||
@@ -115,14 +127,15 @@ export class Phase86ChromeDriverPin {
     this.#authorization = new URL(syntheticOrigin ? '/cdn-cgi/access/oauth/authorization' : oauth + 'authorization',
       syntheticOrigin);
     this.#done = new URL('/pmcp-oauth/done', syntheticOrigin ?? redirect);
+    this.#correlate = syntheticOrigin === undefined;
     this.#requestPin = syntheticOrigin ? requestPin : input => new Phase86GmailPin().request(input);
   }
 
-  async #form(selector, value, signal) {
-    return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value, selector === pin]}, signal);
+  async #form(selector, value, signal, readState = false, expectedState = null) {
+    return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value, selector === pin, readState, expectedState]}, signal);
   }
 
-  async #submit(selector, value, signal, report) {
+  async #submit(selector, value, signal, report, expectedState) {
     const ready = AbortSignal.any([signal, AbortSignal.timeout(formRenderMs)]);
     let status = 'waiting';
     const reportMissingForm = () => {
@@ -160,7 +173,7 @@ export class Phase86ChromeDriverPin {
     report?.('pin-form-ready');
     let outcome;
     try {
-      outcome = await this.#form(selector, value, signal);
+      outcome = await this.#form(selector, value, signal, false, expectedState);
     } catch (error) {
       report?.('pin-submit-command-failed');
       throw error;
@@ -183,36 +196,48 @@ export class Phase86ChromeDriverPin {
       }
       await this.#command('/url', {url: target.href}, deadline);
       report?.('authorization-page-opened');
+      let expectedState;
       const received = await this.#requestPin({
+        ...(this.#correlate ? {correlateOrigin:this.#authorization.origin} : {}),
         ...mailboxConfiguration, signal: deadline,
         requestCode: async (mailbox, mailSignal) => {
           report?.('mailbox-ready');
           await this.#submit(email, mailbox, mailSignal);
           report?.('email-submitted');
-          if (report) {
+          if (this.#correlate || report) {
             const inspect = AbortSignal.any([mailSignal, AbortSignal.timeout(formRenderMs)]);
             try {
               for (;;) {
-                const status = await this.#form(pin, null, inspect);
+                const status = await this.#form(pin, null, inspect, this.#correlate);
+                if (typeof status?.state === 'string') {
+                  expectedState = status.state;
+                  report?.('pin-entry-form-observed');
+                  return expectedState;
+                }
                 if (status === 'ready') {
-                  report('pin-entry-form-observed');
+                  report?.('pin-entry-form-observed');
                   break;
                 }
                 if (actionRoutes.has(status)) {
-                  report('pin-form-' + status);
+                  report?.('pin-form-' + status);
                   break;
                 }
                 await delay(250, undefined, {signal:inspect});
               }
             } catch {
-              report('pin-entry-form-unconfirmed');
+              report?.('pin-entry-form-unconfirmed');
             }
+          }
+          if (this.#correlate) {
+            report?.('pin-request-state-unavailable');
+            throw Error('phase86-pin-request-state-unavailable');
           }
         },
       });
       if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('phase86-browser-pin-rejected');
       report?.('matching-pin-parsed');
-      await this.#submit(pin, received, deadline, report);
+      if (this.#correlate) report?.('pin-email-request-matched');
+      await this.#submit(pin, received, deadline, report, expectedState);
       report?.('pin-submitted');
       for (;;) {
         const current = new URL(await this.#command('/url', undefined, deadline));

@@ -12,7 +12,7 @@ const pin = '102938';
 
 function message({
   to = mailbox, auth = 'dmarc=pass header.from=notify.cloudflare.com',
-  title = subject, date = new Date().toUTCString(), code = pin,
+  title = subject, date = new Date().toUTCString(), code = pin, link = '',
 } = {}) {
   return [
     'From: Cloudflare <noreply@notify.cloudflare.com>',
@@ -29,6 +29,7 @@ function message({
     '',
     'Paste this code into Cloudflare Access.',
     code,
+    link,
     '--test-part',
     'Content-Type: text/html',
     '',
@@ -193,4 +194,20 @@ test('the deadline bounds a stalled browser request', async () => {
   } finally {
     clearTimeout(holdLoop);
   }
+});
+
+test('matches the browser state and code before picking an email', async () => {
+  const origin = 'https://issuer.example';
+  const callback = origin + '/cdn-cgi/access/callback';
+  const fixture = harness({messages:new Map([
+    [50, () => message({code:'123456', link:callback + '?state=3Dolder-request&code=3D123456'})],
+    [51, () => message({link:callback + '?state=3Dcurrent-request&code=3D' + pin})],
+  ]), searches:['50 51']});
+  fixture.args.correlateOrigin = origin;
+  const submit = fixture.args.requestCode;
+  fixture.args.requestCode = async (...args) => {
+    await submit(...args);
+    return 'current-request';
+  };
+  assert.equal(await new Phase86GmailPin().request(fixture.args, fixture.options), pin);
 });

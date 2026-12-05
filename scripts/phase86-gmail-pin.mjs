@@ -77,7 +77,7 @@ function plainParts(entity, depth = 0) {
   throw Error('phase86-mailbox-message-rejected');
 }
 
-function pinFor(message, mailbox, subject, requestedAt) {
+function pinFor(message, mailbox, subject, requestedAt, correlation) {
   const entity = readEntity(message);
   if (address(entity.single('from')) !== sender || address(entity.single('to')) !== mailbox ||
       entity.single('delivered-to').toLowerCase() !== mailbox || entity.single('subject') !== subject ||
@@ -85,17 +85,35 @@ function pinFor(message, mailbox, subject, requestedAt) {
   const sent = Date.parse(entity.single('date'));
   if (!Number.isFinite(sent) || sent < requestedAt || sent > Date.now() + 5000) return undefined;
 
-  const pins = new Set(plainParts(entity).flatMap(part =>
+  const parts = plainParts(entity);
+  const pins = new Set(parts.flatMap(part =>
     [...part.matchAll(/^[ \t]*([0-9]{6})[ \t]*$/gm)].map(match => match[1])));
   if (pins.size !== 1) throw Error('phase86-mailbox-pin-ambiguous');
-  return pins.values().next().value;
+  const pin = pins.values().next().value;
+  if (correlation) {
+    const links = new Set();
+    for (const part of parts) {
+      for (const [candidate] of part.matchAll(/https:\/\/[^\s<>"']+/g)) {
+        let link;
+        try { link = new URL(candidate); } catch { continue; }
+        if (link.origin === correlation.origin && link.pathname === '/cdn-cgi/access/callback' &&
+            !link.username && !link.password && !link.hash &&
+            link.searchParams.getAll('state').length === 1 && link.searchParams.get('state') === correlation.state &&
+            link.searchParams.getAll('code').length === 1 && link.searchParams.get('code') === pin) {
+          links.add(link.href);
+        }
+      }
+    }
+    if (links.size !== 1) return undefined;
+  }
+  return pin;
 }
 
 async function requestWithinDeadline(requestCode, mailbox, signal) {
   signal.throwIfAborted();
   let abort;
   try {
-    await Promise.race([
+    return await Promise.race([
       new Promise((_, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, {once: true});
@@ -112,7 +130,7 @@ async function requestWithinDeadline(requestCode, mailbox, signal) {
 
 // Browser composition must make exactly one request and honor the supplied signal.
 export class Phase86GmailPin {
-  async request({mailbox, appPassword, mailboxFingerprint, subject, requestCode, signal},
+  async request({mailbox, appPassword, mailboxFingerprint, subject, requestCode, signal, correlateOrigin},
     {openSocket, pollMs = 2000, timeoutMs = 90_000} = {}) {
     const credentials = normalizeGmailCredentials(mailbox, appPassword);
     if (createHash('sha256').update(credentials.mailbox).digest('hex') !== mailboxFingerprint ||
@@ -130,7 +148,12 @@ export class Phase86GmailPin {
       imap = new Phase86GmailImap(deadline, openSocket);
       const watermark = await imap.examine(credentials.mailbox, credentials.appPassword);
       const requestedAt = Math.floor(Date.now() / 1000) * 1000;
-      await requestWithinDeadline(requestCode, mailbox, deadline);
+      const state = await requestWithinDeadline(requestCode, mailbox, deadline);
+      if (correlateOrigin !== undefined &&
+          (typeof state !== 'string' || !/^[!-~]{8,4096}$/.test(state))) {
+        throw Error('phase86-mailbox-request-state-unavailable');
+      }
+      const correlation = correlateOrigin === undefined ? undefined : {origin:correlateOrigin, state};
       const inspected = new Set();
       while (!deadline.aborted) {
         const uids = await imap.search(watermark);
@@ -142,7 +165,7 @@ export class Phase86GmailPin {
           if (inspected.has(uid)) continue;
           if (inspected.size >= maxMessages) throw Error('phase86-mailbox-search-rejected');
           inspected.add(uid);
-          const pin = pinFor(await imap.fetchMessage(uid), mailbox, subject, requestedAt);
+          const pin = pinFor(await imap.fetchMessage(uid), mailbox, subject, requestedAt, correlation);
           if (pin) pins.push(pin);
         }
         deadline.throwIfAborted();
