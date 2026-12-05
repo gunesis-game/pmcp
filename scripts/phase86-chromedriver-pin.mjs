@@ -12,7 +12,7 @@ const pin = 'input[autocomplete="one-time-code"], input[name="pin"], input[name=
 
 // Runs in the top-level document through the owned local WebDriver session.
 // Inspection is read-only. The submission call revalidates before touching credentials.
-function accessForm(origin, selector, value, pinForm, readState, expectedState) {
+function accessForm(origin, selector, value, pinForm, readNonce, expectedNonce) {
   if (window.top !== window || location.origin !== origin ||
       !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(location.pathname)) {
     return 'wrong-page';
@@ -45,16 +45,18 @@ function accessForm(origin, selector, value, pinForm, readState, expectedState) 
     }
     return match ? 'action-route-' + match[1] : 'action-route-unknown';
   }
-  if (readState || expectedState !== null) {
-    const states = action.searchParams.getAll('state');
-    const fields = [...form.elements].filter(element => element.name === 'state' && !element.disabled);
-    if (states.length > 1 || fields.length > 1) return 'request-state-unavailable';
-    if (fields.length === 1) states.push(fields[0].value);
-    const state = states[0];
-    if (typeof state !== 'string' || !/^[!-~]{8,4096}$/.test(state) ||
-        states.some(candidate => candidate !== state)) return 'request-state-unavailable';
-    if (readState) return {state};
-    if (state !== expectedState) return 'request-state-unavailable';
+  if (readNonce || expectedNonce !== null) {
+    const nonces = action.searchParams.getAll('nonce');
+    const pageNonces = new URL(location.href).searchParams.getAll('nonce');
+    const fields = [...form.elements].filter(element => element.name === 'nonce' && !element.disabled);
+    if (nonces.length > 1 || pageNonces.length > 1 || fields.length > 1) return 'request-nonce-unavailable';
+    nonces.push(...pageNonces);
+    if (fields.length === 1) nonces.push(fields[0].value);
+    const nonce = nonces[0];
+    if (typeof nonce !== 'string' || !/^[!-~]{8,4096}$/.test(nonce) ||
+        nonces.some(candidate => candidate !== nonce)) return 'request-nonce-unavailable';
+    if (readNonce) return {nonce};
+    if (nonce !== expectedNonce) return 'request-nonce-unavailable';
   }
   if (value === null) return 'ready';
   field.value = value;
@@ -131,11 +133,11 @@ export class Phase86ChromeDriverPin {
     this.#requestPin = syntheticOrigin ? requestPin : input => new Phase86GmailPin().request(input);
   }
 
-  async #form(selector, value, signal, readState = false, expectedState = null) {
-    return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value, selector === pin, readState, expectedState]}, signal);
+  async #form(selector, value, signal, readNonce = false, expectedNonce = null) {
+    return this.#command('/execute/sync', {script, args:[this.#authorization.origin, selector, value, selector === pin, readNonce, expectedNonce]}, signal);
   }
 
-  async #submit(selector, value, signal, report, expectedState) {
+  async #submit(selector, value, signal, report, expectedNonce) {
     const ready = AbortSignal.any([signal, AbortSignal.timeout(formRenderMs)]);
     let status = 'waiting';
     const reportMissingForm = () => {
@@ -173,7 +175,7 @@ export class Phase86ChromeDriverPin {
     report?.('pin-form-ready');
     let outcome;
     try {
-      outcome = await this.#form(selector, value, signal, false, expectedState);
+      outcome = await this.#form(selector, value, signal, false, expectedNonce);
     } catch (error) {
       report?.('pin-submit-command-failed');
       throw error;
@@ -196,7 +198,7 @@ export class Phase86ChromeDriverPin {
       }
       await this.#command('/url', {url: target.href}, deadline);
       report?.('authorization-page-opened');
-      let expectedState;
+      let expectedNonce;
       const received = await this.#requestPin({
         ...(this.#correlate ? {correlateOrigin:this.#authorization.origin} : {}),
         ...mailboxConfiguration, signal: deadline,
@@ -209,10 +211,10 @@ export class Phase86ChromeDriverPin {
             try {
               for (;;) {
                 const status = await this.#form(pin, null, inspect, this.#correlate);
-                if (typeof status?.state === 'string') {
-                  expectedState = status.state;
+                if (typeof status?.nonce === 'string') {
+                  expectedNonce = status.nonce;
                   report?.('pin-entry-form-observed');
-                  return expectedState;
+                  return expectedNonce;
                 }
                 if (status === 'ready') {
                   report?.('pin-entry-form-observed');
@@ -229,15 +231,15 @@ export class Phase86ChromeDriverPin {
             }
           }
           if (this.#correlate) {
-            report?.('pin-request-state-unavailable');
-            throw Error('phase86-pin-request-state-unavailable');
+            report?.('pin-request-nonce-unavailable');
+            throw Error('phase86-pin-request-nonce-unavailable');
           }
         },
       });
       if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('phase86-browser-pin-rejected');
       report?.('matching-pin-parsed');
       if (this.#correlate) report?.('pin-email-request-matched');
-      await this.#submit(pin, received, deadline, report, expectedState);
+      await this.#submit(pin, received, deadline, report, expectedNonce);
       report?.('pin-submitted');
       for (;;) {
         const current = new URL(await this.#command('/url', undefined, deadline));

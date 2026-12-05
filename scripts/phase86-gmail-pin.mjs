@@ -98,7 +98,7 @@ function pinFor(message, mailbox, subject, requestedAt, correlation) {
         try { link = new URL(candidate); } catch { continue; }
         if (link.origin === correlation.origin && link.pathname === '/cdn-cgi/access/callback' &&
             !link.username && !link.password && !link.hash &&
-            link.searchParams.getAll('state').length === 1 && link.searchParams.get('state') === correlation.state &&
+            link.searchParams.getAll('nonce').length === 1 && link.searchParams.get('nonce') === correlation.nonce &&
             link.searchParams.getAll('code').length === 1 && link.searchParams.get('code') === pin) {
           links.add(link.href);
         }
@@ -148,12 +148,12 @@ export class Phase86GmailPin {
       imap = new Phase86GmailImap(deadline, openSocket);
       const watermark = await imap.examine(credentials.mailbox, credentials.appPassword);
       const requestedAt = Math.floor(Date.now() / 1000) * 1000;
-      const state = await requestWithinDeadline(requestCode, mailbox, deadline);
+      const nonce = await requestWithinDeadline(requestCode, mailbox, deadline);
       if (correlateOrigin !== undefined &&
-          (typeof state !== 'string' || !/^[!-~]{8,4096}$/.test(state))) {
-        throw Error('phase86-mailbox-request-state-unavailable');
+          (typeof nonce !== 'string' || !/^[!-~]{8,4096}$/.test(nonce))) {
+        throw Error('phase86-mailbox-request-nonce-unavailable');
       }
-      const correlation = correlateOrigin === undefined ? undefined : {origin:correlateOrigin, state};
+      const correlation = correlateOrigin === undefined ? undefined : {origin:correlateOrigin, nonce};
       const inspected = new Set();
       while (!deadline.aborted) {
         const uids = await imap.search(watermark);

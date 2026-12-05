@@ -196,12 +196,12 @@ test('the deadline bounds a stalled browser request', async () => {
   }
 });
 
-test('matches the browser state and code before picking an email', async () => {
+test('matches the browser nonce and code before picking an email', async () => {
   const origin = 'https://issuer.example';
   const callback = origin + '/cdn-cgi/access/callback';
   const fixture = harness({messages:new Map([
-    [50, () => message({code:'123456', link:callback + '?state=3Dolder-request&code=3D123456'})],
-    [51, () => message({link:callback + '?state=3Dcurrent-request&code=3D' + pin})],
+    [50, () => message({code:'123456', link:callback + '?nonce=3Dolder-request&code=3D123456'})],
+    [51, () => message({link:callback + '?nonce=\r\n=3Dcurrent-request&code=3D' + pin + '&secret=3Dsynthetic-link-secret'})],
   ]), searches:['50 51']});
   fixture.args.correlateOrigin = origin;
   const submit = fixture.args.requestCode;
