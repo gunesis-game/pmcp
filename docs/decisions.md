@@ -27,6 +27,7 @@ When a new binding decision is recorded: append the record to the newest file in
 | Phase 86 Windows hosted live acceptance; manual on demand | In force; development approved, live execution gated; D2 Option B supersedes account-credential route | [current execution directive](directives.md#current-phase-86-execution-specification-binding), [Windows amendment](records/phase-86-89-oauth-revocation.md#operator-approved-windows-hosted-live-acceptance-amendment--2026-12-04) |
 
 | Phase 86 D2 Option B: reject hosted account-wide sign-in credentials; evaluate safer authentication | In force; specific replacement and qualification pending | [record](records/phase-86-89-oauth-revocation.md#phase-86-d2-option-b--2026-12-05) |
+| Phase 86 D2: native email PIN with dedicated Gmail mailbox, replacing sole principal | Operator approved identity-policy change; implementation and qualification pending; live gates unchanged | [record](records/phase-86-89-oauth-revocation.md#phase-86-d2-email-pin-identity-migration--2026-12-05) |
 
 | Acceptance execution exclusively via automated repeatable manually triggered GitHub workflows; no operator-device tests | In force; ordinary synthetic CI unchanged | [record](records/phase-86-89-oauth-revocation.md#operator-decision-github-only-automated-acceptance--2026-12-05) |
 
