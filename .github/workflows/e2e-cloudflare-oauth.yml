@@ -183,7 +183,7 @@ jobs:
           $status = @(node scripts/phase86-live.mjs $env:MODE)
           $exitCode = $LASTEXITCODE
           if ($env:MODE -ceq 'signin') {
-            $checkpoints = '^phase86-signin-stage: (browser-starting|browser-ready|authorization-page-opened|mailbox-ready|email-submitted|matching-pin-parsed|pin-submitted|callback-browser-redirect-completed|browser-cleanup-passed|browser-cleanup-unconfirmed|pin-form-inspection-command-failed|pin-form-page-rejected|pin-form-rejected|pin-form-field-unavailable|pin-form-ready|pin-submit-command-failed|pin-submit-form-rejected)$'
+            $checkpoints = '^phase86-signin-stage: (browser-starting|browser-ready|authorization-page-opened|mailbox-ready|email-submitted|matching-pin-parsed|pin-submitted|callback-browser-redirect-completed|browser-cleanup-passed|browser-cleanup-unconfirmed|pin-form-inspection-command-failed|pin-form-page-rejected|pin-form-rejected|pin-form-field-unavailable|pin-form-ready|pin-submit-command-failed|pin-submit-form-rejected|pin-entry-form-observed|pin-entry-form-unconfirmed)$'
             $status | Where-Object { $_ -cmatch $checkpoints } | Write-Output
             $status = @($status | Where-Object { $_ -cnotmatch $checkpoints })
           }

@@ -167,6 +167,17 @@ export class Phase86ChromeDriverPin {
           report?.('mailbox-ready');
           await this.#submit(email, mailbox, mailSignal);
           report?.('email-submitted');
+          if (report) {
+            const inspect = AbortSignal.any([mailSignal, AbortSignal.timeout(5000)]);
+            try {
+              while (await this.#form(pin, null, inspect) !== 'ready') {
+                await delay(250, undefined, {signal:inspect});
+              }
+              report('pin-entry-form-observed');
+            } catch {
+              report('pin-entry-form-unconfirmed');
+            }
+          }
         },
       });
       if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('phase86-browser-pin-rejected');
