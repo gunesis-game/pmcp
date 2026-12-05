@@ -18,7 +18,7 @@ Do not read these end to end. Use the [decision register](../decisions.md) to fi
 | 8 | [Phase 85 synthetic OAuth acceptance client (2026-12-03, suspended)](phase-85-synthetic-oauth-client.md) | CI acceptance of the mock OAuth/browser acceptance client (tests/mock-*), the engineering hold and the product-first realignment that suspended further browser-tool development. | 36 KB |
 | 9 | [Product contract corrections and initial-release policies (2026-12-03)](product-corrections-2026-12-03.md) | Five-tool product corrections (issue #4), recovery acceptance reconciliation and the binding initial-release product policies. | 11 KB |
 | 10 | [Phase 86–89 OAuth revocation rescoping and execution qualification (2026-12-03 onward)](phase-86-89-oauth-revocation.md) | Binding Phase 86 single-principal OAuth revocation amendment (issue #5), Phase 89 execution qualification, the Windows live acceptance amendment, AI-agent working rules (commit identity, GitHub tooling and account), read-only Cloudflare observations, the Phase 86 D1–D3 decisions, S1–S3 reinstatement, Access policy membership, the Gmail identity requirement and the ordinary workflow identity. Full; closed to new entries. | 40 KB |
-| 11 | [CI workflow structure records (2026-12-05 onward)](ci-workflows-2026-12-05.md) | Workflow stages, names, test split, caching and the CI evidence note v2. Active. | 4 KB |
+| 11 | [CI workflow structure records (2026-12-05 onward)](ci-workflows-2026-12-05.md) | Workflow stages, names, test split, caching, the CI evidence note v2 and CI dispatch for empty audited commits. Active. | 6 KB |
 
 ## Rules
 

@@ -30,3 +30,16 @@ Decision:
 - **Evidence.** The CI evidence note format is defined once, in `scripts/ci/evidence-note.mjs`, which both writes and checks it. The format is now `PMCP CI evidence v2` with `workflow: CI` and a `passed stages` line. Notes recorded before this change (v1) do not qualify an end-to-end run; a commit needs a v2 note from the new CI.
 - **Upload guard.** `scripts/worker-upload-guard.mjs` now identifies the CI workflow by its file, `ci.yml`, and reads its numeric id from GitHub, instead of a fixed id.
 - **Unchanged.** CI stays synthetic-only. End-to-end workflows stay manual, main-only and separately authorized per run. The four-run retention rule, the lockfile workflow's audit and commit rules, the version increment rules, the documentation-only paths and `PMCP_REPO_WRITE_TOKEN` exposure (commit and evidence steps only) are unchanged in substance. The Turso end-to-end workflow no longer repeats the dependency audit and test suite; it requires the CI evidence note for the exact commit instead.
+
+## Empty audited commit CI dispatch — 2026-12-05
+
+Finding: the first run of the new layout (commit `5be7650`) changed `package.json`, so its version step stopped, as designed, until the dependency audit. The lockfile workflow passed and pushed audited commit `85b2b6f`. The lockfile was unchanged, so that commit was empty, and GitHub did not start CI for it: a workflow with a `paths-ignore` filter does not run for a push that changes no files. The directive "an empty audited commit triggers normal CI" was therefore not true in practice. `main` was left without CI, an evidence note or a version increment; the upload guard refused it, so the live Worker was unaffected.
+
+Operator decision, verbatim: "Yes, Option A". Option A as proposed: after pushing its audited commit, the lockfile workflow starts CI for that commit itself, and the upload guard and the version step also accept that triggered run.
+
+Decision:
+
+- The lockfile workflow records whether its audited commit is empty. If it is, a separate job, `start-ci`, with only `actions: write` and the workflow's own `github.token`, dispatches `ci.yml` on `main`. It runs no repository code.
+- CI treats a `workflow_dispatch` run on `main` like a push: it records the evidence note and commits the version increment. The version logic is unchanged and only increments when an application change or audited dependency change is pending.
+- The upload guard accepts a successful `ci.yml` run for the exact current `main` commit started by `push` or `workflow_dispatch`, and still rejects every other event.
+- The directive text on empty audited commits and on `actions: write` is amended accordingly.

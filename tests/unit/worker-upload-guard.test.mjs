@@ -24,6 +24,7 @@ function fixture({pending=false,dirty=false,head=sha,main=sha,runs=[run],workflo
 }
 test("upload guard admits exact current clean versioned commit with successful push CI",async()=>{
   assert.equal(await qualifyUpload(fixture()),1);
+  assert.equal(await qualifyUpload(fixture({runs:[{...run,event:"workflow_dispatch"}]})),1);
 });
 test("upload guard rejects pending increment, dirty checkout and mismatched commit",async()=>{
   for(const [opts,match] of [[{pending:true},/increment pending/],[{dirty:true},/not clean/],[{head:"b".repeat(40)},/commit mismatch/]]){

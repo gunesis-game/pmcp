@@ -1,5 +1,7 @@
 # The only workflow that generates pnpm-lock.yaml. Resolves and audits with no
-# cached package store, then commits only the audited lockfile to main.
+# cached package store, then commits only the audited lockfile to main. When the
+# lockfile is unchanged the audited commit is empty, and GitHub does not start
+# path-filtered CI for an empty commit, so the start-ci job dispatches it.
 name: Maintenance · Dependency lockfile update
 on:
   push:
@@ -17,6 +19,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      empty: ${{ steps.commit.outputs.empty }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -53,6 +57,7 @@ jobs:
           test -s pnpm-lock.yaml
           test -z "$(git ls-files --others --exclude-standard)"
       - name: Commit audited lockfile directly to main
+        id: commit
         if: steps.classify.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
@@ -74,13 +79,28 @@ jobs:
           git config user.name 'pmcp-dependency-bot'
           git config user.email 'pmcp-dependency-bot@users.noreply.github.com'
           git add -- pnpm-lock.yaml
+          if git diff --cached --quiet; then echo "empty=true" >> "$GITHUB_OUTPUT"; fi
           # Even a manifest-only metadata change needs a normal CI push.
           git commit --allow-empty -m "chore: commit audited pnpm lockfile"
           gh auth setup-git
           git push origin HEAD:refs/heads/main
+  start-ci:
+    name: Start CI for an empty audited commit
+    needs: update-lockfile
+    if: github.ref == 'refs/heads/main' && needs.update-lockfile.outputs.empty == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only this job may dispatch workflows; it runs no repository code.
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Dispatch CI on main
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
   cleanup:
     name: Clean up workflow history
-    needs: [update-lockfile]
+    needs: [update-lockfile, start-ci]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     permissions:
       actions: write

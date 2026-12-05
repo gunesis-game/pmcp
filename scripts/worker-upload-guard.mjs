@@ -32,11 +32,13 @@ export async function qualifyUpload({sha,git,request,wait=sleep,attempts=20}){
   const workflowId=workflow.id;
   for(let i=0;i<attempts;i++){
     await requireCurrent();
-    const result=await request("/actions/workflows/"+workflowId+"/runs?branch=main&event=push&head_sha="+sha+"&per_page=100");
+    const result=await request("/actions/workflows/"+workflowId+"/runs?branch=main&head_sha="+sha+"&per_page=100");
     if(!Array.isArray(result?.workflow_runs)||!Number.isInteger(result.total_count)||result.total_count!==result.workflow_runs.length)
       throw Error("Incomplete CI evidence");
     const runs=result.workflow_runs;
-    if(runs.some(run=>run.head_sha!==sha||run.head_branch!=="main"||run.event!=="push"||
+    // Pushes and main dispatches (the lockfile workflow starts CI for an empty
+    // audited commit) are authoritative; any other event is unexpected.
+    if(runs.some(run=>run.head_sha!==sha||run.head_branch!=="main"||!["push","workflow_dispatch"].includes(run.event)||
         run.workflow_id!==workflowId||run.head_repository?.full_name!==repository||!Number.isSafeInteger(run.id)))
       throw Error("Unexpected CI evidence");
     const latest=[...runs].sort((a,b)=>b.id-a.id)[0];
