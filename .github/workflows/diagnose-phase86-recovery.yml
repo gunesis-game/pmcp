@@ -1,0 +1,98 @@
+name: Diagnose Phase 86 recovery
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-cloudflare-oauth
+  cancel-in-progress: false
+
+jobs:
+  recovery-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'gunesis-game/pmcp' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    environment: phase86-live
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Require the current main checkout after environment review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test "$current" = "$GITHUB_SHA"
+      - name: Check recovery-token read access
+        env:
+          PMCP_PHASE86_RECOVERY_TOKEN: ${{ secrets.PMCP_PHASE86_RECOVERY_TOKEN }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import {
+            apiRoot, appId, cloudflareResult, mailboxFingerprint, policyEmails,
+            workflowMailboxFingerprint,
+          } from './scripts/phase86-access-api.mjs';
+
+          const token = process.env.PMCP_PHASE86_RECOVERY_TOKEN;
+          delete process.env.PMCP_PHASE86_RECOVERY_TOKEN;
+          if (!/^[A-Za-z0-9_-]{20,512}$/.test(token ?? '')) {
+            console.log('Recovery secret: missing or invalid format');
+            process.exit(1);
+          }
+
+          async function check(label, path, validate) {
+            let response;
+            try {
+              response = await fetch(apiRoot + path, {
+                method: 'GET',
+                credentials: 'omit',
+                redirect: 'error',
+                signal: AbortSignal.timeout(10000),
+                headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
+              });
+            } catch {
+              console.log(label + ': request failed');
+              return false;
+            }
+
+            console.log(label + ': HTTP ' + response.status);
+            try {
+              const result = await cloudflareResult(response, 256 * 1024);
+              const verdict = validate(result);
+              console.log(label + ': ' + verdict);
+              return verdict === 'accepted';
+            } catch {
+              console.log(label + ': response envelope rejected');
+              return false;
+            }
+          }
+
+          const tokenOK = await check('Account token verification', '/tokens/verify',
+            result => result?.status === 'active' ? 'accepted' : 'token not active');
+          const appOK = await check('PMCP application read', '/access/apps/' + appId, app => {
+            if (app?.id !== appId) return 'application ID mismatch';
+            let emails;
+            try {
+              emails = policyEmails(app);
+            } catch {
+              return 'policy shape rejected';
+            }
+            return emails.filter(email => mailboxFingerprint(email) === workflowMailboxFingerprint).length === 1
+              ? 'accepted'
+              : 'workflow identity mismatch';
+          });
+          const usersOK = await check('Access users read', '/access/users?per_page=1',
+            result => Array.isArray(result) ? 'accepted' : 'user list shape rejected');
+          process.exitCode = tokenOK && appOK && usersOK ? 0 : 1;
+          NODE
