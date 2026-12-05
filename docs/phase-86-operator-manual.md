@@ -15,24 +15,21 @@ What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Clou
 | `signin` *(when enabled)* | Signs in once as the workflow identity and discards the code unused | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 | `live` *(when enabled)* | Full S1–S6 revocation run | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 
-You never need the Cloudflare dashboard during a run. You need it only to create or rotate the two Cloudflare tokens below.
+You never need the Cloudflare dashboard during a run. You need it only to rotate the Cloudflare tokens below.
 
-## One-time setup
+## Setup (done)
 
-Already done:
+Completed 2026-12-05 ([#22](https://github.com/gunesis-game/pmcp/issues/22)); nothing to do before a run:
 - GitHub environment `phase86-live`: deployments from `main` only, you (`gunesis-game-owner`) as required reviewer, self-review allowed. Keep "Prevent self-review" **off**, or you cannot approve your own runs.
-- Environment secrets `PMCP_GMAIL_ADDRESS` and `PMCP_GMAIL_APP_PASSWORD` for the workflow identity's mailbox.
+- Environment secrets `PMCP_GMAIL_ADDRESS` and `PMCP_GMAIL_APP_PASSWORD` (workflow identity's mailbox).
+- Environment secret `PMCP_PHASE86_PREFLIGHT_TOKEN`: Cloudflare token `pmcp-phase86-preflight`, Read only: Workers Scripts, Access: Apps and Policies, Access: Identity Providers, on the PMCP account ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#phase-86-preflight-read-credential--2026-12-05)). Every run's preflight checks that it works and that only PMCP admits the workflow identity.
 
-Still to do, once:
-
-1. **Create the read-only preflight token** ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#phase-86-preflight-read-credential--2026-12-05)). Cloudflare dashboard → My Profile → API Tokens → Create Token → Custom token:
-   - Permissions, all **Read**, for the PMCP account only: *Workers Scripts*, *Access: Apps and Policies*, *Access: Identity Providers*.
-   - No write permission of any kind.
-   - Copy the token straight into GitHub (next step). Do not paste it into chat, an issue or a file.
-2. **Store it** in GitHub → Settings → Environments → `phase86-live` → Environment secrets → `PMCP_PHASE86_PREFLIGHT_TOKEN`. Not as a repository secret.
-3. **Check the workflow identity's admission** in the PMCP Access application's Allow policy: it lists both admitted Gmail addresses, and no other Access application admits the workflow identity ([why](records/phase-86-per-identity-revocation-2026-12-05.md#per-identity-s1s3-decision--2026-12-05)). The preflight checks this on every run and stops if it is wrong.
-
-Rotate the preflight token when it nears expiry: create a new one, replace the secret, delete the old token.
+**Replacing the preflight token** (before it expires, about a year after creation):
+1. https://dash.cloudflare.com/profile/api-tokens → **Create Token** → name `pmcp-phase86-preflight` → start from scratch, not a template.
+2. One policy: type **Account**, resource rule your PMCP account only, the three permissions above, each **Read**. Optional **Token expiration**; leave **Client IP Address Filtering** empty.
+3. **Continue to summary** → check → **Create Token** → copy the secret (shown once, starts `cfut_`).
+4. Store it, replacing the old value: `gh secret set PMCP_PHASE86_PREFLIGHT_TOKEN --env phase86-live -R gunesis-game/pmcp` prompts for the value without showing it.
+5. Delete the old token in Cloudflare.
 
 ## Before each `signin` or `live` run *(when enabled)*
 
@@ -45,6 +42,8 @@ Rotate the preflight token when it nears expiry: create a new one, replace the s
 
    Only the Linux recovery runner receives this token. The live Windows runner never does.
 3. Nothing else. There are no values to copy from Cloudflare; the run reads them itself.
+
+Create the recovery token on the same Cloudflare page, with the same steps as for the preflight token, using the permissions in step 2.
 
 ## Running the workflow
 
