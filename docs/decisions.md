@@ -28,6 +28,7 @@ When a new binding decision is recorded: append the record to the newest file in
 
 | Phase 86 D2 Option B: reject hosted account-wide sign-in credentials; evaluate safer authentication | In force; specific replacement and qualification pending | [record](records/phase-86-89-oauth-revocation.md#phase-86-d2-option-b--2026-12-05) |
 | Phase 86 D2: native email PIN with dedicated Gmail mailbox, replacing sole principal | Operator approved identity-policy change; implementation and qualification pending; live gates unchanged | [record](records/phase-86-89-oauth-revocation.md#phase-86-d2-email-pin-identity-migration--2026-12-05) |
+| Phase 86 D3: short-lived PMCP-app-only recovery credential | Operator approved Individual Access App Admin restricted to the PMCP app and independent recovery runner | [record](records/phase-86-89-oauth-revocation.md#phase-86-d3-app-scoped-recovery-credential--2026-12-05) |
 
 | Acceptance execution exclusively via automated repeatable manually triggered GitHub workflows; no operator-device tests | In force; ordinary synthetic CI unchanged | [record](records/phase-86-89-oauth-revocation.md#operator-decision-github-only-automated-acceptance--2026-12-05) |
 
