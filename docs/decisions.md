@@ -24,7 +24,9 @@ When a new binding decision is recorded: append the record to the newest file in
 | AI agents perform GitHub operations (pushes, issues, comments, edits) through the connected `gunesis-game-owner` account | In force | [directives](directives.md#ai-agent-commit-identity), [record](records/phase-86-89-oauth-revocation.md#ai-agent-github-account-decision--2026-12-05) |
 | package.json is the sole application version authority; automatic patch versioning | In force; end-to-end qualification pending | [directives](directives.md#application-versioning-policy), [#8](https://github.com/gunesis-game/pmcp/issues/8) |
 
-| Phase 86 Windows hosted live acceptance; fully unattended, manual on demand, existing authentication only | In force; development approved, live execution gated | [current execution directive](directives.md#current-phase-86-execution-specification-binding), [Windows amendment](records/phase-86-89-oauth-revocation.md#operator-approved-windows-hosted-live-acceptance-amendment--2026-12-04) |
+| Phase 86 Windows hosted live acceptance; manual on demand | In force; development approved, live execution gated; D2 Option B supersedes account-credential route | [current execution directive](directives.md#current-phase-86-execution-specification-binding), [Windows amendment](records/phase-86-89-oauth-revocation.md#operator-approved-windows-hosted-live-acceptance-amendment--2026-12-04) |
+
+| Phase 86 D2 Option B: reject hosted account-wide sign-in credentials; evaluate safer authentication | In force; specific replacement and qualification pending | [record](records/phase-86-89-oauth-revocation.md#phase-86-d2-option-b--2026-12-05) |
 
 ## Security and identity
 
