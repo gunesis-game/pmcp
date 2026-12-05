@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
-          git notes --ref=ci-evidence show "$GITHUB_SHA" | grep -Fx "commit: $GITHUB_SHA" > /dev/null
+          git notes --ref=ci-evidence show "$GITHUB_SHA" | node scripts/phase86-ci-note.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY"
   live:
     name: Windows dry entry
     needs: preflight
@@ -68,11 +68,16 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $dir
           Join-Path $dir 'node-v26.13.1-win-x64' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Execute synthetic entry only
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ((node --version) -cne 'v26.13.1') { throw 'Node version mismatch.' }
           if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Checkout mismatch.' }
+          $current = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha
+          if ($LASTEXITCODE -ne 0 -or $current -cne $env:GITHUB_SHA) { throw 'Main drift.' }
+          Remove-Item Env:GH_TOKEN
           node scripts/phase86-live.mjs dry
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   cleanup-git-workflow-history:

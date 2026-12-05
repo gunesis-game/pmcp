@@ -1,6 +1,7 @@
 // Phase 86 manual entry point. Live boundaries are deliberately unavailable
 // until separately implemented and qualified; no provider import in dry mode.
 import {pathToFileURL} from 'node:url';
+import {dryEvidence} from './phase86-dry-evidence.mjs';
 
 export async function phase86Entry(args, {simulate, project} = {}) {
   const [mode, ...extra] = args;
@@ -23,8 +24,7 @@ export async function phase86Entry(args, {simulate, project} = {}) {
         evidence.assessmentRequired !== false) {
       return {exitCode:1,message:'phase86-dry-failed'};
     }
-    // Emit only fixed status in this initial entry slice. The separately
-    // reviewed S6 evidence writer will handle the full reduced projection.
+    dryEvidence(evidence);
     return {exitCode:0,message:'phase86-dry-pass'};
   } catch {
     return {exitCode:1,message:'phase86-dry-failed'};
