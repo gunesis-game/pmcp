@@ -3,7 +3,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {request as httpRequest} from 'node:http';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, win32} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
 // Owns the one ChromeDriver process and Chrome session the Phase 86 sign-in
@@ -75,7 +75,7 @@ export class Phase86Browser {
     if (env?.RUNNER_OS !== 'Windows' || typeof directory !== 'string' || !/^[A-Za-z]:\\[^"<>|?*\r\n]+$/.test(directory)) {
       throw Error('phase86-browser-configuration-rejected');
     }
-    this.#driverPath = join(directory, 'chromedriver.exe');
+    this.#driverPath = win32.join(directory, 'chromedriver.exe');
     this.#io = {...defaults, ...io};
   }
 
