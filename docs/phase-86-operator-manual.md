@@ -4,7 +4,7 @@
 
 What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
 
-**Current state (2026-12-05):** `dry` and `credentials` work. `signin` and `live` are still refused by the workflow until the build in [#20](https://github.com/gunesis-game/pmcp/issues/20) is finished; steps marked *(when enabled)* do not work yet.
+**Current state (2026-12-05):** `dry` and `credentials` work. The snapshot, both reviews and the `signin` entry are built, but `signin` and `live` are still refused by the workflow until the build in [#20](https://github.com/gunesis-game/pmcp/issues/20) is finished; steps marked *(when enabled)* do not work yet.
 
 ## At a glance
 
@@ -59,15 +59,15 @@ Approve the one `phase86-live` review when GitHub asks (the yellow **Review depl
 
 ### `signin` and `live` *(when enabled)*
 
-1. **First review — let the preflight read Cloudflare.** Approve the `phase86-live` review for the preflight job.
+1. **First review — let the preflight read Cloudflare.** Approve the `phase86-live` review for the **Phase 86 preflight snapshot** job. It only reads; nothing is signed in.
 2. **Read the run summary.** The preflight job lists what it found, without email addresses ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#per-run-approved-preflight-snapshot--2026-12-05)):
    - the active Worker version and when it was deployed;
    - how many identities PMCP admits, and their fingerprints;
    - whether the workflow identity is one of them, and whether any other Access application admits it;
    - the activation gate (`PMCP_FREE_TIER_VERIFIED` must be `false`), callbacks, and workers.dev/preview settings.
 
-   Anything unexpected is flagged. If nothing is flagged and the version is the one you expect, continue. If something is flagged, reject the review and investigate.
-3. **Second review — approve the snapshot.** Approve the `phase86-live` review for the live and recovery jobs. This approval makes the summary's values the approved ones. The live runner checks Cloudflare against them before sign-in and again before the code exchange, and stops on any change.
+   Anything unexpected is flagged, and the snapshot job then fails: the run stops and there is nothing to approve. If nothing is flagged and the version is the one you expect, continue. If the version is not the one you expect, reject the second review.
+3. **Second review — approve the snapshot.** Approve the `phase86-live` review for the **Windows Phase 86 controller** and **Phase 86 independent recovery** jobs (GitHub shows them together). This approval makes the summary's values the approved ones. The live runner checks Cloudflare against them before sign-in and again before the code exchange, and stops on any change.
 4. **Wait.** Do not re-run, cancel or approve anything else. A `live` run takes up to about 20 minutes. Never use **Re-run jobs**: only attempt 1 is accepted, and a re-run is refused.
 
 ## Reading the result
@@ -75,7 +75,7 @@ Approve the one `phase86-live` review when GitHub asks (the yellow **Review depl
 | You see | Meaning | What to do |
 | --- | --- | --- |
 | All jobs green | The run passed its checks | Tell the agent; it reviews the evidence before anything is recorded as accepted |
-| Preflight failed | Cloudflare or GitHub state differed from what is required | Read the summary; fix the state or ask the agent. Nothing was signed in |
+| Preflight or snapshot failed | Cloudflare or GitHub state differed from what is required | Read the summary; fix the state or ask the agent. Nothing was signed in |
 | Live job failed on timing | The revocation acknowledgement or a probe missed its time window | A demonstrated timing blocker, not a reason to retry ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#controller-revocation-request-channel--2026-12-05)). Tell the agent |
 | Recovery job ran *Revoke when controller cleanup is unconfirmed* | The controller could not confirm cleanup, so recovery revoked independently | Check that step's result and tell the agent before any further run |
 | Recovery revoke failed | Tokens may still be valid | Treat as urgent: tell the agent; containment is app-wide token revocation |

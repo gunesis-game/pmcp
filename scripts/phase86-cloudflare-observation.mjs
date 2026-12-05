@@ -62,19 +62,28 @@ function active(deployments) {
       !uuid.test(version?.version_id ?? '') || version.percentage !== 100) {
     throw Error('cloudflare-deployment-rejected');
   }
-  return {deploymentId:deployment.id,versionId:version.version_id};
+  // Shown to the operator in the snapshot summary, so only a plain timestamp passes.
+  const deployedOn = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(deployment.created_on ?? '')
+    ? deployment.created_on : null;
+  return {deploymentId:deployment.id,versionId:version.version_id,deployedOn};
 }
 
 // The caller supplies a separately authorized read-only token and the approved
 // immutable version whose code has already been checked for both activation gates.
+// A snapshot reader (snapshot: true, no approved version) is the preflight job's:
+// it reports whichever version is active, for the operator to approve
+// (record: phase-86-per-identity-revocation-2026-12-05.md, per-run snapshot).
 export class Phase86CloudflareObservation {
   #approvedVersion;
   #token;
   #request;
   #workflow;
+  #snapshot;
 
-  constructor({approvedVersion, readToken, workflowFingerprint = workflowMailboxFingerprint} = {}, request = fetch) {
-    if (typeof approvedVersion !== 'string' || !uuid.test(approvedVersion) ||
+  constructor({approvedVersion, readToken, workflowFingerprint = workflowMailboxFingerprint, snapshot = false} = {},
+    request = fetch) {
+    if (typeof snapshot !== 'boolean' ||
+        (snapshot ? approvedVersion !== undefined : typeof approvedVersion !== 'string' || !uuid.test(approvedVersion)) ||
         typeof readToken !== 'string' || !/^[A-Za-z0-9_-]{20,512}$/.test(readToken) ||
         typeof workflowFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(workflowFingerprint) ||
         typeof request !== 'function') throw Error('phase86-observation-configuration-rejected');
@@ -83,6 +92,7 @@ export class Phase86CloudflareObservation {
     this.#token = readToken;
     this.#request = request;
     this.#workflow = workflowFingerprint;
+    this.#snapshot = snapshot;
   }
 
   async read(signal) {
@@ -106,7 +116,7 @@ export class Phase86CloudflareObservation {
       const current = active(deployments);
       const oauth = app.oauth_configuration;
       const registration = oauth?.dynamic_client_registration;
-      if (current.versionId !== this.#approvedVersion || app.id !== appId ||
+      if ((!this.#snapshot && current.versionId !== this.#approvedVersion) || app.id !== appId ||
           app.type !== 'mcp' || app.aud !== audience || app.allowed_idps?.length !== 1 ||
           app.allowed_idps[0] !== pinId || provider.id !== pinId || provider.type !== 'onetimepin' ||
           !Array.isArray(registration?.allowed_uris) || registration.allowed_uris.some(x => typeof x !== 'string')) {
@@ -138,6 +148,7 @@ export class Phase86CloudflareObservation {
         accountMembersOnly:false, identityProvider:provider.type,
         mailboxFingerprints, workflowExclusive, callbacks:registration.allowed_uris,
         workersDev:alternateRoutes.enabled, previewUrls:alternateRoutes.previews_enabled,
+        ...(this.#snapshot ? {deployedOn:current.deployedOn} : {}),
       };
     } catch {
       throw Error('phase86-observation-unavailable');

@@ -3,6 +3,8 @@ import {test} from 'node:test';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {phase86Entry} from '../../scripts/phase86-live.mjs';
+import {workflowMailboxFingerprint} from '../../scripts/phase86-access-api.mjs';
+import {redirect} from '../fixtures/phase86-client-wire.mjs';
 
 const entry=fileURLToPath(new URL('../../scripts/phase86-live.mjs',import.meta.url));
 
@@ -19,18 +21,77 @@ test('Phase 86 manual entry rejects missing, unknown or additional mode argument
   }
 });
 
-test('Phase 86 signin and live refuse to invoke any boundary before qualification',async()=>{
+test('Phase 86 live refuses, and signin outside the reviewed controller job invokes no boundary',async()=>{
   let calls=0;
-  const dependencies={simulate:()=>{calls++;throw Error('unexpected');},project:()=>{calls++;}};
-  for(const mode of ['signin','live']){
-    assert.deepEqual(await phase86Entry([mode],dependencies),
-      {exitCode:2,message:'phase86-live-boundaries-not-qualified'});
+  const fail=()=>{calls++;throw Error('unexpected');};
+  const dependencies={simulate:fail,project:fail,signin:{reader:fail,boundaries:fail,qualify:fail,send:fail}};
+  assert.deepEqual(await phase86Entry(['live'],{...dependencies,env:controllerEnv()}),
+    {exitCode:2,message:'phase86-live-boundaries-not-qualified'});
+  for(const patch of [{GITHUB_JOB:'recovery'},{RUNNER_OS:'Linux'},{GITHUB_RUN_ATTEMPT:'2'},
+    {GITHUB_EVENT_NAME:'push'},{PMCP_PHASE86_RECOVERY_TOKEN:'synthetic'}]){
+    assert.deepEqual(await phase86Entry(['signin'],{...dependencies,env:{...controllerEnv(),...patch}}),
+      {exitCode:2,message:'phase86-live-context-rejected'});
+  }
+  for(const [mode,message] of [['signin','phase86-live-context-rejected'],['live','phase86-live-boundaries-not-qualified']]){
     const result=spawnSync(process.execPath,[entry,mode],{encoding:'utf8',env:{},timeout:10000});
     assert.equal(result.status,2);
     assert.equal(result.stdout,'');
-    assert.equal(result.stderr.trim(),'phase86-live-boundaries-not-qualified');
+    assert.equal(result.stderr.trim(),message);
   }
   assert.equal(calls,0);
+});
+
+const version='11111111-2222-4333-8444-555555555555';
+function controllerEnv(){
+  return {GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',
+    GITHUB_REPOSITORY:'gunesis-game/pmcp',GITHUB_JOB:'live',RUNNER_OS:'Windows',GITHUB_RUN_ATTEMPT:'1',
+    GITHUB_SHA:'a'.repeat(40),PMCP_PHASE86_APPROVED_VERSION:version,
+    PMCP_PHASE86_APPROVED_ADMITTED:workflowMailboxFingerprint,PMCP_PHASE86_PREFLIGHT_TOKEN:'fixture-token',
+    PMCP_PHASE86_GMAIL_ADDRESS:'phase86.fixture@gmail.com',PMCP_PHASE86_GMAIL_APP_PASSWORD:'aaaa bbbb cccc dddd'};
+}
+const secretKeys=['PMCP_PHASE86_PREFLIGHT_TOKEN','PMCP_PHASE86_GMAIL_ADDRESS','PMCP_PHASE86_GMAIL_APP_PASSWORD'];
+
+test('signin compares Cloudflare with the approved snapshot and reports only a fixed status',async()=>{
+  const env=controllerEnv();
+  const seen={};
+  const signin={
+    reader:({env:readerEnv,approvedVersion})=>{
+      assert.equal(readerEnv,env);
+      seen.version=approvedVersion;
+      return async()=>({});
+    },
+    boundaries:({preflight,mode})=>{
+      assert.equal(mode,'signin');
+      seen.preflight=preflight;
+      return {preflight,authorizeBrowser:()=>{},destroy:()=>true};
+    },
+    send:'send',
+    qualify:async boundaries=>{
+      assert.equal(boundaries.send,'send');
+      // The comparison is the real live preflight: an empty observation is refused.
+      assert.equal(await boundaries.preflight({redirect}),false);
+      return {mode:'signin',callback:'received',code:'discarded-unexchanged',browser:'destroyed'};
+    },
+  };
+  assert.deepEqual(await phase86Entry(['signin'],{env,signin}),{exitCode:0,message:'phase86-signin-pass'});
+  assert.equal(seen.version,version);
+  for(const key of secretKeys)assert.equal(Object.hasOwn(env,key),false,key);
+});
+
+test('signin fails closed on a malformed snapshot, a boundary error or an unexpected result',async()=>{
+  const ok={reader:()=>async()=>({}),boundaries:({preflight})=>({preflight}),send:'send',
+    qualify:async()=>({mode:'signin',callback:'received',code:'discarded-unexchanged',browser:'destroyed'})};
+  for(const [patch,signin] of [
+    [{PMCP_PHASE86_APPROVED_ADMITTED:'c'.repeat(64)},ok],
+    [{PMCP_PHASE86_APPROVED_VERSION:'latest'},ok],
+    [{},{...ok,boundaries:()=>{throw Error('phase86.fixture@gmail.com');}}],
+    [{},{...ok,qualify:async()=>{throw Error('private');}}],
+    [{},{...ok,qualify:async()=>({mode:'signin',callback:'received',code:'exchanged',browser:'destroyed'})}],
+  ]){
+    const env={...controllerEnv(),...patch};
+    assert.deepEqual(await phase86Entry(['signin'],{env,signin}),{exitCode:1,message:'phase86-signin-failed'});
+    for(const key of secretKeys)assert.equal(Object.hasOwn(env,key),false,key);
+  }
 });
 
 test('Phase 86 dry entry fails closed and never prints boundary exceptions or evidence',async()=>{
@@ -93,7 +154,7 @@ test('credential binding command emits only fixed status and leaves signin and l
   const env = {...credentialContext, ...fixtureCredentials};
   for (const [args, status, stdout, stderr] of [
     [['credentials'], 0, 'phase86-credential-binding-pass', ''],
-    [['signin'], 2, '', 'phase86-live-boundaries-not-qualified'],
+    [['signin'], 2, '', 'phase86-live-context-rejected'],
     [['live'], 2, '', 'phase86-live-boundaries-not-qualified'],
   ]) {
     const result = spawnSync(process.execPath, [entry, ...args], {encoding:'utf8', env, timeout:10000});

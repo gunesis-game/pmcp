@@ -20,7 +20,7 @@ const bind = (name, text) => ({type:'plain_text',name,text});
 const workflowFingerprint = createHash('sha256').update(email).digest('hex');
 const pmcpApp = {id:appId,type:'mcp'};
 
-function fixture(change = () => {}) {
+function fixture(change = () => {}, config = {approvedVersion}) {
   const data = {
     app:{id:appId,type:'mcp',aud:audience,allowed_idps:[pinId],
       policies:[{decision:'allow',reusable:true,precedence:1,include:[{email:{email}}],require:[],exclude:[]}],
@@ -47,18 +47,18 @@ function fixture(change = () => {}) {
     ['/access/apps/' + appId]:'app',
     ['/access/identity_providers/' + pinId]:'provider',
     '/workers/scripts/pmcp/deployments':'deployment',
-    ['/workers/scripts/pmcp/versions/' + approvedVersion]:'version',
     '/workers/scripts/pmcp/subdomain':'routes',
     '/access/apps?per_page=1000':'apps',
   };
   const calls = [];
-  const read = new Phase86CloudflareObservation({approvedVersion,readToken,workflowFingerprint}, async (url, options) => {
+  const read = new Phase86CloudflareObservation({...config,readToken,workflowFingerprint}, async (url, options) => {
     assert.equal(options.method,'GET');
     assert.equal(options.redirect,'error');
     assert.equal(options.credentials,'omit');
     assert.equal(options.headers.Authorization,'Bearer ' + readToken);
     assert.ok(url.startsWith(root));
-    const key = endpoint[url.slice(root.length)];
+    const path = url.slice(root.length);
+    const key = path === '/workers/scripts/pmcp/versions/' + data.version.id ? 'version' : endpoint[path];
     assert.ok(key);
     calls.push(key);
     change(data,key,calls);
@@ -163,4 +163,30 @@ test('per-identity S1: an application list it cannot account for is refused', as
   }
   assert.throws(() => new Phase86CloudflareObservation({approvedVersion,readToken,workflowFingerprint:'A'.repeat(64)}),
     {message:'phase86-observation-configuration-rejected'});
+});
+
+test('the snapshot reader reports whichever version is active, with its deployment time', async () => {
+  const later = '99999999-2222-4333-8444-555555555555';
+  const f = fixture(d => {
+    d.deployment.deployments[0].versions[0].version_id = later;
+    d.deployment.deployments[0].created_on = '2026-12-05T10:00:00.123456Z';
+    d.version.id = later;
+  }, {snapshot:true});
+  const result = await f.read.read(new AbortController().signal);
+  assert.equal(result.activeVersion,later);
+  assert.equal(result.deployedOn,'2026-12-05T10:00:00.123456Z');
+  assert.equal(result.workflowExclusive,true);
+  // The same state is refused by a reader approved for another version.
+  await assert.rejects(fixture(d => {
+    d.deployment.deployments[0].versions[0].version_id = later;
+    d.version.id = later;
+  }).read.read(new AbortController().signal), {message:'phase86-observation-unavailable'});
+  // A timestamp that is not plain UTC is left out rather than shown.
+  const odd = await fixture(d => { d.deployment.deployments[0].created_on = '<b>soon</b>'; }, {snapshot:true})
+    .read.read(new AbortController().signal);
+  assert.equal(odd.deployedOn,null);
+  for (const config of [{snapshot:true,approvedVersion}, {snapshot:'yes'}, {}]) {
+    assert.throws(() => new Phase86CloudflareObservation({...config,readToken}),
+      {message:'phase86-observation-configuration-rejected'});
+  }
 });
