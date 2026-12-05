@@ -5,6 +5,7 @@ import {Phase86GmailPin} from './phase86-gmail-pin.mjs';
 
 const maxDriverResponse = 32 * 1024;
 const formRenderMs = 12000;
+const actionRoutes = new Set(['action-route-verify', 'action-route-verify-pin', 'action-route-verify-otp', 'action-route-otp', 'action-route-pin', 'action-route-code', 'action-route-callback', 'action-route-oauth', 'action-route-sso', 'action-route-unknown']);
 const rendering = new Set(['waiting', 'field-count', 'field-form', 'submit-count']);
 const email = 'input[type="email"], input[name="email"]';
 const pin = 'input[autocomplete="one-time-code"], input[name="pin"], input[name="code"], input[name="otp"]';
@@ -16,6 +17,7 @@ function accessForm(origin, selector, value) {
       !/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(location.pathname)) {
     return 'wrong-page';
   }
+  if (document.readyState === 'loading') return 'waiting';
   const visible = element => !element.disabled && element.getClientRects().length > 0 &&
     getComputedStyle(element).visibility === 'visible';
   const fields = [...document.querySelectorAll(selector)].filter(visible);
@@ -29,14 +31,14 @@ function accessForm(origin, selector, value) {
   const [button] = buttons;
   if (form.method !== 'post') return 'method';
   if (action.origin !== origin || action.username || action.password) return 'action-origin';
-  if (!/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) {
-    const match = /^\/cdn-cgi\/access\/(verify|verify-pin|verify-otp|otp|pin|code|callback|oauth|sso)(?:\/|$)/.exec(action.pathname);
-    return match ? 'action-route-' + match[1] : 'action-route-unknown';
-  }
   if (form.target && form.target !== '_self') return 'target';
   if (buttons.length !== 1) return 'submit-count';
   if (['formaction', 'formmethod', 'formtarget', 'formenctype', 'formnovalidate']
     .some(attribute => button.hasAttribute(attribute))) return 'submit-override';
+  if (!/^\/cdn-cgi\/access\/(?:login|verify-code)(?:\/|$)/.test(action.pathname)) {
+    const match = /^\/cdn-cgi\/access\/(verify|verify-pin|verify-otp|otp|pin|code|callback|oauth|sso)(?:\/|$)/.exec(action.pathname);
+    return match ? 'action-route-' + match[1] : 'action-route-unknown';
+  }
   if (value === null) return 'ready';
   field.value = value;
   try {
@@ -131,7 +133,7 @@ export class Phase86ChromeDriverPin {
       }
       if (status === 'ready') break;
       if (!rendering.has(status)) {
-        if (['action-route-verify', 'action-route-verify-pin', 'action-route-verify-otp', 'action-route-otp', 'action-route-pin', 'action-route-code', 'action-route-callback', 'action-route-oauth', 'action-route-sso', 'action-route-unknown'].includes(status)) {
+        if (actionRoutes.has(status)) {
           report?.('pin-form-rejected-action-path');
           report?.('pin-form-' + status);
         } else if (['method', 'action-origin', 'target', 'submit-override'].includes(status)) {
@@ -184,10 +186,18 @@ export class Phase86ChromeDriverPin {
           if (report) {
             const inspect = AbortSignal.any([mailSignal, AbortSignal.timeout(formRenderMs)]);
             try {
-              while (await this.#form(pin, null, inspect) !== 'ready') {
+              for (;;) {
+                const status = await this.#form(pin, null, inspect);
+                if (status === 'ready') {
+                  report('pin-entry-form-observed');
+                  break;
+                }
+                if (actionRoutes.has(status)) {
+                  report('pin-form-' + status);
+                  break;
+                }
                 await delay(250, undefined, {signal:inspect});
               }
-              report('pin-entry-form-observed');
             } catch {
               report('pin-entry-form-unconfirmed');
             }
