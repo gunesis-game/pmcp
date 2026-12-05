@@ -81,8 +81,7 @@ jobs:
 
           const tokenOK = await check('Account token verification', '/tokens/verify',
             result => result?.status === 'active' ? 'accepted' : 'token not active');
-          const appOK = await check('PMCP application read', '/access/apps/' + appId, app => {
-            if (app?.id !== appId) return 'application ID mismatch';
+          function validatePolicy(app) {
             let emails;
             try {
               emails = policyEmails(app);
@@ -115,8 +114,12 @@ jobs:
             return emails.filter(email => mailboxFingerprint(email) === workflowMailboxFingerprint).length === 1
               ? 'accepted'
               : 'workflow identity mismatch';
-          }, 30000);
+          }
+          const appOK = await check('PMCP application read', '/access/apps/' + appId,
+            app => app?.id === appId ? validatePolicy(app) : 'application ID mismatch', 30000);
+          const policyOK = await check('PMCP dedicated policy read', '/access/apps/' + appId + '/policies',
+            policies => validatePolicy({policies}), 30000);
           const usersOK = await check('Access users read', '/access/users?per_page=1',
             result => Array.isArray(result) ? 'accepted' : 'user list shape rejected');
-          process.exitCode = tokenOK && appOK && usersOK ? 0 : 1;
+          process.exitCode = tokenOK && (appOK || policyOK) && usersOK ? 0 : 1;
           NODE
