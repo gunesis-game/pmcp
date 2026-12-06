@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {loadConfig} from '../../scripts/cicd/cloudflare-api.mjs';
-import {bundleDigest, bundleFiles, loadWrangler, secretNames, smokeVerdict, stageVars, workerMetadata} from '../../scripts/cicd/deploy.mjs';
+import {bundleDigest, bundleFiles, hostnamePlan, loadWrangler, secretNames, smokeVerdict, stageVars, workerMetadata} from '../../scripts/cicd/deploy.mjs';
 
 const config = loadConfig();
 const wrangler = loadWrangler();
@@ -66,6 +66,16 @@ test('the bundle is read in a stable order and its digest covers names and bytes
 test('the deploy token may switch Bot Fight Mode', () => {
   assert.ok(config.tokens.profiles.deploy.zone.includes('Bot Management Write'));
   assert.equal(config.permanent.bot_management.fight_mode, true);
+});
+
+test('a missing custom domain is attached and a missing DNS record is repaired', () => {
+  const proxied = [{type: 'AAAA', content: '100::', proxied: true}];
+  assert.equal(hostnamePlan(undefined, [], 'pmcp-rc'), 'attach');
+  assert.equal(hostnamePlan({service: 'other'}, proxied, 'pmcp-rc'), 'attach');
+  assert.equal(hostnamePlan({service: 'pmcp-rc'}, proxied, 'pmcp-rc'), 'ok');
+  assert.equal(hostnamePlan({service: 'pmcp-rc'}, [], 'pmcp-rc'), 'reattach');
+  assert.equal(hostnamePlan({service: 'pmcp-rc'}, [{type: 'AAAA', content: '100::', proxied: false}], 'pmcp-rc'), 'reattach');
+  assert.equal(hostnamePlan({service: 'pmcp-rc'}, [{type: 'TXT', content: 'x', proxied: true}], 'pmcp-rc'), 'reattach');
 });
 
 test('the smoke check passes only when Access answers', () => {

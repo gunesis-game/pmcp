@@ -10,7 +10,9 @@ import {cloudflare, loadConfig, requireToken} from './cloudflare-api.mjs';
 // the bundle the release candidate tested.
 //   deploy <stage> <bundle-dir>   uploads the bundle as the stage's Worker with its
 //                                 settings, turns workers.dev off and attaches the
-//                                 stage hostname as a custom domain
+//                                 stage hostname as a custom domain; if the zone has
+//                                 no proxied DNS record for it, the domain is detached
+//                                 and attached again so Cloudflare recreates the record
 //   smoke <stage>                 checks the hostname is served and fronted by Access
 //   bot-fight off|on              Bot Fight Mode is a temporary setting: off only for
 //                                 the smoke check, back on in an always() step, the
@@ -76,6 +78,14 @@ export function workerMetadata(config, wrangler, stage, {audience, issuer, main,
   };
 }
 
+// What the deploy must do so the hostname is the Worker's custom domain and the
+// zone holds the proxied DNS record Cloudflare manages for it.
+export function hostnamePlan(domain, records, worker) {
+  if (!domain) return 'attach';
+  if (domain.service !== worker) return 'attach';
+  return records.some(r => r.proxied === true && ['A', 'AAAA', 'CNAME'].includes(r.type)) ? 'ok' : 'reattach';
+}
+
 // The hostname must answer, and Access, not the Worker, must answer an
 // unauthenticated request: 401 with a challenge, or a redirect to the team domain.
 export function smokeVerdict({status, headers, body}, authDomain) {
@@ -123,13 +133,21 @@ async function deploy(api, config, stage, dir) {
   console.log(`Uploaded ${settings.worker}: ${files.length} module(s), bundle sha256 ${digest}`);
   await api.post(`${account}/workers/scripts/${settings.worker}/subdomain`, {enabled: false, previews_enabled: false});
   console.log('workers.dev and preview URLs off');
-  const domains = await api.list(`${account}/workers/domains`, {hostname: settings.hostname});
-  const domain = domains.find(d => d.hostname === settings.hostname);
-  if (domain && domain.service === settings.worker) console.log(`Custom domain ${settings.hostname} already attached`);
+  const records = () => api.list(`/zones/${config.zone.id}/dns_records`, {name: settings.hostname});
+  const attach = () => api.put(`${account}/workers/domains`, {hostname: settings.hostname, service: settings.worker, zone_id: config.zone.id});
+  const domain = (await api.list(`${account}/workers/domains`, {hostname: settings.hostname})).find(d => d.hostname === settings.hostname);
+  const plan = hostnamePlan(domain, await records(), settings.worker);
+  if (plan === 'ok') console.log(`Custom domain ${settings.hostname} already attached, DNS record present`);
+  else if (plan === 'attach') { await attach(); console.log(`Custom domain ${settings.hostname} attached`); }
   else {
-    await api.put(`${account}/workers/domains`, {hostname: settings.hostname, service: settings.worker, zone_id: config.zone.id});
-    console.log(`Custom domain ${settings.hostname} attached`);
+    await api.request('DELETE', `${account}/workers/domains/${domain.id}`);
+    await attach();
+    console.log(`Custom domain ${settings.hostname} had no DNS record: detached and attached again`);
   }
+  if (hostnamePlan({service: settings.worker}, await records(), settings.worker) !== 'ok') {
+    throw Error(`the zone has no proxied DNS record for ${settings.hostname}`);
+  }
+  console.log(`DNS record for ${settings.hostname} present and proxied`);
   summary([`### Deployed ${settings.worker} (${stage})`, '', `- Commit: \`${process.env.GITHUB_SHA ?? 'local'}\``,
     `- Bundle sha256: \`${digest}\``, `- Modules: ${files.map(f => `\`${f.name}\``).join(', ')}`,
     `- Hostname: \`${settings.hostname}\`, Access audience from "${settings.access_application}"`, '']);
