@@ -153,3 +153,15 @@ Each Stage 3 run still needs its own approval on [#5](https://github.com/gunesis
 **Not shown.** Recovery after deliberate whole-runner loss: the drill input was not set. Stage 3 still needs one approved `signin` run with `runner_loss` ticked.
 
 **State after the run.** Bot Fight Mode on; two active Access sign-in sessions for the workflow identity (this run's and the previous run's), neither an OAuth grant. The drill's recovery revocation removes every session of that identity.
+
+## Stage 3 runner-loss drill — 2026-12-06
+
+**Run.** [47589427428](https://github.com/gunesis-game/pmcp/actions/runs/47589427428), attempt 1, `signin` on `1de229e` with `runner_loss` ticked, approved and dispatched by the operator.
+
+**Controller (Windows).** *Execute Phase 86 run* passed, which requires the full `signin` qualification: sign-in, code discarded unused, the Gmail `email` claim check and every dispatch within 250 ms. *Turn Bot Fight Mode back on* passed (Cloudflare audit log: update at 00:49:45 UTC). *Confirm clean Phase 86 completion* was skipped and *Lose this runner deliberately* started. That step would have failed with "The runner survived the drill." after 600 s had the runner survived; at 01:01 UTC, about 12 minutes later, GitHub still showed it in progress with no further output, so the runner was gone. The controller's step logs are not available until GitHub closes the lost job.
+
+**Recovery (Linux, independent).** The request step held the arming position for its full 300 s and the watch for its full 420 s without the controller completing, so the watch returned `required` (00:58:06). *Revoke when controller cleanup is unconfirmed* then called `revoke_user` for the workflow identity and, after the documented bound plus margin, found no remaining session (`phase86-recovery-identity-revoked`, 00:59:25); app-wide containment was not needed. *Turn Bot Fight Mode back on after the controller* found it already on (`phase86-bot-fight-on`).
+
+**State after the run (read-only, operator-authorized Cloudflare API).** Bot Fight Mode on; the workflow identity has no active Access session (two before the run, plus this run's).
+
+**Stage 3 assessment.** With the [first passing run](#first-passing-signin-run--2026-12-06) and the [run without the drill](#stage-3-signin-run-without-the-drill--2026-12-06), every Stage 3 item in [#5](https://github.com/gunesis-game/pmcp/issues/5) has been shown on the hosted runner: unattended email PIN sign-in with the code discarded unused, recovery revocation from a separate runner after deliberate whole-runner loss, dispatch within the 250 ms tolerance, and the Gmail `email` claim on the Access application token (with the limitation recorded in the [build entry](#stage-3-qualification-build--2026-12-06)). This does not enable `live` and carries no approval for a `live` run.
