@@ -58,3 +58,14 @@ Append-only. Records the move to one canonical CI/CD setup of reusable GitHub wo
 3. **Cloudflare is unchanged:** per-run tokens are minted from the master token, expire at the job timeout plus a margin, and are deleted by the `always()` job and the sweeper.
 
 **Accepted consequences.** A Turso group token can also write to production, so tests are kept off the production database by the config file, not by the token's scope. Turso tokens do not expire per run: a leaked Turso token stays valid until the operator rotates it. The Gmail address becomes visible in the public repository.
+
+## Test Gmail address in the policy only during E2E — 2026-12-06
+
+**Context.** The agent noted that the repository is public, so the Gmail address in the config file would be published, and asked whether that is acceptable. The operator answered: "we also don't need the phase86-live environment in GitHub actions, it can just go straight onto where all the others live. When the E2E integration tests run CloudFlare policy can be configured to to add the test Gmail box to the list, if the workflow fails or terminates unexpectedly like the tokens we remove the Gmail address from the policy. This way having the email address in the config should be fine as it can't be used unless the E2E tests are running".
+
+**Decision (binding).**
+1. **No GitHub environments.** `PMCP_GMAIL_APP_PASSWORD` is a repository secret like the other four. The `phase86-live` environment is deleted with the old OAuth workflows at step 5.
+2. **The test address is admitted only while E2E runs.** The test Gmail address is in the public config file but in no Access Allow policy at rest. `e2e-oauth2` adds it to the release candidate's Allow policy before sign-in. A final `always()` job removes it and revokes the test identity's Access sessions, because removing an address from a policy does not end sessions already issued. If cleanup never runs, the token sweeper does the same for any run that is no longer active. Production's policy never contains the test address; E2E never signs in to production.
+3. The operator accepts the published address on this basis.
+
+**Residual window.** If a run dies without cleanup, the address stays admitted to the release candidate until the next sweeper run, unlike the per-run tokens, which also expire by themselves. The sweeper's schedule bounds that window. Signing in still needs the PIN from the test inbox, which only the app password can read.
