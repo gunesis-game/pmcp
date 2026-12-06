@@ -36,6 +36,9 @@ All workflows are in `.github/workflows/` ([layout decision](records/ci-workflow
 | Workflow | File | Trigger | What it does |
 | --- | --- | --- | --- |
 | CI | `ci.yml` | push to `main`, pull request (not documentation-only) | Build (frozen install, audit, Worker bundle dry run) → Unit tests (`tests/unit/`) → Integration tests: Linux (`tests/integration/`, local Worker runtime) and Windows (browser callback, PowerShell handoff) → Record evidence and version (`main` only). Synthetic only. |
+| Configure Cloudflare | `configure-cloudflare.yml` | manual, `main` | Plans, or applies, [`cicd/cloudflare.json`](../cicd/cloudflare.json) for `rc`, `production` or both through the reusable `cloudflare-config.yml` ([#24](https://github.com/gunesis-game/pmcp/issues/24)). Rebuilds from an empty account; reports settings the file does not name and never deletes them. |
+| Cloudflare config (reusable) | `cloudflare-config.yml` | called | Mints a per-run Cloudflare token from `CLOUDFLARE_MASTER_TOKEN`, plans or applies, deletes the token. Shares the `pmcp-cloudflare` concurrency group. |
+| Maintenance · Token sweeper | `maintenance-token-sweeper.yml` | every 15 minutes, manual | Deletes per-run tokens of finished runs and expired ones, then ends temporary settings (test identity out of the Allow policies with its sessions revoked, Bot Fight Mode on). |
 | E2E · Cloudflare OAuth revocation | `e2e-cloudflare-oauth.yml` | manual, `main` | Phase 86 ([#5](https://github.com/gunesis-game/pmcp/issues/5)); modes `dry`, `credentials`, `signin`, `live`. |
 | E2E · Turso live acceptance | `e2e-turso.yml` | manual, `main` | Live Turso modes `recovery`, `commit-loss`, `network-failure`, `functional`. |
 | Maintenance · Dependency lockfile update | `maintenance-dependency-lockfile.yml` | push to `package.json` or workspace file | The only lockfile generator; audits and commits `pnpm-lock.yaml`. |

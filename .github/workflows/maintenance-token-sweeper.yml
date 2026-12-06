@@ -1,0 +1,53 @@
+# Token sweeper (#24): deletes per-run Cloudflare tokens whose run finished or
+# that expired, then ends every temporary Cloudflare setting (test identity out
+# of the Allow policies with its sessions revoked, Bot Fight Mode on). Waits for
+# any workflow holding the Cloudflare concurrency group, so it never restores a
+# setting a running test still needs. Its schedule bounds how long a temporary
+# setting can outlive a run whose own cleanup never ran.
+name: Maintenance · Token sweeper
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sweep:
+    name: Sweep tokens and temporary settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pmcp-cloudflare
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Delete tokens of finished runs and expired tokens
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/cicd/tokens.mjs sweep
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint cloudflare-config 10
+      - name: End temporary Cloudflare settings
+        run: node scripts/cicd/cloudflare-config.mjs restore
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  cleanup:
+    name: Clean up workflow history
+    needs: sweep
+    if: always()
+    permissions:
+      actions: write
+    uses: ./.github/workflows/maintenance-workflow-history.yml

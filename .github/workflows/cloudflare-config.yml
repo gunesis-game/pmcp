@@ -1,0 +1,72 @@
+# Reusable block (#24): brings Cloudflare to the permanent state in
+# cicd/cloudflare.json. Plans by default; applies only when asked, then plans
+# again and fails unless everything matches. Works from an empty account.
+# Uses a per-run token minted from the master token; the token is deleted at the
+# end of the job, by the final job, or by the token sweeper, and expires anyway.
+name: Cloudflare config
+on:
+  workflow_call:
+    inputs:
+      stages:
+        description: Comma-separated stages from cicd/cloudflare.json (rc, production)
+        type: string
+        required: true
+      apply:
+        description: Apply the plan
+        type: boolean
+        default: false
+    secrets:
+      CLOUDFLARE_MASTER_TOKEN:
+        required: true
+permissions:
+  contents: read
+jobs:
+  configure:
+    name: ${{ inputs.apply && 'Apply' || 'Plan' }} Cloudflare (${{ inputs.stages }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      # Shared by every workflow that changes Cloudflare, so temporary settings
+      # are never restored while a run holds them.
+      group: pmcp-cloudflare
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint cloudflare-config 10
+      - name: ${{ inputs.apply && 'Apply' || 'Plan' }} Cloudflare configuration
+        env:
+          STAGES: ${{ inputs.stages }}
+          MODE: ${{ inputs.apply && 'apply' || 'plan' }}
+        run: node scripts/cicd/cloudflare-config.mjs "$MODE" "$STAGES"
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  revoke:
+    name: Delete this run's tokens
+    needs: configure
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Delete this run's tokens
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke

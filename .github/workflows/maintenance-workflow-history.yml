@@ -5,7 +5,7 @@ name: Maintenance · Workflow history cleanup
 on:
   workflow_call:
   workflow_run:
-    workflows: ['CI', 'E2E · Cloudflare OAuth revocation', 'E2E · Turso live acceptance', 'Maintenance · Dependency lockfile update']
+    workflows: ['CI', 'Configure Cloudflare', 'E2E · Cloudflare OAuth revocation', 'E2E · Turso live acceptance', 'Maintenance · Dependency lockfile update']
     types: [completed]
   workflow_dispatch:
 permissions:
@@ -37,13 +37,15 @@ jobs:
           jq -e 'type == "array" and all(.[]; (.workflow_runs | type) == "array")' "$snapshot" > /dev/null
 
           # Keep four newest completed application runs, success/failure combined.
-          # Standalone housekeeping runs never consume an application-history slot.
+          # Standalone housekeeping and token sweeper runs never consume an
+          # application-history slot.
           # The running cleanup's parent is not eligible for deletion.
           jq -r --arg current "$CURRENT_RUN_ID" '
             [.[].workflow_runs[]] | unique_by(.id) |
             map(select(.status == "completed")) as $completed |
             ($completed |
               map(select(.path != ".github/workflows/maintenance-workflow-history.yml"
+                and .path != ".github/workflows/maintenance-token-sweeper.yml"
                 and (.conclusion == "success" or .conclusion == "failure"))) |
               sort_by(.created_at, .id) | reverse | .[:4] | map(.id)) as $keep |
             $completed[] |

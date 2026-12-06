@@ -1,0 +1,37 @@
+# Pipeline (#24): plan or apply the Cloudflare configuration for one or both
+# stages. Manual, main only.
+name: Configure Cloudflare
+on:
+  workflow_dispatch:
+    inputs:
+      stages:
+        description: Stages to configure
+        type: choice
+        options:
+          - rc
+          - production
+          - rc,production
+        default: rc
+      apply:
+        description: Apply the plan (otherwise plan only)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  configure:
+    name: Cloudflare config
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/cloudflare-config.yml
+    with:
+      stages: ${{ inputs.stages }}
+      apply: ${{ inputs.apply }}
+    secrets:
+      CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+  cleanup:
+    name: Clean up workflow history
+    needs: configure
+    if: always()
+    permissions:
+      actions: write
+    uses: ./.github/workflows/maintenance-workflow-history.yml

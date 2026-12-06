@@ -1,0 +1,87 @@
+{
+  "$comment": "Desired Cloudflare state for PMCP (#24). Applied by .github/workflows/cloudflare-config.yml from an empty account. Source: docs/records/cloudflare-snapshot-2026-12-06.md. Permanent settings stay; temporary settings exist only while a run needs them and are restored by its always() job or the token sweeper.",
+  "account_id": "2c1e8817191be535196115848daf074b",
+  "zone": {
+    "name": "gunesis.net",
+    "id": "81784ec15ea2fd442f7cf18b701be095"
+  },
+  "permanent": {
+    "organization": {
+      "auth_domain": "black-surf-581c.cloudflareaccess.com",
+      "name": "black-surf-581c.cloudflareaccess.com",
+      "allow_authenticate_via_warp": false,
+      "warp_auth_non_browser_401": false,
+      "disable_end_user_app_creation": false,
+      "deny_unmatched_requests": false,
+      "strict_service_token_auth": true
+    },
+    "identity_providers": [
+      {"type": "onetimepin", "name": "One-time PIN", "config": {}},
+      {"type": "cloudflare", "name": "Cloudflare account members", "config": {"restrict_to_account_members": true}}
+    ],
+    "members": ["gunesis.game@gmail.com"],
+    "bot_management": {"fight_mode": true},
+    "access_application": {
+      "type": "mcp",
+      "allowed_idp_types": ["onetimepin"],
+      "session_duration": "24h",
+      "auto_redirect_to_identity": false,
+      "http_only_cookie_attribute": true,
+      "options_preflight_bypass": false,
+      "cors_headers": {"allow_all_headers": true, "allow_all_methods": true, "allow_all_origins": true},
+      "oauth_configuration": {
+        "enabled": true,
+        "dynamic_client_registration": {
+          "enabled": true,
+          "allowed_uris": [
+            "https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback",
+            "http://127.0.0.1:53635/pmcp-oauth/callback"
+          ],
+          "allow_any_on_localhost": false,
+          "allow_any_on_loopback": false
+        }
+      }
+    }
+  },
+  "stages": {
+    "rc": {
+      "worker": "pmcp-rc",
+      "hostname": "pmcp-rc.gunesis.net",
+      "access_application": "PMCP RC",
+      "access_policy": "PMCP RC Access"
+    },
+    "production": {
+      "worker": "pmcp",
+      "hostname": "pmcp.gunesis.net",
+      "access_application": "PMCP",
+      "access_policy": "PMCP Access"
+    }
+  },
+  "temporary": {
+    "test_identity": {
+      "email": "gunesis.game.pmcp@gmail.com",
+      "stages": ["rc"],
+      "restore": "removed from the stage's Allow policy, then its Access sessions revoked"
+    },
+    "bot_fight_mode_off": {
+      "restore": "fight_mode true"
+    }
+  },
+  "tokens": {
+    "prefix": "pmcp-run-",
+    "margin_minutes": 10,
+    "profiles": {
+      "cloudflare-config": {
+        "account": [
+          "Access: Apps and Policies Write",
+          "Access: Organizations, Identity Providers, and Groups Write",
+          "Access: Users Read"
+        ],
+        "zone": [
+          "Bot Management Write",
+          "Zone Read"
+        ]
+      }
+    }
+  }
+}
