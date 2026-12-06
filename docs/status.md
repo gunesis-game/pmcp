@@ -20,7 +20,7 @@ Every release candidate runs the full acceptance: build, unit and integration te
 
 ## Open work
 
-Tracked only in [GitHub issues](https://github.com/gunesis-game/pmcp/issues). The canonical CI/CD ([#24](https://github.com/gunesis-game/pmcp/issues/24)) is complete when step 7, the retirement of the pre-#24 secrets, workflows and documents, is pushed and passes CI.
+Tracked only in [GitHub issues](https://github.com/gunesis-game/pmcp/issues). The canonical CI/CD ([#24](https://github.com/gunesis-game/pmcp/issues/24)) is complete ([record](records/cicd-pipelines-steps-5-7-2026-12-06.md#step-7-passed-pre-24-leftovers-retired-24-complete--2026-12-06)).
 
 Known limits:
 
