@@ -109,3 +109,14 @@ run: https://github.com/gunesis-game/pmcp/actions/runs/47667485877 (attempt 1)
 recorded_utc: 2026-12-06T15:46:35.726Z
 bundle sha256: be79e87686c7e2b47c896cc21e51ba58a23dfe0609affeafcf814cb0437f0cb9
 passed: Turso usage, rc database reset, deploy rc, integration (rc database), e2e-turso, e2e-oauth2 normal, e2e-oauth2 s2-drill
+
+PMCP promotion evidence v1
+commit: 25c1e60ab28bd14210f38f42d842b9de5765fb27
+ref: refs/heads/main
+run: https://github.com/gunesis-game/pmcp/actions/runs/47670015332 (attempt 1)
+recorded_utc: 2026-12-06T15:58:24.365Z
+stage: production
+worker version: ab9d9f1b-f116-4522-92b4-f82132082f5e
+bundle sha256: be79e87686c7e2b47c896cc21e51ba58a23dfe0609affeafcf814cb0437f0cb9
+tag: v0.1.7
+smoke: passed (Access challenge, discovery, active version)
