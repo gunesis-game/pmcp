@@ -2,11 +2,13 @@ import {pathToFileURL} from 'node:url';
 import {loadConfig} from './cloudflare-api.mjs';
 
 // Turso usage check (#24): the release candidate pipeline stops before the
-// organization reaches the Free plan's limits. Reads this month's usage through
-// the Turso Platform API with TURSO_PLATFORM_API_TOKEN, a read-only token pinned
-// to the `default` group (the sixth GitHub secret, 2026-12-06). That token is
-// refused the subscription and plans endpoints, so the limits are the Free
-// plan's published ones, kept here. Read only: it never changes anything at Turso.
+// organization reaches the Free plan's limits. Reads this month's usage of each
+// stage database (rc and production, the organization's only two) through the
+// Turso Platform API with TURSO_PLATFORM_API_TOKEN, a read-only token pinned to
+// the `default` group (the sixth GitHub secret, 2026-12-06), and sums them. A
+// group-pinned token is refused organization-level endpoints (usage, plan), so
+// usage is read per database and the limits are the Free plan's published ones,
+// kept here. Read only: it never changes anything at Turso.
 //   check   fails when rows read, rows written or storage reach the threshold
 
 export const ORGANIZATION = 'marchuanv';
@@ -20,29 +22,31 @@ export const METRICS = [
   {key: 'storage_bytes', label: 'storage bytes'},
 ];
 
-// The organization slug is the suffix of both stage database hosts.
-export function organization(config = loadConfig()) {
-  for (const stage of Object.values(config.stages)) {
-    const host = new URL(stage.database).hostname;
-    if (!host.split('.')[0].endsWith('-' + ORGANIZATION)) throw Error(`${host} is not in the ${ORGANIZATION} organization`);
-  }
-  return ORGANIZATION;
+// Database names from the stage hosts (<name>-<organization>.<region>.turso.io).
+export function databaseNames(config = loadConfig()) {
+  const names = Object.values(config.stages).map(stage => {
+    const label = new URL(stage.database).hostname.split('.')[0];
+    if (!label.endsWith('-' + ORGANIZATION)) throw Error(`${label} is not in the ${ORGANIZATION} organization`);
+    return label.slice(0, -ORGANIZATION.length - 1);
+  });
+  if (new Set(names).size !== names.length) throw Error('stage databases must differ');
+  return names;
 }
 
-// Usage is reported per database; the organization's consumption is their sum.
-export function sumUsage(body) {
-  const databases = body?.organization?.databases;
-  if (!Array.isArray(databases)) throw Error('usage response has no organization.databases list');
+// Each database's usage response; the organization's consumption is their sum.
+export function sumUsage(bodies) {
+  if (!Array.isArray(bodies) || !bodies.length) throw Error('no database usage to sum');
   const totals = Object.fromEntries(METRICS.map(m => [m.key, 0]));
-  for (const database of databases) {
-    const usage = database?.total ?? database?.usage;
+  for (const body of bodies) {
+    const usage = body?.total ?? body?.database?.total ?? body?.database?.usage;
+    if (!usage || typeof usage !== 'object') throw Error('database usage response has no total');
     for (const m of METRICS) {
       const value = usage?.[m.key] ?? 0;
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw Error(`usage ${m.key} is not a count`);
       totals[m.key] += value;
     }
   }
-  return {totals, databases: databases.length};
+  return {totals, databases: bodies.length};
 }
 
 export function usageVerdict(totals, quotas, threshold = THRESHOLD) {
@@ -67,10 +71,12 @@ async function get(path, token) {
 async function check() {
   const token = process.env.TURSO_PLATFORM_API_TOKEN;
   if (!token) throw Error('TURSO_PLATFORM_API_TOKEN is required');
-  const org = organization();
-  const {totals, databases} = sumUsage(await get(`/v1/organizations/${org}/usage`, token));
+  const names = databaseNames();
+  const bodies = [];
+  for (const name of names) bodies.push(await get(`/v1/organizations/${ORGANIZATION}/databases/${name}/usage`, token));
+  const {totals} = sumUsage(bodies);
   const verdict = usageVerdict(totals, FREE_LIMITS);
-  console.log(`Turso ${org}, ${databases} database(s), Free plan limits, stop at ${THRESHOLD * 100}%:`);
+  console.log(`Turso ${ORGANIZATION}, databases ${names.join(', ')}, Free plan limits, stop at ${THRESHOLD * 100}%:`);
   for (const l of verdict.lines)
     console.log(`${l.over ? 'OVER' : 'ok  '} ${l.label}: ${l.used} of ${l.quota} (${(l.share * 100).toFixed(1)}%)`);
   if (!verdict.ok) throw Error(`Turso usage has reached ${THRESHOLD * 100}% of a Free plan limit; the release candidate stops here`);
