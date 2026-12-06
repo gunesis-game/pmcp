@@ -80,3 +80,15 @@ Append-only. Records the move to one canonical CI/CD setup of reusable GitHub wo
 3. **No temporary setting is declared without its restore.** Adding one to the config file means adding its apply, its restore and the sweeper's check.
 
 This replaces the one-off rule in the previous entry; that entry stands as the first instance.
+
+## Cloudflare master token created — 2026-12-06
+
+**Context.** The operator asked the agent to create the master token through the Cloudflare connector: "use the CloudFlare MCP to make pmcp-cicd-master(CLOUDFLARE_MASTER_TOKEN) I don't know all the access this token needs, make the token not to expire." The connector first lacked Account API Tokens permission; the operator reconnected it with full access.
+
+**Done.** Account-owned token `pmcp-cicd-master` (id `b214b01cf3dfe4c0bc989264132deefb`), active, no expiry. The creating call discarded the token value before returning, so the value never reached the agent or the chat. The operator obtains a value by rolling the token in the dashboard and stores it as `CLOUDFLARE_MASTER_TOKEN`.
+
+**Permissions** (Read and Revoke groups are included so per-run tokens can be minted with only those):
+- Account: Account API Tokens Write and Read; Workers Scripts Write and Read; Workers Tail Read; Access: Apps and Policies Write, Read and Revoke; Access: Organizations, Identity Providers, and Groups Write, Read and Revoke; Access: Users Write and Read; Access: Audit Logs Read; Account Settings Read.
+- Zone `gunesis.net`: Zone Read; Zone Settings Write and Read; DNS Write and Read; Workers Routes Write and Read; Bot Management Write and Read.
+
+**Accepted.** The token never expires, so it stays valid until the operator rolls or deletes it.
