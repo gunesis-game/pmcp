@@ -67,3 +67,7 @@ Binding for step 5; it carries the Phase 86 S1–S6 checks, their timing and the
 **Limits.** The bundle cache keeps an entry for 7 days after last use, so an older release candidate cannot be promoted. Rollback cannot be exercised before production has two promoted versions. A rolled-back version keeps the Turso secrets it was deployed with. The configuration check mints the `cloudflare-config` profile, which can write, to run a plan.
 
 **Before the first promotion.** Production has no Cloudflare configuration since the [clean slate](cicd-pipelines-2026-12-06.md#cloudflare-clean-slate--2026-12-06): Configure Cloudflare must apply `production` first, or the gate's configuration check refuses. The production Turso database's schema is checked at deploy: it must be empty or equal to the bundled schema.
+
+## First release-candidate record — 2026-12-06
+
+CI run 47667485877 (commit , which needed no version increment and so is its own release candidate) passed every job. The new smoke check passed on : Access answered 401 with a challenge (after one Bot Fight Mode challenge while the setting took effect); the discovery metadata at  named  and ; and version  of the commit was active at 100% with workers.dev off. The release-candidate record (bundle sha256 ) was appended, and the promotion gate accepted the commit.  is the first commit eligible for promotion.
