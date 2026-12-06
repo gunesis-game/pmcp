@@ -1,0 +1,49 @@
+# Canonical CI/CD pipelines (2026-12-06 onward)
+
+> [Docs map](../README.md) · [Decision register](../decisions.md) · [Records index](README.md)
+
+Append-only. Records the move to one canonical CI/CD setup of reusable GitHub workflows with separate release candidate and production deployments, specified in [#24](https://github.com/gunesis-game/pmcp/issues/24), and the build of each step.
+
+## Canonical CI/CD approval — 2026-12-06
+
+**Context.** After S1–S6 were [accepted](phase-86-live-runs-2026-12-06.md#run-approvals-disclosure-review-and-s1s6-live-acceptance--2026-12-06), the operator asked to "take a step back and re-align all the documentation and GitHub issues with a big change in our workflows". The operator said a release candidate that is deployed to Cloudflare and then promoted to production by decision "is most confusing". The goal: "a stable coherent and canonical CI/CD (continues integration & delivery) component git workflow that is pluggable into bigger workflows". The agent and the operator refined the design in chat. The agent wrote it into [#24](https://github.com/gunesis-game/pmcp/issues/24), and the operator answered: "Approve #24".
+
+**Operator answers during refinement (verbatim excerpts).**
+- Process: "nothing gets done outside some kind of git workflow that involves CI/CD".
+- Cloudflare link: "Cloudflare account will no longer link with the GitHub directly, GitHub workflows will use the Cloudflare API".
+- Tokens: "There should be ONE Account wide strong API token setup that can manage everything in Cloudflare". On the per-run tokens: "When an OAuth workflow starts it should setup all the other tokens (short expire) that only lives for the duration of the workflow".
+- Builds: Cloudflare builds "aren't really builds anymore, so yes in this case it is only deploys".
+- Approval: "The tests E2E is the review therefor they need to be good, tests essentially becomes approval if they pass".
+- On/off switch: "we need to start testing PMCP E2E in candidate releases (non-production), so we cant have this concept anymore".
+- Promotion: "the workflow is manually trigger by an operator, but the workflow must only be triggerable if the release candidate (non-product) tests provided all the evidence annd approval". On the evidence: "the evidence should be system mechanical and deterministic".
+- Database: "We can make a separate release candidate database in Turso, tests no longer make their own fake database they use the live release candidate Turso database".
+- Bot Fight Mode: "Bot Fight will stay turned on and off during E2E tests".
+- Connector: "The Cloudflare MCP you are using stays".
+- Release candidate hostname: `pmcp-rc.gunesis.net`. On the old OAuth workflow: "OAuth workflow does NOT stay".
+
+**Decision (binding).** [#24](https://github.com/gunesis-game/pmcp/issues/24) as approved is the specification. In summary:
+1. **Workflows only.** Every change to code, Cloudflare, Turso or tokens runs through a Git workflow. There is one bootstrap exception: the operator creates the Cloudflare and Turso master tokens and stores them in GitHub. Until a workflow takes a task over, the agent may set things up through the Cloudflare connector, with the operator's yes in chat for each change.
+2. **Two separate deployments.** The release candidate is Worker `pmcp-rc` on `pmcp-rc.gunesis.net`, with its own Access application with Managed OAuth, Allow policy and callbacks, and its own Turso database. Production is Worker `pmcp` on `pmcp.gunesis.net` with the existing Turso database. Both use the same Gmail allow-list. Only Workers Free, Access Free and Turso Free are used.
+3. **Build in GitHub, deploy through the API.** GitHub builds once, and Cloudflare receives only deploys through its API. Production gets the exact bundle the release candidate tested. Workers Builds and the Cloudflare–GitHub link are removed.
+4. **Tests are the approval.** Every push to `main` runs the release-candidate pipeline with no review: build and unit tests, reset of the release candidate database, deploy, integration tests and `e2e-turso` against that database, and `e2e-oauth2`. `e2e-oauth2` covers the whole OAuth2 flow: discovery, registration, email PIN sign-in, consent, exchange, the Gmail `email` claim, real MCP calls, refresh, revocation and rejection (S1–S6) and sanitized evidence. These runs need no per-run approval; this replaces D5's per-run approval.
+5. **Promotion is the production gate.** The operator dispatches promotion by hand. Its first job checks mechanically that the commit has complete release-candidate evidence and fails otherwise. The operator does not inspect evidence. The first successful promotion is production going live. `PMCP_FREE_TIER_VERIFIED` and the activation gates are removed, and production activation by separate authorization is replaced by promotion.
+6. **Tokens.** There is one account-wide Cloudflare master token and one Turso platform token. Each run mints narrow tokens per job, which expire at the job's hard timeout plus a margin. A final `always()` job deletes them, and a scheduled sweeper deletes leftovers. This replaces D3, the separate Phase 86 preflight, recovery and zone tokens, and the long-lived Turso tokens. The Gmail address and app password stay.
+7. **Unit tests only use in-memory SQLite.** Integration and E2E tests use the live release candidate database, never production.
+8. **Caching** covers the pnpm store, the toolchain, Chrome and its driver, the bundle per commit and evidence per commit.
+9. **`e2e-cloudflare-oauth.yml` does not stay.** It and `diagnose-phase86-recovery.yml` are deleted when `e2e-oauth2` lands.
+
+**Accepted risks.**
+- **Master tokens.** The release-candidate pipeline reads the master tokens on every push without review, so anyone who can push to `main`, AI agents included, effectively controls the Cloudflare and Turso accounts.
+- **Bot Fight Mode.** Bot Fight Mode is zone-wide, so production's protection is briefly off during each E2E sign-in.
+- **Turso quota.** The Turso Free quota is per account, so release-candidate tests share production's monthly quota. The pipeline keeps test data small and stops before the limit.
+
+**Transition.** Each amended rule stays in force until the #24 build step that replaces it lands, recorded here. Until then, the existing setup keeps working: the production Worker stays fail-closed with `PMCP_FREE_TIER_VERIFIED=false`, Workers Builds stays linked, and the Phase 86 tokens stay valid. S1–S6 acceptance stands, and `e2e-oauth2` must reproduce it on every release candidate. Provider non-contact, the Cloudflare and Turso Free-only constraint (no paid resources), Gmail-only identities and every acceptance requirement are unchanged.
+
+**Build order.**
+1. Operator bootstrap of the two master tokens.
+2. `cloudflare-config` and the release candidate's Cloudflare setup.
+3. `build` and `deploy` with the release-candidate pipeline, then the Workers Builds link removed.
+4. The release candidate database, with integration tests and `e2e-turso` against it.
+5. `tokens` and `e2e-oauth2`, with the switch removed and the old OAuth workflows deleted.
+6. Promote, rollback and the production smoke check.
+7. Retirement of the old secrets, workflows and docs.

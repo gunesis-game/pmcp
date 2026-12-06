@@ -12,7 +12,7 @@ This file tells an AI agent where to look and how to start a session. It adds no
 
 Identity: author and commit as yourself, never with the operator's name or email; push and edit issues through the connected `gunesis-game-owner` account your GitHub integration uses, which is approved ([rule](docs/directives.md#ai-agent-commit-identity)).
 
-Never: contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates, or weaken an acceptance requirement.
+Never: contact Cloudflare or Turso, perform live OAuth or provider operations without explicit authorization, change `PMCP_FREE_TIER_VERIFIED` or the activation gates outside the approved [#24](https://github.com/gunesis-game/pmcp/issues/24) build steps, or weaken an acceptance requirement.
 
 ## Claude: session start checklist
 
