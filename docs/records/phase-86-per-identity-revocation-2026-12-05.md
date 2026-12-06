@@ -214,3 +214,22 @@ This entry records observations only. Acceptance of S1–S6 is the operator's de
 **Decision.** Asked whether to add one, the operator said: "Yes, add it". Before each `live` run the operator signs in to `https://pmcp.gunesis.net/mcp` with their own Gmail and stays signed in until the run ends. S3 non-interference is shown only when the live evidence reports at least one session for the other identities before the revoke and `other identities unchanged after revoke: true`; a run with 0 such sessions does not show it. This tightens how S3 is evidenced; no acceptance requirement is weakened and no gate changes. The [operator manual](../phase-86-operator-manual.md#before-each-signin-or-enabled-live-run) carries the step.
 
 **Evidence label.** The operator then approved making the live evidence agree ("Yes, change it"): `non-interference` now reads `observed` only when the other identities had at least one session before the revoke and were unchanged after it, and `not-observed (no other sessions)` when they had none. The [first live run](#first-live-run--2026-12-06) would now read `not-observed (no other sessions)`; its note is left as written.
+
+## Second live run, with an operator session — 2026-12-06
+
+**Run.** [47631062268](https://github.com/gunesis-game/pmcp/actions/runs/47631062268), attempt 1, `live` on `7f9e684`, dispatched by the operator at 09:03:21 UTC, who approved all three `phase86-live` reviews. Following the [new manual step](#operator-session-during-live-runs--2026-12-06), the operator identity signed in at 09:02:53 UTC. Every job passed (`phase86-live-pass`). As with the first run, no written approval for this run was posted on [#5](https://github.com/gunesis-game/pmcp/issues/5).
+
+**S6 evidence (the commit's note).** Outcome `pass`; one public client (auth `none`, grants `authorization_code`, `refresh_token`); per-run fingerprints; clock offset 1 s.
+- Baseline at issuance + 0.149 s: `worker-admitted`.
+- S1: the workflow identity had 0 sessions before issuance; the recovery runner confirmed the issued session; revocation requested at issuance + 5.835 s.
+- S3: `revoke_user` from the recovery runner, acknowledged 2.146 s after the request.
+- Non-interference: the other identity had 1 session before the revoke and it was unchanged after (`non-interference: observed` under the tightened rule).
+- S4: the exact original access token was still `worker-admitted` at r + 5 s, then `access-rejected` at r + 15, 30, 60, 90 and 120 s; first rejection 15.08 s after the request, inside the 60 s bound and sustained. Dispatches within 4 ms of target.
+- S5: the single redemption of the unused original refresh token returned `invalid_grant`.
+- Configuration digest unchanged (same value as the first live run); controller revocation and browser destruction confirmed; fallback revoke not needed.
+
+**Not shown or limited.** S2 `not-exercised` (no ambiguous issuance). The Gmail `email` claim on the Managed OAuth assertion is still unobserved while the Worker is gated. Disclosure review and live acceptance are marked pending.
+
+**State after the run (read-only, operator-authorized Cloudflare API).** Bot Fight Mode on; the workflow identity has 0 active Access sessions; the operator identity still has its 1 session.
+
+This entry records observations only. Acceptance of S1–S6 is the operator's decision on [#5](https://github.com/gunesis-game/pmcp/issues/5).
