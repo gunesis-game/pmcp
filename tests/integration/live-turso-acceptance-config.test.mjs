@@ -8,7 +8,10 @@ test("live Turso acceptance runs only in the release candidate pipeline, against
  const e2e=read("e2e-turso.yml"),integration=read("integration.yml"),rc=read("release-candidate.yml"),ci=read("ci.yml");
  // Callable only: no manual or scheduled runs outside the release candidate pipeline.
  for(const workflow of [e2e,integration,rc])assert.match(workflow,/^on:\n  workflow_call:\n/m);
- assert.ok(e2e.indexOf("PMCP_NETWORK_SCOPE: network-failure")<e2e.indexOf("PMCP_NETWORK_SCOPE: commit-loss"));
+ // Commit loss only: repeating the network-failure fault injection is forbidden by the
+ // abandoned-session availability amendment.
+ assert.ok(e2e.includes("PMCP_NETWORK_SCOPE: commit-loss"));
+ assert.ok(!e2e.includes("PMCP_NETWORK_SCOPE: network-failure"));
  assert.ok(!e2e.includes("PMCP_RECOVERY_PROBE_ID"));
  for(const workflow of [e2e,integration])for(const line of workflow.split("\n").filter(l=>l.includes("node scripts/live-turso")))
   assert.ok(line.includes('TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)"'),line);

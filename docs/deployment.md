@@ -43,7 +43,7 @@ All workflows are in `.github/workflows/` ([layout decision](records/ci-workflow
 | E2E · Cloudflare OAuth revocation | `e2e-cloudflare-oauth.yml` | manual, `main` | Phase 86 ([#5](https://github.com/gunesis-game/pmcp/issues/5)); modes `dry`, `credentials`, `signin`, `live`. |
 | Release candidate (reusable) | `release-candidate.yml` | called by CI | Resets the release candidate Turso database (drops every object), deploys rc, then runs integration and `e2e-turso`. CI calls it in the `pmcp-release-candidate` concurrency group: one release candidate at a time, a newer one waits. |
 | Integration (reusable) | `integration.yml` | called | Read-only credential probe and functional regression against the release candidate database. |
-| E2E · Turso (reusable) | `e2e-turso.yml` | called | Response-loss acceptance against the release candidate database: `network-failure`, then `commit-loss`. |
+| E2E · Turso (reusable) | `e2e-turso.yml` | called | Commit-loss acceptance against the release candidate database. `network-failure` is not run: its outcome is the accepted abandoned-session availability risk, which forbids repeating identical fault injection. |
 | Maintenance · Dependency lockfile update | `maintenance-dependency-lockfile.yml` | push to `package.json` or workspace file | The only lockfile generator; audits and commits `pnpm-lock.yaml`. |
 | Maintenance · Workflow history cleanup | `maintenance-workflow-history.yml` | called by every workflow; on their completion | Keeps the four newest application runs. |
 

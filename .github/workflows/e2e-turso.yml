@@ -1,9 +1,12 @@
 # Reusable block (#24): live Turso acceptance against the release candidate
-# database. Runs the response-loss modes, network failure then commit loss: each
-# commits one temporary probe row and removes exactly that row. The release
-# candidate database is reset on every run, so these modes need no separate
-# approval (the tests are the approval) and a failed probe's row is removed by
-# the next reset. Tests never use the production database: the script refuses
+# database. Runs the commit-loss mode: it commits one temporary probe row behind
+# an interrupted commit response, reconciles it independently and removes exactly
+# that row. The release candidate database is reset on every run, so it needs no
+# separate approval (the tests are the approval) and a failed probe's row is
+# removed by the next reset. The network-failure mode is not run: its immediate
+# writer-admission failure is the accepted abandoned-session availability risk,
+# whose amendment forbids repeating identical fault injection (see
+# docs/records/risk-decisions-phases-68-77.md). Tests never use the production database: the script refuses
 # any host but the release candidate's.
 name: E2E · Turso
 on:
@@ -34,12 +37,6 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           install: 'true'
-      - name: Network failure
-        env:
-          PMCP_NETWORK_SCOPE: network-failure
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
-        run: TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)" node scripts/live-turso-network-acceptance.mjs
       - name: Commit loss
         env:
           PMCP_NETWORK_SCOPE: commit-loss
