@@ -104,3 +104,13 @@ This replaces the one-off rule in the previous entry; that entry stands as the f
 The operator confirmed that the release candidate database `pmcp-rc` exists in the `default` group ("Yes, it exists"). The old variables, the `phase86-live` environment and its secrets stay until the steps that retire them.
 
 **Not yet shown.** That the stored master token value works: the first step 2 workflow verifies it.
+
+## Cloudflare clean slate — 2026-12-06
+
+**Context.** After the [configuration snapshot](cloudflare-snapshot-2026-12-06.md#snapshot--2026-12-06) was recorded, the operator directed the cleanup: "continue with the rest of the cleanup remember pmcp worker get trashed as well as part of this cleanup, when we build the git workflows later it will come back". The operator had already deleted, in the dashboard, every other API token except `pmcp-cicd-master` and the Workers Builds tokens, including `pmcp-phase86-recovery` and the user-owned Phase 86 preflight and zone tokens.
+
+**Deleted by the agent through the Cloudflare connector:** the Workers Builds trigger for `pmcp` (its build configuration went with it), the GitHub repository connection, the `pmcp build token`, the Access application "PMCP" (with every OAuth client, grant and session it issued), the Allow policy "PMCP Access", the MCP server `pmcp`, the custom domain `pmcp.gunesis.net` (its DNS record went with it) and the Worker `pmcp` with its versions and secrets.
+
+**Verified after the cleanup (read-only):** Workers: only `pulsyflux-queue`, on `gunesis.net`; DNS: only the apex record of `pulsyflux-queue`; no Access applications, policies or MCP servers; identity providers One-time PIN and Cloudflare kept; the Access organization kept; account tokens: only `pmcp-cicd-master`; Workers Builds tokens: only `pulsyflux-queue build token`; Bot Fight Mode on.
+
+**Decision (binding; amends the [transition](#canonical-cicd-approval--2026-12-06)).** The old setup no longer keeps working until each step replaces it: PMCP has no Cloudflare deployment. `pmcp.gunesis.net` does not resolve until a promotion deploys production (step 6), and the release candidate appears at step 3. Workers Builds is gone now rather than at step 3. The Phase 86 workflows `e2e-cloudflare-oauth.yml` and `diagnose-phase86-recovery.yml` cannot run; they are deleted at step 5. `PMCP_FREE_TIER_VERIFIED` has no deployed Worker left to gate. Everything is recreated only by the #24 workflows, from the snapshot.

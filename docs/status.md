@@ -32,7 +32,7 @@ PMCP reaches production through the [#24](https://github.com/gunesis-game/pmcp/i
 | 6. Promote | Manual promotion refused without complete release-candidate evidence; rollback; production smoke check. The first promotion takes production live |
 | 7. Retire | Old secrets, workflows and docs removed |
 
-Phase 86 S1–S6 were accepted on 2026-12-06 ([record](records/phase-86-live-runs-2026-12-06.md#run-approvals-disclosure-review-and-s1s6-live-acceptance--2026-12-06)); `e2e-oauth2` must reproduce them on every release candidate, together with the Gmail `email` claim on the Managed OAuth assertion, which is not yet observed. Step 1 is done ([record](records/cicd-pipelines-2026-12-06.md#step-1-bootstrap-complete--2026-12-06)); step 2 is next.
+Phase 86 S1–S6 were accepted on 2026-12-06 ([record](records/phase-86-live-runs-2026-12-06.md#run-approvals-disclosure-review-and-s1s6-live-acceptance--2026-12-06)); `e2e-oauth2` must reproduce them on every release candidate, together with the Gmail `email` claim on the Managed OAuth assertion, which is not yet observed. Step 1 is done ([record](records/cicd-pipelines-2026-12-06.md#step-1-bootstrap-complete--2026-12-06)). Cloudflare was reset to a [clean slate](records/cicd-pipelines-2026-12-06.md#cloudflare-clean-slate--2026-12-06) after a [configuration snapshot](records/cloudflare-snapshot-2026-12-06.md): PMCP has no deployment until the workflows recreate it. Step 2 is next.
 
 ## Deployment acceptance (partially verified)
 
