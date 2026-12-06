@@ -5,15 +5,12 @@ import {deletions, scope, self} from '../../scripts/cicd/workflow-history.mjs';
 const ci = '.github/workflows/ci.yml';
 const ref = path => `gunesis-game/pmcp/${path}@refs/heads/main`;
 
-test('the scope is the calling workflow, or the trigger when the cleanup runs on its own', () => {
-  assert.equal(scope({workflowRef: ref(ci), eventName: 'push'}), ci);
-  assert.equal(scope({workflowRef: ref('.github/workflows/promote.yml'), eventName: 'workflow_dispatch', dispatchWorkflow: 'ci.yml'}), '.github/workflows/promote.yml');
-  assert.equal(scope({workflowRef: ref(self), eventName: 'workflow_run', triggerPath: '.github/workflows/rollback.yml'}), '.github/workflows/rollback.yml');
-  assert.equal(scope({workflowRef: ref(self), eventName: 'workflow_dispatch', dispatchWorkflow: 'ci.yml'}), ci);
-  assert.throws(() => scope({workflowRef: ref(self), eventName: 'workflow_dispatch', dispatchWorkflow: ''}), /no workflow/);
-  assert.throws(() => scope({workflowRef: ref(self), eventName: 'workflow_dispatch', dispatchWorkflow: 'maintenance-workflow-history.yml'}), /no workflow/);
-  assert.throws(() => scope({workflowRef: ref(self), eventName: 'schedule'}), /on its own/);
-  assert.throws(() => scope({workflowRef: undefined}), /workflow_ref/);
+test('the scope is the workflow that called the cleanup, never the cleanup itself', () => {
+  assert.equal(scope(ref(ci)), ci);
+  assert.equal(scope(ref('.github/workflows/promote.yml')), '.github/workflows/promote.yml');
+  assert.throws(() => scope(ref(self)), /only when a workflow calls it/);
+  assert.throws(() => scope(undefined), /workflow_ref/);
+  assert.throws(() => scope('gunesis-game/pmcp/.github/workflows/../x.yml@refs/heads/main'), /workflow_ref/);
 });
 
 test('only the scoped workflow is cleaned: four newest successful or failed runs stay', () => {

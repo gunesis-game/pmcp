@@ -118,7 +118,7 @@ test('only the promote pipeline deploys production, behind the gate and with the
   assert.deepEqual(jobs(promote.split('\njobs:\n')[1]), ['gate', 'configured', 'deploy', 'record', 'cleanup']);
   assert.match(promote, /  gate:\n    name: [^\n]+\n    if: github\.ref == 'refs\/heads\/main'\n/);
   assert.ok(promote.includes([
-    '  deploy:', '    name: Deploy production', '    needs: [gate, configured]', '    uses: ./.github/workflows/deploy.yml',
+    '  deploy:', '    name: Deploy production', '    needs: [gate, configured]', '    permissions:', '      contents: read', '      actions: write', '    uses: ./.github/workflows/deploy.yml',
     '    with:', '      stage: production', '      commit: ${{ inputs.commit }}',
     '      bundle_sha256: ${{ needs.gate.outputs.bundle_sha256 }}'].join('\n')));
   assert.ok(promote.includes('node scripts/cicd/promotion.mjs gate "$COMMIT" "$GITHUB_REPOSITORY"'));

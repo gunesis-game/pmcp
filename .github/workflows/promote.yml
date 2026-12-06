@@ -99,6 +99,9 @@ jobs:
   deploy:
     name: Deploy production
     needs: [gate, configured]
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/deploy.yml
     with:
       stage: production

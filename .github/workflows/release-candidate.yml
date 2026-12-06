@@ -72,6 +72,9 @@ jobs:
   deploy:
     name: Deploy rc
     needs: reset
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/deploy.yml
     with:
       stage: rc
@@ -83,6 +86,9 @@ jobs:
   integration:
     name: Integration
     needs: deploy
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/integration.yml
     with:
       commit: ${{ inputs.commit }}
@@ -92,6 +98,9 @@ jobs:
   e2e-turso:
     name: E2E Turso
     needs: integration
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/e2e-turso.yml
     with:
       commit: ${{ inputs.commit }}
@@ -108,7 +117,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      actions: read
+      actions: write
       statuses: write
     uses: ./.github/workflows/e2e-oauth2.yml
     with:
@@ -126,7 +135,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      actions: read
+      actions: write
       statuses: write
     uses: ./.github/workflows/e2e-oauth2.yml
     with:
@@ -170,3 +179,11 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin +refs/notes/ci-evidence:refs/notes/ci-evidence
           git notes --ref=ci-evidence show "$COMMIT" | node scripts/cicd/promotion.mjs gate "$COMMIT" "$GITHUB_REPOSITORY"
+  cleanup:
+    name: Clean up workflow history
+    needs: [usage, reset, deploy, integration, e2e-turso, e2e-oauth2, e2e-oauth2-s2-drill, record]
+    if: always()
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/maintenance-workflow-history.yml

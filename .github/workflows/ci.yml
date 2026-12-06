@@ -208,7 +208,7 @@ jobs:
     # statuses and both read this run's jobs.
     permissions:
       contents: read
-      actions: read
+      actions: write
       statuses: write
     uses: ./.github/workflows/release-candidate.yml
     with:

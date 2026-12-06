@@ -45,3 +45,11 @@ jobs:
         run: TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)" node scripts/live-turso-network-acceptance.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
+  cleanup:
+    name: Clean up workflow history
+    needs: [acceptance]
+    if: always()
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/maintenance-workflow-history.yml

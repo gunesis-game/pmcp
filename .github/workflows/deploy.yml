@@ -143,3 +143,11 @@ jobs:
         env:
           CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
         run: node scripts/cicd/tokens.mjs revoke
+  cleanup:
+    name: Clean up workflow history
+    needs: [deploy, revoke]
+    if: always()
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/maintenance-workflow-history.yml

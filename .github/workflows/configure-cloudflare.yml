@@ -22,6 +22,9 @@ jobs:
   configure:
     name: Cloudflare config
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/cloudflare-config.yml
     with:
       stages: ${{ inputs.stages }}

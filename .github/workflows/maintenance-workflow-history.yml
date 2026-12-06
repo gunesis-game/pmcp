@@ -1,20 +1,12 @@
-# Cleans up the run history of one workflow: the one that called it. Keeps that
-# workflow's four newest completed runs that succeeded or failed and deletes its
-# other completed runs; other workflows are never touched. Called as the final
-# job of every top-level workflow, and runs on completion of each of them so a
-# cancelled run is cleaned up too. A dispatch names the workflow file to clean up.
+# Plugin every workflow ends with: cleans up the run history of the workflow
+# that called it (github.workflow_ref; inside a reusable workflow, the run's
+# top-level workflow). Keeps that workflow's four newest completed runs that
+# succeeded or failed and deletes its other completed runs; other workflows are
+# never touched. It has no trigger of its own. A cancelled run is cleaned up by
+# the next run of the same workflow.
 name: Maintenance · Workflow history cleanup
 on:
   workflow_call:
-  workflow_run:
-    workflows: ['CI', 'Configure Cloudflare', 'Maintenance · Dependency lockfile update', 'Promote', 'Rollback']
-    types: [completed]
-  workflow_dispatch:
-    inputs:
-      workflow:
-        description: Workflow file to clean up, for example ci.yml
-        required: true
-        type: string
 permissions:
   actions: write
   contents: read
@@ -23,9 +15,6 @@ jobs:
     name: Clean up workflow history
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    concurrency:
-      group: maintenance-workflow-history
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -40,7 +29,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           CURRENT_RUN_ID: ${{ github.run_id }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
-          EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
-          DISPATCH_WORKFLOW: ${{ inputs.workflow }}
         run: node scripts/cicd/workflow-history.mjs
