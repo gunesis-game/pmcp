@@ -83,10 +83,13 @@ Approve the one `phase86-live` review when GitHub asks (the yellow **Review depl
 
 ### Stage 3 drill (`signin` with runner_loss)
 
-Stage 3 ([#5](https://github.com/gunesis-game/pmcp/issues/5)) needs one `signin` run that also proves recovery after the whole Windows runner is lost. Dispatch `signin` with **runner_loss** ticked; approvals and reviews are the same as any `signin` run. After a passing sign-in, email claim check and timing measurement, the controller turns Bot Fight Mode back on and shuts its runner down instead of marking clean completion. **The run then ends red; that is expected.** It passed the drill when:
+Stage 3 ([#5](https://github.com/gunesis-game/pmcp/issues/5)) needs one `signin` run that also proves recovery after the whole Windows runner is lost. Dispatch `signin` with **runner_loss** ticked; approvals and reviews are the same as any `signin` run. After a passing sign-in, email claim check and timing measurement, the controller turns Bot Fight Mode back on and shuts its runner down instead of marking clean completion. GitHub can keep the lost controller job open for a long time, so once recovery has finished, the *Close the lost drill controller* job force-cancels the run. **The run then ends cancelled (or red, if GitHub closed the lost job first); that is expected.** It passed the drill when:
 - the controller log shows the sign-in checkpoints through `browser-cleanup-passed`, `assertion-email-claim-gmail`, `dispatch-timing-within-250ms` and `phase86-runner-loss-drill`, and the controller job failed without reaching *Confirm clean Phase 86 completion*;
 - the recovery job's *Revoke when controller cleanup is unconfirmed* step passed with `phase86-recovery-identity-revoked`;
-- its *Turn Bot Fight Mode back on after the controller* step passed.
+- its *Turn Bot Fight Mode back on after the controller* step passed;
+- *Close the lost drill controller* printed `phase86-drill-force-cancel` or `phase86-drill-controller-closed`.
+
+The controller's own step logs may never appear for a cancelled lost job; the step results on the run page are the evidence.
 
 If the controller log ends with "The runner survived the drill.", the shutdown did not happen; tell the agent.
 
@@ -97,7 +100,7 @@ The PIN email subject is `Cloudflare Access login code for pmcp.gunesis.net` (co
 | You see | Meaning | What to do |
 | --- | --- | --- |
 | All jobs green | The run passed its checks | Tell the agent; it reviews the evidence before anything is recorded as accepted |
-| Drill run red, as described in the Stage 3 drill section | Expected for runner_loss | Tell the agent; it reviews the drill evidence |
+| Drill run cancelled or red, as described in the Stage 3 drill section | Expected for runner_loss | Tell the agent; it reviews the drill evidence |
 | **Record live evidence** job (`live` only) | Writes the reduced S6 record to the run summary and the commit's evidence note, pass or fail. It shows observations, not acceptance. Publishing it automatically is approved: its fixed field list, client ID included, is the S6 disclosure review ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#s6-disclosure-review-by-fixed-field-list--2026-12-05)) | Nothing; the agent reviews it |
 | Preflight or snapshot failed | Cloudflare or GitHub state differed from what is required | Read the summary; fix the state or ask the agent. Nothing was signed in |
 | Live job failed on timing | The revocation acknowledgement or a probe missed its time window | A demonstrated timing blocker, not a reason to retry ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#controller-revocation-request-channel--2026-12-05)). Tell the agent |

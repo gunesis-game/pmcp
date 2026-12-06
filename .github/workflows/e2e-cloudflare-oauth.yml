@@ -434,6 +434,33 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
           bash scripts/ci/append-evidence-note.sh "$RUNNER_TEMP/phase86-live-note.txt"
+  # Stage 3 drill only. GitHub can keep a job on a shut-down hosted runner open
+  # for a long time (run 47589427428), which holds this workflow's concurrency
+  # group and queues the next run. Once recovery has finished, force-cancel the
+  # run if the lost controller is still open. No secrets, no checkout; the
+  # only write is the cancellation of this run.
+  drill-close:
+    name: Close the lost drill controller
+    needs: [recovery]
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.mode == 'signin' && inputs.runner_loss && needs.recovery.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Force-cancel this run if the controller is still open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/1/jobs?per_page=100" --jq '[.jobs[] | select(.name == "Windows Phase 86 controller") | .status] | if length == 1 then .[0] else "unknown" end')"
+          if [ "$state" = completed ]; then
+            echo 'phase86-drill-controller-closed'
+            exit 0
+          fi
+          echo 'phase86-drill-force-cancel'
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/force-cancel" > /dev/null
   cleanup:
     name: Clean up workflow history
     needs: [preflight, rehearsal, snapshot, live, credentials, recovery, evidence, live-evidence]
