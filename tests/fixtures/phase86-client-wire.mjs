@@ -16,6 +16,10 @@ const exactList = (value, expected) => Array.isArray(value) && value.length === 
   expected.every(item => value.includes(item));
 const markedResponse = (response, status) => response?.status === status && response.redirected === false;
 
+// The MCP request headers, as the repository's request helper sends them.
+export const mcpRequestHeaders = Object.freeze({'Content-Type':'application/json',
+  Accept:'application/json, text/event-stream', 'MCP-Protocol-Version':'2025-11-25'});
+
 export function phase86Client(send) {
   let clientId, authorizationBuilt = false, registered = false, exchanged = false, issued = false, refreshed = false;
 
@@ -75,8 +79,7 @@ export function phase86Client(send) {
 
   const rpc = (access, method, params, signal) => send({
     url: resource, method: 'POST', redirect: 'error', credentials: 'omit', signal,
-    headers: {'Content-Type':'application/json', Accept:'application/json, text/event-stream', 'MCP-Protocol-Version':'2025-11-25',
-      Authorization: 'Bearer ' + access.toString()},
+    headers: {...mcpRequestHeaders, Authorization: 'Bearer ' + access.toString()},
     body: JSON.stringify({jsonrpc:'2.0', id:1, method, params})
   });
 

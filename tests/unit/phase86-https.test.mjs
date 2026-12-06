@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {phase86Https} from '../fixtures/phase86-https.mjs';
+import {mcpRequestHeaders} from '../fixtures/phase86-client-wire.mjs';
 
 const pmcp = 'https://pmcp-rc.gunesis.net/mcp';
 const tokenUrl = 'https://black-surf-581c.cloudflareaccess.com/cdn-cgi/access/oauth/token';
@@ -40,12 +41,20 @@ test('Phase 86 HTTPS sender opens one direct request and retains only needed res
   assert.equal(refresh.calls.length,1);
 });
 
+test('Phase 86 HTTPS sender dispatches the client\'s own MCP request headers', async () => {
+  const t = fake({statusCode:200, headers:{'content-type':'text/event-stream'}, body:'event: message\ndata: {}\n\n'});
+  const answer = await t.send({...probe, headers:{...mcpRequestHeaders, Authorization:'Bearer dummy-access'}});
+  assert.equal(answer.contentType, 'text/event-stream');
+  assert.equal(t.calls[0].options.headers['MCP-Protocol-Version'], '2025-11-25');
+});
+
 test('Phase 86 HTTPS sender never dispatches an unpinned, cookie-bearing or already cancelled request', async () => {
   const t = fake();
   for (const value of [
     {...probe,url:pmcp+'?unexpected=1'},
     {...probe,headers:{...probe.headers,Cookie:'dummy-cookie'}},
     {...token,headers:{...token.headers,Authorization:'Bearer wrong-destination'}},
+    {...token,headers:{...token.headers,'MCP-Protocol-Version':'2025-11-25'}},
     {...probe,signal:AbortSignal.abort()}
   ]) await assert.rejects(t.send(value), /phase86-request-/);
   assert.equal(t.calls.length,0);

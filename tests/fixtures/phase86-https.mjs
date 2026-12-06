@@ -4,7 +4,9 @@ import {request as httpsRequest} from 'node:https';
 import {oauth, resource} from './phase86-client-wire.mjs';
 
 const destinations = new Set([oauth + 'registration', oauth + 'token', resource]);
-const headerNames = new Set(['Content-Type', 'Accept', 'Authorization']);
+const headerNames = new Set(['Content-Type', 'Accept', 'Authorization', 'MCP-Protocol-Version']);
+// Headers only an MCP request to the resource carries.
+const resourceOnly = ['Authorization', 'MCP-Protocol-Version'];
 const maxBodyBytes = 32 * 1024;
 const maxResourceBytes = 1024 * 1024;
 
@@ -13,7 +15,8 @@ export function phase86Https(request = httpsRequest) {
     if (!destinations.has(url) || method !== 'POST' || redirect !== 'error' || credentials !== 'omit' ||
         typeof body !== 'string' || Buffer.byteLength(body) > maxBodyBytes || !headers ||
         Object.keys(headers).some(name => !headerNames.has(name)) ||
-        Object.hasOwn(headers, 'Authorization') !== (url === resource)) {
+        Object.hasOwn(headers, 'Authorization') !== (url === resource) ||
+        (url !== resource && resourceOnly.some(name => Object.hasOwn(headers, name)))) {
       throw Error('phase86-request-preflight');
     }
     const deadline = AbortSignal.timeout(30000);
