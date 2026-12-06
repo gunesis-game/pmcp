@@ -1,7 +1,7 @@
 # Release candidate pipeline (#24), called by CI for the commit it deploys:
 # Turso usage check -> reset the release candidate database -> deploy rc ->
 # integration -> e2e-turso. The usage check stops the run before the Turso
-# organization reaches 80% of its plan's rows read, rows written or storage.
+# organization reaches 80% of the Free plan's rows read, rows written or storage.
 # CI calls it in the concurrency group pmcp-release-candidate, so one release
 # candidate runs at a time and a newer one waits: no run resets the database
 # under another run's tests.
@@ -38,7 +38,7 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           tools: node
-      - name: Read the plan and this month's usage
+      - name: Read this month's usage
         env:
           TURSO_PLATFORM_API_TOKEN: ${{ secrets.TURSO_PLATFORM_API_TOKEN }}
         run: node scripts/cicd/turso-usage.mjs check

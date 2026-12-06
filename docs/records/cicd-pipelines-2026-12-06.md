@@ -228,3 +228,7 @@ CI run 47652083294 (commit `36f615f`) passed every job and deployed the release 
 **Built.** `release-candidate.yml` starts with a `usage` job; the reset needs it. `scripts/cicd/turso-usage.mjs check` reads the organization's plan (`/subscription`), the plan's quotas (`/plans`) and this month's usage (`/usage`, summed over databases), prints each figure, and fails when rows read, rows written or storage reach 80% of the quota, or when the token cannot read them. It only reads.
 
 **Run 47655457262** (commit `e1720c8`): the first complete release candidate, before the usage check: reset (21 objects), deploy (schema, smoke), `integration` and `e2e-turso` commit loss ("Reconciled commit row count: 1") passed.
+
+## Usage check reads usage only — 2026-12-06
+
+**Run 47656244364** (commit `fe593c6`): the `usage` job stopped the release candidate before the reset: `/v1/organizations/marchuanv/subscription` answered 403 to the group-pinned read-only token. The check now reads only `/usage` and compares it with the Free plan's published limits kept in `scripts/cicd/turso-usage.mjs` (500 million rows read, 10 million rows written, 5 GB storage taken as 5e9 bytes, per month), which is what #24 asks: stop before the Free limit. Errors now include Turso's error text, which never holds the token. If `/usage` is refused too, the check keeps failing closed and the token's permission goes back to the operator.

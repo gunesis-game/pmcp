@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {loadConfig} from '../../scripts/cicd/cloudflare-api.mjs';
-import {ORGANIZATION, THRESHOLD, organization, planQuotas, sumUsage, usageVerdict} from '../../scripts/cicd/turso-usage.mjs';
-
-const plans = {plans: [
-  {name: 'starter', quotas: {rowsRead: 500e6, rowsWritten: 10e6, storage: 5e9}},
-  {name: 'scaler', quotas: {rowsRead: 100e9, rowsWritten: 100e6, storage: 24e9}},
-]};
+import {FREE_LIMITS, ORGANIZATION, THRESHOLD, organization, sumUsage, usageVerdict} from '../../scripts/cicd/turso-usage.mjs';
 
 test('the usage check reads the organization of both stage databases', () => {
   const config = loadConfig();
@@ -28,15 +23,13 @@ test('usage is the sum over databases, from total or usage', () => {
   assert.throws(() => sumUsage({organization: {databases: [{total: {rows_read: '7'}}]}}), /not a count/);
 });
 
-test('quotas come from the subscribed plan and must all be present', () => {
-  assert.deepEqual(planQuotas(plans, 'starter'), {rows_read: 500e6, rows_written: 10e6, storage_bytes: 5e9});
-  assert.throws(() => planQuotas(plans, 'enterprise'), /not found/);
-  assert.throws(() => planQuotas({plans: [{name: 'starter', quotas: {rowsRead: 1, rowsWritten: 1}}]}, 'starter'), /storage/);
+test('limits are the Free plan\'s', () => {
+  assert.deepEqual(FREE_LIMITS, {rows_read: 500e6, rows_written: 10e6, storage_bytes: 5e9});
 });
 
 test('the check stops at 80% of any limit', () => {
   assert.equal(THRESHOLD, 0.8);
-  const quotas = planQuotas(plans, 'starter');
+  const quotas = FREE_LIMITS;
   assert.equal(usageVerdict({rows_read: 399e6, rows_written: 7.99e6, storage_bytes: 3.9e9}, quotas).ok, true);
   for (const totals of [
     {rows_read: 400e6, rows_written: 0, storage_bytes: 0},
