@@ -40,8 +40,12 @@ export class TursoSessionClient {
         return JSON.parse(Buffer.from(parts[1]!,"base64url").toString("utf8"));
       }catch{throw new Error("Invalid Turso credential format.");}
     };
+    // Both credentials must name the same scope: one database (id) or one
+    // group (gid), as amended for #24 on 2026-12-06. Which database a group
+    // credential reaches is chosen by the configured URL, not the credential.
+    const scope=(c:any)=>typeof c?.id==="string"&&c.id&&c.gid===undefined?"id:"+c.id:typeof c?.gid==="string"&&c.gid&&c.id===undefined?"gid:"+c.gid:undefined;
     const write=claims(config.authToken),read=claims(config.readOnlyAuthToken);
-    if(write?.a!=="rw"||read?.a!=="ro"||typeof write.id!=="string"||!write.id||write.id!==read.id)throw new Error("Distinct database-scoped Turso credentials required.");
+    if(write?.a!=="rw"||read?.a!=="ro"||!scope(write)||scope(write)!==scope(read))throw new Error("Distinct same-scope Turso credentials required.");
     this.#session=session;this.#outbound=outbound;
   }
 

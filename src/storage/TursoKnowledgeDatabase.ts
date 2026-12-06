@@ -45,7 +45,7 @@ export class TursoKnowledgeDatabase implements KnowledgeDatabase {
           return result;
         }catch(error){failed=true;throw error;}finally{pending=undefined;}
       };
-      // Read sessions use a database-scoped restricted credential; no mutation
+      // Read sessions use a restricted read-only credential; no mutation
       // is permitted, and foreign-key enforcement is mandatory on write sessions.
       if(mode==="write"){
         const foreignKeys=await execute("PRAGMA foreign_keys");

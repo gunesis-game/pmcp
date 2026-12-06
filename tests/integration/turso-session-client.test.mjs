@@ -7,7 +7,8 @@ import {Session} from "@tursodatabase/serverless";
 import {TursoSessionClient} from "../../src/storage/TursoSessionClient.ts";
 import {TursoKnowledgeDatabase} from "../../src/storage/TursoKnowledgeDatabase.ts";
 
-const token=(a,id="database")=>["e30",Buffer.from(JSON.stringify({a,id})).toString("base64url"),"c2ln"].join(".");
+const jwt=claims=>["e30",Buffer.from(JSON.stringify(claims)).toString("base64url"),"c2ln"].join(".");
+const token=(a,id="database")=>jwt({a,id});
 const config={url:"https://pmcp.example",authToken:token("rw"),readOnlyAuthToken:token("ro")};
 
 test("initial Turso endpoint is canonical HTTPS and rejects ambiguous or non-origin URLs",async()=>{
@@ -51,6 +52,12 @@ test("native session adapter binds parameters and verifies read-only enforcement
 test("native session refuses invalid restricted credentials and retires on lost transaction",async()=>{
  for(const readOnlyAuthToken of [undefined,token("rw"),token("ro","other"),"invalid"]){
   assert.throws(()=>new TursoSessionClient({...config,readOnlyAuthToken}),/credential|configuration/i);
+ }
+ // Group credentials (#24): both must name the same group; scopes never mix.
+ const group=(a,gid="group")=>jwt({a,gid});
+ assert.doesNotThrow(()=>new TursoSessionClient({...config,authToken:group("rw"),readOnlyAuthToken:group("ro")}));
+ for(const [authToken,readOnlyAuthToken] of [[group("rw"),group("ro","other")],[group("rw","database"),token("ro")],[token("rw"),group("ro","database")],[jwt({a:"rw"}),jwt({a:"ro"})],[jwt({a:"rw",id:"x",gid:"x"}),jwt({a:"ro",id:"x",gid:"x"})],[group("ro"),group("rw")]]){
+  assert.throws(()=>new TursoSessionClient({...config,authToken,readOnlyAuthToken}),/credential/i);
  }
  const lost=fake({lose:true});
  await assert.rejects(lost.database.transaction(tx=>tx.query("SELECT 1")),/unavailable/);

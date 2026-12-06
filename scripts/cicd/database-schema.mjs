@@ -19,5 +19,13 @@ try {
   process.exit(0); // do not wait for idle provider connections
 } catch (error) {
   console.error(`::error::schema for ${stage} failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+  if (error instanceof Error && /credential/i.test(error.message)) {
+    // Claim names only, never their values, so a credential mismatch can be diagnosed.
+    for (const name of ['TURSO_AUTH_TOKEN', 'TURSO_READ_ONLY_AUTH_TOKEN']) {
+      let names = 'not a JWT';
+      try { names = Object.keys(JSON.parse(Buffer.from(String(process.env[name]).split('.')[1], 'base64url').toString('utf8'))).sort().join(', '); } catch {}
+      console.error(`${name} claim names: ${names}`);
+    }
+  }
   process.exit(1);
 }

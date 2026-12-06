@@ -169,3 +169,11 @@ The operator directed: "Yes, apply rc". Configure Cloudflare run 47649414600 (st
 - **Schema.** `scripts/cicd/database-schema.mjs` initializes an empty stage database with the bundled schema, or stops the deploy if an existing one differs.
 - **Smoke check.** An unauthenticated request to `https://<hostname>/mcp` must be answered by Access (401 with a challenge, or a redirect to the team domain); an answer from the Worker itself fails. `PMCP_FREE_TIER_VERIFIED` stays `false` until step 5, so the release candidate Worker refuses requests that pass Access.
 - **Token.** A new `deploy` profile: Workers Scripts Write, Access Apps and Policies Read, Access Organizations Read; zone Workers Routes Write, DNS Write, Zone Read. Expiry is the 15-minute job timeout plus the margin.
+
+## Turso group credentials accepted — 2026-12-06
+
+**Context.** The first release-candidate deploy (CI run 47650904824, commit `a8c9114`) stopped at the schema step, before any Cloudflare change: "Distinct database-scoped Turso credentials required." The application required both Turso credentials to name one database id ([spec/security.md](../../spec/security.md), the 2026-12-01 trust amendment), while the [five-secret decision](#github-secrets-reduced-to-five--2026-12-06) made them group tokens. The agent offered two options: accept group-scoped credentials, or keep database-scoped ones with four Turso secrets. The operator chose: "Yes, option A".
+
+**Decision (binding; amends the database-scoped credential requirement in spec/security.md).** `TursoSessionClient` accepts a read-write (`a: rw`) and a read-only (`a: ro`) credential that name the same scope: the same database (`id`) or the same Turso group (`gid`). A credential naming both or neither is refused, as are mixed scopes, equal tokens and swapped roles. Every other requirement of the trust amendment is unchanged.
+
+**Accepted consequence.** With group credentials the configured database URL alone selects the database (`cicd/cloudflare.json` per stage), as already accepted for the five secrets. The schema step prints the claim names (never values) of both tokens when the credential check fails.
