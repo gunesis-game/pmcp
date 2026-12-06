@@ -64,7 +64,7 @@ async function runSignin(env, {reader, boundaries, qualify, send, report} = {}) 
 // Live S1–S6 run. Same approved preflight as signin; the configuration digest
 // of the first preflight read and of a read after the run, and the clock
 // offset, go into the S6 projection, which is the only output besides status.
-async function runLive(env, {reader, boundaries, execute, write} = {}) {
+async function runLive(env, {reader, boundaries, execute, write, report} = {}) {
   let evidence;
   try {
     const {approvedSnapshot} = await import('./phase86-preflight-snapshot.mjs');
@@ -86,7 +86,7 @@ async function runLive(env, {reader, boundaries, execute, write} = {}) {
     };
     let result;
     try {
-      result = await execute(boundaries({env, preflight:createLivePreflight(expected, read), mode:'live'}));
+      result = await execute(boundaries({env, preflight:createLivePreflight(expected, read), mode:'live', report}));
     } catch {}
     try { capture.after = (await observe()).configurationDigest; } catch {}
     evidence = controllerEvidence({result, ...capture});
@@ -131,6 +131,7 @@ export async function phase86Entry(args, {simulate, project, env = process.env, 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const result = await phase86Entry(process.argv.slice(2), {
     signin:{report:stage => console.log('phase86-signin-stage: ' + stage)},
+    live:{report:stage => console.log('phase86-signin-stage: ' + stage)},
   });
   (result.exitCode === 0 ? console.log : console.error)(result.message);
   process.exitCode = result.exitCode;

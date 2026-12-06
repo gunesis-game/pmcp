@@ -4,7 +4,7 @@
 
 What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
 
-**Current state (2026-12-06):** `dry`, `credentials`, and `signin` can pass the mode check. `signin` first passed on 2026-12-06 ([record](records/phase-86-per-identity-revocation-2026-12-05.md#first-passing-signin-run--2026-12-06)); each further run still requires its own approval, a valid D3 recovery token, and both environment reviews. `live` remains refused until it is enabled in [#20](https://github.com/gunesis-game/pmcp/issues/20).
+**Current state (2026-12-06):** all four modes pass the mode check. `signin` first passed on 2026-12-06 ([record](records/phase-86-per-identity-revocation-2026-12-05.md#first-passing-signin-run--2026-12-06)), Stage 3 was completed the same day, and `live` was then enabled ([record](records/phase-86-per-identity-revocation-2026-12-05.md#live-mode-enabled--2026-12-06)). Each `signin` or `live` run still requires its own approval, a valid D3 recovery token, and both environment reviews.
 
 ## At a glance
 
@@ -13,7 +13,7 @@ What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Clou
 | `dry` | Synthetic rehearsal; records a dry evidence note | No | None |
 | `credentials` | Checks the Gmail secrets are present and well-formed | No | 1 environment review |
 | `signin` | Signs in once as the workflow identity, discards the code unused, checks the Access token's Gmail email claim and measures dispatch timing (about 5 minutes). With **runner_loss** ticked, it then shuts its own runner down so recovery must revoke (Stage 3 drill) | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
-| `live` *(when enabled)* | Full S1–S6 revocation run | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
+| `live` | Full S1–S6 revocation run (up to about 20 minutes); the controller log shows the same sign-in checkpoints as `signin` | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 
 You never need the Cloudflare dashboard during a run. Use it when a Cloudflare token needs replacement.
 

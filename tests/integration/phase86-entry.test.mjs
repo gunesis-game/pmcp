@@ -180,9 +180,11 @@ test('live runs the composition with the approved preflight and writes only the 
   const digests=['b'.repeat(64),'c'.repeat(64),'e'.repeat(64)];
   let reads=0;
   const written=[];
-  const live={
+  const report=()=>{};
+  const live={report,
     reader:({approvedVersion})=>{assert.equal(approvedVersion,version);return async()=>({configurationDigest:digests[reads++],clockOffset:reads});},
-    boundaries:({preflight,mode})=>{assert.equal(mode,'live');return {preflight};},
+    // The sign-in stage labels reach the boundaries, as in signin mode.
+    boundaries:({preflight,mode,report:stage})=>{assert.equal(mode,'live');assert.equal(stage,report);return {preflight};},
     execute:async({preflight})=>{
       assert.equal(await preflight({redirect}),false);
       assert.equal(await preflight({redirect}),false);

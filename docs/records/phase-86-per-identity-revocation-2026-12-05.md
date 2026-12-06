@@ -171,3 +171,13 @@ Each Stage 3 run still needs its own approval on [#5](https://github.com/gunesis
 **Finding.** After the [runner-loss drill](#stage-3-runner-loss-drill--2026-12-06), GitHub kept the shut-down controller job open well past its 15-minute timeout, so the run stayed in progress and held the workflow's concurrency group (`e2e-cloudflare-oauth`, no cancel-in-progress), which would queue the next `signin` or `live` run behind it. The operator asked: "you need to fix the hangup".
 
 **Change.** A `runner_loss`-only job, *Close the lost drill controller*, runs after the recovery job. If the controller job is still open it calls GitHub's force-cancel for this run; if GitHub has already closed it, it does nothing. It has `actions: write` and no secrets or checkout, and is the only job with that permission. It never runs for `live`, where the evidence job must still run after a lost controller. The drill's evidence is the step results on the run page; a force-cancelled lost job may never publish its step logs. Run 47589427428 itself was left as it was: force-cancelling it from the agent's session was not permitted there.
+
+## Live mode enabled — 2026-12-06
+
+**Instruction.** After Stage 3 was complete and the drill hangup was fixed, the operator said: "continue with Live".
+
+**Change.** The workflow preflight now accepts `live`, which [#20](https://github.com/gunesis-game/pmcp/issues/20) allowed once per-identity S1–S3 were implemented; Stage 3 then showed them on the hosted runner ([drill](#stage-3-runner-loss-drill--2026-12-06)). `runner_loss` stays `signin`-only. In `live` mode the controller now prints the same fixed sign-in checkpoint labels as `signin`, filtered by the same allowlist, so a failed sign-in can be diagnosed; the S6 evidence projection is unchanged. Nothing else in the `live` path changed: it was already wired to the approved preflight snapshot, the S1/S3 status channel to the recovery runner, and the evidence job.
+
+**Why a gated Worker does not block the run.** With `PMCP_FREE_TIER_VERIFIED=false` the Worker answers an admitted request with `503 Request unavailable.`; the controller classifies that as `worker-admitted` and Access's `401 invalid_token` challenge as `access-rejected`, so S1–S6 are observable without activation. No gate changes.
+
+**Not authorized by this change.** A `live` run. It is Stage 4 and needs its own approval on [#5](https://github.com/gunesis-game/pmcp/issues/5), dispatched by the operator, then both environment reviews. No acceptance requirement changes.

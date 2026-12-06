@@ -36,7 +36,7 @@ One ordered path takes PMCP from today to a live production release. Each stage 
 | 6. Production acceptance | Promotion and rollback observed; activation approved and smoke-checked | D6 | [#7](https://github.com/gunesis-game/pmcp/issues/7) |
 | 7. Release | Accepted commit, Worker UUID and evidence recorded; version tagged; production live | None | [#8](https://github.com/gunesis-game/pmcp/issues/8) |
 
-The current stage is 0 and 1. Nothing on this path authorizes a live operation; each gate is a separate explicit operator approval recorded in the [decision register](decisions.md).
+Stage 3 qualification passed on 2026-12-06 and `live` is enabled ([record](records/phase-86-per-identity-revocation-2026-12-05.md#live-mode-enabled--2026-12-06)); the Stage 4 run needs its own approval. Nothing on this path authorizes a live operation; each gate is a separate explicit operator approval recorded in the [decision register](decisions.md).
 
 ## Deployment acceptance (partially verified)
 
