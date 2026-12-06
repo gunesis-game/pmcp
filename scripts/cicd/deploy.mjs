@@ -12,6 +12,9 @@ import {cloudflare, loadConfig, requireToken} from './cloudflare-api.mjs';
 //                                 settings, turns workers.dev off and attaches the
 //                                 stage hostname as a custom domain
 //   smoke <stage>                 checks the hostname is served and fronted by Access
+//   bot-fight off|on              Bot Fight Mode is a temporary setting: off only for
+//                                 the smoke check, back on in an always() step, the
+//                                 final job, or the sweeper's cloudflare-config restore
 // Worker settings come from wrangler.json (the build's own config); the stage
 // replaces the values that differ per stage. Turso tokens come from the
 // environment and are sent only as secret bindings.
@@ -83,7 +86,8 @@ export function smokeVerdict({status, headers, body}, authDomain) {
     try { host = new URL(location).hostname; } catch {}
     if (host === authDomain) return {ok: true, detail: `Access redirected to ${authDomain}`};
   }
-  if (headers['cf-mitigated'] === 'challenge') return {ok: false, detail: 'Bot Fight Mode challenged the request', retry: false};
+  // Bot Fight Mode is turned off just before the check; a challenge can outlast that briefly.
+  if (headers['cf-mitigated'] === 'challenge') return {ok: false, detail: 'Bot Fight Mode challenged the request', retry: true};
   if ((body ?? '').startsWith('Request unavailable.')) return {ok: false, detail: `the Worker answered ${status} without Access in front`, retry: false};
   return {ok: false, detail: `unexpected HTTP ${status}`, retry: true};
 }
@@ -152,8 +156,16 @@ async function smoke(api, config, stage, {attempts = 18, wait = sleep} = {}) {
   throw Error(`smoke check failed for ${url}: ${verdict.detail}`);
 }
 
+export async function botFight(api, config, on) {
+  const path = `/zones/${config.zone.id}/bot_management`;
+  const live = await api.get(path);
+  if (live.fight_mode === on) console.log(`Bot Fight Mode already ${on ? 'on' : 'off'}`);
+  else { await api.put(path, {fight_mode: on}); console.log(`Bot Fight Mode turned ${on ? 'on' : 'off'}`); }
+}
+
 async function main([command, stage, dir]) {
   const config = loadConfig();
+  if (command === 'bot-fight' && ['off', 'on'].includes(stage)) return botFight(cloudflare(requireToken('CLOUDFLARE_API_TOKEN')), config, stage === 'on');
   if (!config.stages[stage]) throw Error(`unknown stage: ${stage}`);
   const api = cloudflare(requireToken('CLOUDFLARE_API_TOKEN'));
   if (command === 'deploy' && dir) await deploy(api, config, stage, dir);

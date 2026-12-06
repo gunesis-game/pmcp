@@ -2,7 +2,8 @@
 # Restores the bundle from the cache (never rebuilds), applies the database
 # schema for the stage, uploads the bundle as the stage's Worker through the
 # Cloudflare API with its settings and Turso secrets, attaches the hostname and
-# smoke-checks it. Uses a per-run token minted from the master token; the token
+# smoke-checks it with Bot Fight Mode off (temporary: turned back on by an
+# always() step, the final job, or the sweeper). Uses a per-run token minted from the master token; the token
 # is deleted at the end of the job, by the final job, or by the token sweeper.
 name: Deploy
 on:
@@ -66,21 +67,30 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
         run: node scripts/cicd/deploy.mjs deploy "$STAGE" "$BUNDLE"
+      - name: Turn Bot Fight Mode off for the smoke check
+        id: bot-fight-off
+        run: node scripts/cicd/deploy.mjs bot-fight off
       - name: Smoke check
         env:
           STAGE: ${{ inputs.stage }}
         run: node scripts/cicd/deploy.mjs smoke "$STAGE"
+      - name: Turn Bot Fight Mode back on
+        if: ${{ always() && steps.bot-fight-off.outcome != 'skipped' }}
+        run: node scripts/cicd/deploy.mjs bot-fight on
       - name: Delete this run's tokens
         if: always()
         env:
           CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
         run: node scripts/cicd/tokens.mjs revoke
   revoke:
-    name: Delete this run's tokens
+    name: Restore Bot Fight Mode and delete this run's tokens
     needs: deploy
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: pmcp-cloudflare
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -89,7 +99,14 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint deploy 5
+      - name: Make sure Bot Fight Mode is on
+        run: node scripts/cicd/deploy.mjs bot-fight on
       - name: Delete this run's tokens
+        if: always()
         env:
           CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
         run: node scripts/cicd/tokens.mjs revoke

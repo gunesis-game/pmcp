@@ -177,3 +177,11 @@ The operator directed: "Yes, apply rc". Configure Cloudflare run 47649414600 (st
 **Decision (binding; amends the database-scoped credential requirement in spec/security.md).** `TursoSessionClient` accepts a read-write (`a: rw`) and a read-only (`a: ro`) credential that name the same scope: the same database (`id`) or the same Turso group (`gid`). A credential naming both or neither is refused, as are mixed scopes, equal tokens and swapped roles. Every other requirement of the trust amendment is unchanged.
 
 **Accepted consequence.** With group credentials the configured database URL alone selects the database (`cicd/cloudflare.json` per stage), as already accepted for the five secrets. The schema step prints the claim names (never values) of both tokens when the credential check fails.
+
+## Bot Fight Mode off for the deploy smoke check — 2026-12-06
+
+**Context.** With group credentials accepted, the version commit's deploy (CI run 47651510603, commit `2286dfc`) initialized the empty rc database ("Schema ok for rc"), uploaded `pmcp-rc` (1 module, bundle sha256 `f54ed07a497eca7b87e6e13467f91bf6fed6b59c61a79302aaa00d723dfb7550`), turned workers.dev and preview URLs off, attached `pmcp-rc.gunesis.net` and deleted its token. The smoke check then failed: Bot Fight Mode challenged the GitHub runner, so the check could not see whether Access answers in front of the Worker. The agent offered two options: turn Bot Fight Mode off for the smoke check only, or keep it on and check Access through the API. The operator chose: "Yes, option A".
+
+**Decision (binding).** Bot Fight Mode off is a [temporary setting](#permanent-and-temporary-cloudflare-configuration--2026-12-06) of every deploy. `deploy.yml` turns it off just before the smoke check and back on in an `always()` step; its final job (in the `pmcp-cloudflare` group) mints a 5-minute `deploy` token and turns it on if it is still off; the sweeper's `cloudflare-config restore` is the last backstop. The `deploy` token profile gains zone "Bot Management Write". A challenge during the check is retried while the change takes effect.
+
+**Accepted consequence.** The whole zone `gunesis.net` is without Bot Fight Mode for about a minute on each deploy, release candidate and production.

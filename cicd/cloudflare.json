@@ -76,7 +76,7 @@
       "restore": "removed from the stage's Allow policy, then its Access sessions revoked"
     },
     "bot_fight_mode_off": {
-      "restore": "fight_mode true"
+      "restore": "fight_mode true; turned off by deploy only for its smoke check"
     }
   },
   "tokens": {
@@ -104,6 +104,7 @@
         "zone": [
           "Workers Routes Write",
           "DNS Write",
+          "Bot Management Write",
           "Zone Read"
         ]
       }

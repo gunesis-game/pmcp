@@ -63,6 +63,11 @@ test('the bundle is read in a stable order and its digest covers names and bytes
   } finally { rmSync(dir, {recursive: true, force: true}); }
 });
 
+test('the deploy token may switch Bot Fight Mode', () => {
+  assert.ok(config.tokens.profiles.deploy.zone.includes('Bot Management Write'));
+  assert.equal(config.permanent.bot_management.fight_mode, true);
+});
+
 test('the smoke check passes only when Access answers', () => {
   const team = 'team.cloudflareaccess.com';
   assert.ok(smokeVerdict({status: 401, headers: {'www-authenticate': 'Bearer realm="x"'}, body: ''}, team).ok);
@@ -71,6 +76,6 @@ test('the smoke check passes only when Access answers', () => {
   const worker = smokeVerdict({status: 503, headers: {}, body: 'Request unavailable.'}, team);
   assert.ok(!worker.ok && !worker.retry);
   const challenge = smokeVerdict({status: 403, headers: {'cf-mitigated': 'challenge'}, body: ''}, team);
-  assert.ok(!challenge.ok && !challenge.retry);
+  assert.ok(!challenge.ok && challenge.retry);
   assert.ok(smokeVerdict({status: 522, headers: {}, body: ''}, team).retry);
 });
