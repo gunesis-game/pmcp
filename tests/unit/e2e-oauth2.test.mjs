@@ -5,7 +5,7 @@ import {desiredApplication} from '../../scripts/cicd/cloudflare-config.mjs';
 import {RequestChannel, context, jobNamed, requested, runOf, runUrl} from '../../scripts/e2e-oauth2/channel.mjs';
 import {boundaries} from '../../scripts/e2e-oauth2/controller.mjs';
 import {configurationDigest, othersAdmit, preflightFailures, stageFacts} from '../../scripts/e2e-oauth2/preflight.mjs';
-import {controllerState, othersSurvived, recoveryArmed} from '../../scripts/e2e-oauth2/recovery.mjs';
+import {controllerState, identityClearanceMs, othersSurvived, recoveryArmed, recoveryEntry} from '../../scripts/e2e-oauth2/recovery.mjs';
 import {oauthStage, stage} from '../../scripts/e2e-oauth2/stage.mjs';
 import {missing} from '../../scripts/e2e-oauth2/verdict.mjs';
 
@@ -137,6 +137,18 @@ test('the recovery job reads the controller\'s completion and its own arming', (
   assert.equal(othersSurvived({a:['1']}, {a:['1', '2']}), true);
   assert.equal(othersSurvived({a:['1']}, {a:[]}), false);
   assert.equal(othersSurvived({}, {}), false);
+});
+
+test('arming waits out the revocation bound before any Cloudflare call', async () => {
+  const waited = [];
+  const send = globalThis.fetch;
+  globalThis.fetch = async () => { throw Error('no Cloudflare call before the wait'); };
+  try {
+    await assert.rejects(recoveryEntry(['arm'], {env:{...env, PMCP_E2E_MODE:'normal', CLOUDFLARE_API_TOKEN:'synthetic_'.padEnd(40, 'x')},
+      write:async () => {}, wait:async ms => { waited.push(ms); throw Error('stop after the wait'); }}), /stop after the wait/);
+  } finally { globalThis.fetch = send; }
+  assert.deepEqual(waited, [identityClearanceMs]);
+  assert.ok(identityClearanceMs >= 75000);
 });
 
 test('the controller asks for the sign-in preflight first, the exchange preflight second, nothing after', async () => {

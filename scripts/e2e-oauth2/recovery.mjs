@@ -14,7 +14,8 @@ import {stage} from './stage.mjs';
 // The Linux side of one e2e-oauth2 run (#24 step 5). Holds the run's
 // Cloudflare token (CLOUDFLARE_API_TOKEN, minted per job from the master
 // token); the Windows controller never does. Operations, one per workflow step:
-//   arm                 add the test identity to the stage's Allow policy, turn
+//   arm                 wait out the per-user revocation bound, add the test
+//                       identity to the stage's Allow policy, turn
 //                       Bot Fight Mode off, output the application id and audience
 //   before              S1 baseline: the test identity's sessions before sign-in
 //   serve <kind>        answer one controller request (preflight-signin,
@@ -26,7 +27,7 @@ import {stage} from './stage.mjs';
 // Ending the temporary settings is the final job's (cloudflare-config.mjs restore).
 
 const cleanStep = 'Confirm clean completion';
-const identityClearanceMs = 75_000;   // documented per-user revocation bound plus a margin
+export const identityClearanceMs = 75_000;   // documented per-user revocation bound plus a margin
 // The controller must start within this window of the recovery job starting to
 // serve, so the serve step keeps most of its 300-second request window.
 const controllerStartWindowMs = 180_000;
@@ -92,6 +93,11 @@ export async function recoveryEntry([operation, kind, ...extra], {env = process.
   const identity = () => new Phase86IdentityRevocation({token, appId, approved:true, workflowFingerprint:stage.testFingerprint});
 
   if (operation === 'arm') {
+    // The previous run's cleanup revoked the test identity's sessions. A sign-in
+    // inside the revocation bound lost its new session within two seconds
+    // (S2 drill, CI run 47663270063: login 58 s after revoke_user), so no
+    // sign-in starts before the bound has passed.
+    await (wait ?? (ms => delay(ms)))(identityClearanceMs);
     console.log(`Test identity: ${await addTestIdentity(api)}`);
     await botFight(api, config, false);
     const facts = stageFacts(await readStage(api, stage));
