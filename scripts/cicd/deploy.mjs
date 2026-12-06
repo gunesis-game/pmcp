@@ -8,12 +8,21 @@ import {cloudflare, loadConfig, requireToken} from './cloudflare-api.mjs';
 // Deploys a stored Worker bundle to one stage (#24). GitHub builds once; this
 // uploads the exact bundle through the Cloudflare API, so production later gets
 // the bundle the release candidate tested.
-//   deploy <stage> <bundle-dir>   uploads the bundle as the stage's Worker with its
-//                                 settings, turns workers.dev off and attaches the
+//   deploy <stage> <bundle-dir> <commit>
+//                                 uploads the bundle as the stage's Worker with its
+//                                 settings (refusing a bundle whose sha256 differs from
+//                                 EXPECTED_BUNDLE_SHA256 when set: promotion deploys the
+//                                 bundle the release candidate tested), turns workers.dev off and attaches the
 //                                 stage hostname as a custom domain; if the zone has
 //                                 no proxied DNS record for it, the domain is detached
 //                                 and attached again so Cloudflare recreates the record
-//   smoke <stage>                 checks the hostname is served and fronted by Access
+//   smoke <stage> <commit>        read-only: the hostname is served and fronted by Access,
+//                                 Access publishes the resource's discovery metadata, and
+//                                 the active deployment is the commit's version at 100%
+//                                 with workers.dev off; no sign-in, no writes
+//   history <stage>               prints the stage's deployments as [{version, commit}],
+//                                 newest first (rollback picks its target from them)
+//   activate <stage> <version>    deploys an existing version at 100% (rollback)
 //   bot-fight off|on              Bot Fight Mode is a temporary setting: off only for
 //                                 the smoke check, back on in an always() step, the
 //                                 final job, or the sweeper's cloudflare-config restore
@@ -106,6 +115,47 @@ export function smokeVerdict({status, headers, body}, authDomain) {
   return {ok: false, detail: `unexpected HTTP ${status}`, retry: true};
 }
 
+// Access publishes the resource's protected-resource metadata (RFC 9728) at a
+// well-known URL on the stage hostname; it must name the stage's resource and the
+// Access team domain as its authorization server.
+export function discoveryVerdict({status, contentType, body}, {resource, authDomain}) {
+  if (status !== 200 || !/^application\/json\b/.test(contentType ?? '')) return {ok: false, detail: `metadata HTTP ${status} (${contentType ?? 'no content type'})`};
+  let metadata;
+  try { metadata = JSON.parse(body); } catch { return {ok: false, detail: 'metadata is not JSON'}; }
+  const servers = Array.isArray(metadata?.authorization_servers) ? metadata.authorization_servers : [];
+  const hosts = servers.map(value => { try { const url = new URL(value); return url.protocol === 'https:' ? url.hostname : ''; } catch { return ''; } });
+  const seen = `resource ${JSON.stringify(metadata?.resource)}, authorization_servers ${JSON.stringify(servers).slice(0, 300)}`;
+  if (metadata?.resource !== resource) return {ok: false, detail: `metadata names another resource: ${seen}`};
+  if (!hosts.length || hosts.some(host => host !== authDomain)) return {ok: false, detail: `metadata names another authorization server: ${seen}`};
+  return {ok: true, detail: `discovery metadata names ${resource} and ${authDomain}`};
+}
+
+const binding = (version, name) => (version?.resources?.bindings ?? []).filter(item => item?.name === name).map(item => item.text);
+
+// The stage's live Worker: one deployment at 100%, the commit's version, the
+// stage's resource bound, workers.dev and previews off. Empty means healthy.
+export function healthFailures({deployment, version, subdomain}, {commit, resource}) {
+  const failures = [];
+  const only = deployment?.versions?.length === 1 ? deployment.versions[0] : undefined;
+  if (only?.percentage !== 100 || !version?.id || version.id !== only.version_id) failures.push('one version at 100%');
+  if (version?.annotations?.['workers/tag'] !== commit) failures.push('the active version is the commit');
+  const bound = binding(version, 'PMCP_RESOURCE_URL');
+  if (bound.length !== 1 || bound[0] !== resource) failures.push('the version is bound to the stage resource');
+  if (subdomain?.enabled !== false || subdomain?.previews_enabled !== false) failures.push('workers.dev and previews off');
+  return failures;
+}
+
+// The stage's single-version deployments, newest first, with the commit each
+// version was built from.
+export function deploymentHistory(deployments, versions) {
+  return (deployments ?? []).filter(d => d?.versions?.length === 1 && d.versions[0].percentage === 100)
+    .map(d => ({version: d.versions[0].version_id, commit: versions.get(d.versions[0].version_id)?.annotations?.['workers/tag'] ?? null}));
+}
+
+function output(name, value) {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+}
+
 function summary(lines) {
   const file = process.env.GITHUB_STEP_SUMMARY;
   if (file) appendFileSync(file, lines.join('\n') + '\n');
@@ -127,6 +177,9 @@ async function deploy(api, config, stage, dir, commit) {
   const account = `/accounts/${config.account_id}`;
   const {main, files} = bundleFiles(dir, wrangler);
   const digest = bundleDigest(files);
+  const expected = process.env.EXPECTED_BUNDLE_SHA256;
+  if (expected && expected !== digest) throw Error(`the bundle's sha256 ${digest} is not the release candidate's ${expected}`);
+  output('bundle_sha256', digest);
   const access = await accessSettings(api, config, stage);
   const secrets = Object.fromEntries(secretNames.map(name => [name, process.env[name]]));
   const metadata = workerMetadata(config, wrangler, stage, {...access, main, secrets, commit});
@@ -157,7 +210,8 @@ async function deploy(api, config, stage, dir, commit) {
     `- Hostname: \`${settings.hostname}\`, Access audience from "${settings.access_application}"`, '']);
 }
 
-async function smoke(api, config, stage, {attempts = 18, wait = sleep} = {}) {
+async function smoke(api, config, stage, commit, {attempts = 18, wait = sleep} = {}) {
+  if (!/^[a-f0-9]{40}$/.test(commit ?? '')) throw Error('the smoke check needs the full commit SHA');
   const settings = config.stages[stage];
   const {authDomain} = await accessSettings(api, config, stage);
   const url = `https://${settings.hostname}/mcp`;
@@ -171,11 +225,50 @@ async function smoke(api, config, stage, {attempts = 18, wait = sleep} = {}) {
       verdict = {ok: false, detail: `no answer yet (${error.cause?.code ?? error.name})`, retry: true};
     }
     console.log(`${verdict.ok ? 'ok' : 'wait'}  ${url}: ${verdict.detail}`);
-    if (verdict.ok) { summary([`- Smoke check: ${url}: ${verdict.detail}`, '']); return; }
+    if (verdict.ok) break;
     if (!verdict.retry) break;
     if (attempt < attempts) await wait(10000);
   }
-  throw Error(`smoke check failed for ${url}: ${verdict.detail}`);
+  if (!verdict.ok) throw Error(`smoke check failed for ${url}: ${verdict.detail}`);
+  const metadataUrl = `https://${settings.hostname}/.well-known/cloudflare-access-protected-resource${config.permanent.mcp_server.path}`;
+  const response = await fetch(metadataUrl, {redirect: 'manual', signal: AbortSignal.timeout(15000), headers: {Accept: 'application/json'}});
+  const discovery = discoveryVerdict({status: response.status, contentType: response.headers.get('content-type'),
+    body: (await response.text()).slice(0, 65536)}, {resource: url, authDomain});
+  console.log(`${discovery.ok ? 'ok' : 'fail'}  ${metadataUrl}: ${discovery.detail}`);
+  if (!discovery.ok) throw Error(`smoke check failed for ${metadataUrl}: ${discovery.detail}`);
+  const live = await readLive(api, config, stage);
+  const failures = healthFailures(live, {commit, resource: url});
+  if (failures.length) throw Error(`smoke check failed for ${settings.worker}: ${failures.join('; ')}`);
+  console.log(`ok  ${settings.worker}: version ${live.version.id} of ${commit} at 100%, workers.dev off`);
+  output('version_id', live.version.id);
+  summary([`- Smoke check: ${url}: ${verdict.detail}`, `- Discovery: ${discovery.detail}`,
+    `- Active version: \`${live.version.id}\` (commit \`${commit}\`) at 100%, workers.dev off`, '']);
+}
+
+async function readLive(api, config, stage) {
+  const worker = `/accounts/${config.account_id}/workers/scripts/${config.stages[stage].worker}`;
+  const [deployments, subdomain] = await Promise.all([api.get(`${worker}/deployments`), api.get(`${worker}/subdomain`)]);
+  const [deployment] = deployments?.deployments ?? [];
+  const id = deployment?.versions?.length === 1 ? deployment.versions[0].version_id : undefined;
+  const version = /^[0-9a-f-]{36}$/.test(id ?? '') ? await api.get(`${worker}/versions/${id}`) : undefined;
+  return {deployment, version, subdomain};
+}
+
+async function history(api, config, stage) {
+  const worker = `/accounts/${config.account_id}/workers/scripts/${config.stages[stage].worker}`;
+  const deployments = (await api.get(`${worker}/deployments`))?.deployments ?? [];
+  const ids = [...new Set(deployments.filter(d => d?.versions?.length === 1).map(d => d.versions[0].version_id))]
+    .filter(id => /^[0-9a-f-]{36}$/.test(id ?? ''));
+  const versions = new Map(await Promise.all(ids.map(async id => [id, await api.get(`${worker}/versions/${id}`)])));
+  console.log(JSON.stringify(deploymentHistory(deployments, versions)));
+}
+
+async function activate(api, config, stage, version) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(version ?? '')) throw Error('activate needs a version id');
+  const worker = `/accounts/${config.account_id}/workers/scripts/${config.stages[stage].worker}`;
+  await api.post(`${worker}/deployments`, {strategy: 'percentage', versions: [{version_id: version, percentage: 100}],
+    annotations: {'workers/message': `pmcp ${stage} rollback to ${version}`}});
+  console.log(`Deployed version ${version} of ${config.stages[stage].worker} at 100%`);
 }
 
 export async function botFight(api, config, on) {
@@ -191,8 +284,10 @@ async function main([command, stage, dir, commit]) {
   if (!config.stages[stage]) throw Error(`unknown stage: ${stage}`);
   const api = cloudflare(requireToken('CLOUDFLARE_API_TOKEN'));
   if (command === 'deploy' && dir) await deploy(api, config, stage, dir, commit);
-  else if (command === 'smoke') await smoke(api, config, stage);
-  else throw Error('usage: deploy.mjs deploy <stage> <bundle-dir> <commit> | smoke <stage>');
+  else if (command === 'smoke') await smoke(api, config, stage, dir);
+  else if (command === 'history') await history(api, config, stage);
+  else if (command === 'activate') await activate(api, config, stage, dir);
+  else throw Error('usage: deploy.mjs deploy <stage> <bundle-dir> <commit> | smoke <stage> <commit> | history <stage> | activate <stage> <version>');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

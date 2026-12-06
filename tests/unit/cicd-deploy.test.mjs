@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {loadConfig} from '../../scripts/cicd/cloudflare-api.mjs';
-import {bundleDigest, bundleFiles, hostnamePlan, loadWrangler, secretNames, smokeVerdict, stageVars, workerMetadata} from '../../scripts/cicd/deploy.mjs';
+import {bundleDigest, bundleFiles, deploymentHistory, discoveryVerdict, healthFailures, hostnamePlan, loadWrangler, secretNames, smokeVerdict, stageVars, workerMetadata} from '../../scripts/cicd/deploy.mjs';
 
 const config = loadConfig();
 const wrangler = loadWrangler();
@@ -91,4 +91,45 @@ test('the smoke check passes only when Access answers', () => {
   const challenge = smokeVerdict({status: 403, headers: {'cf-mitigated': 'challenge'}, body: ''}, team);
   assert.ok(!challenge.ok && challenge.retry);
   assert.ok(smokeVerdict({status: 522, headers: {}, body: ''}, team).retry);
+});
+
+test('discovery passes only for metadata naming the stage resource and the Access team domain', () => {
+  const expect = {resource: 'https://pmcp.gunesis.net/mcp', authDomain: 'team.cloudflareaccess.com'};
+  const answer = (body, status = 200, contentType = 'application/json; charset=utf-8') => discoveryVerdict({status, contentType, body: JSON.stringify(body)}, expect);
+  assert.ok(answer({resource: expect.resource, authorization_servers: ['https://team.cloudflareaccess.com']}).ok);
+  assert.ok(!answer({resource: 'https://pmcp-rc.gunesis.net/mcp', authorization_servers: ['https://team.cloudflareaccess.com']}).ok);
+  assert.ok(!answer({resource: expect.resource, authorization_servers: []}).ok);
+  assert.ok(!answer({resource: expect.resource, authorization_servers: ['https://team.cloudflareaccess.com', 'https://elsewhere.example']}).ok);
+  assert.ok(!answer({resource: expect.resource, authorization_servers: ['http://team.cloudflareaccess.com']}).ok);
+  assert.ok(!answer({resource: expect.resource, authorization_servers: ['https://team.cloudflareaccess.com']}, 302).ok);
+  assert.ok(!answer({resource: expect.resource, authorization_servers: ['https://team.cloudflareaccess.com']}, 200, 'text/html').ok);
+  assert.ok(!discoveryVerdict({status: 200, contentType: 'application/json', body: 'not json'}, expect).ok);
+  // A failure shows the public metadata values it saw, for diagnosis.
+  assert.match(answer({resource: 'https://other.example/', authorization_servers: ['https://team.cloudflareaccess.com']}).detail, /other.example/);
+});
+
+const version = (id, tag, resource = 'https://pmcp.gunesis.net/mcp') => ({id, annotations: {'workers/tag': tag},
+  resources: {bindings: [{type: 'plain_text', name: 'PMCP_RESOURCE_URL', text: resource}]}});
+const v1 = '11111111-2222-4333-8444-555555555555';
+const v2 = '66666666-7777-4888-9999-aaaaaaaaaaaa';
+
+test('the live Worker is healthy only with the commit\'s version alone at 100% and workers.dev off', () => {
+  const resource = 'https://pmcp.gunesis.net/mcp';
+  const live = {deployment: {versions: [{version_id: v1, percentage: 100}]}, version: version(v1, commit),
+    subdomain: {enabled: false, previews_enabled: false}};
+  assert.deepEqual(healthFailures(live, {commit, resource}), []);
+  assert.ok(healthFailures({...live, version: version(v1, 'b'.repeat(40))}, {commit, resource}).length);
+  assert.ok(healthFailures({...live, version: version(v1, commit, 'https://pmcp-rc.gunesis.net/mcp')}, {commit, resource}).length);
+  assert.ok(healthFailures({...live, deployment: {versions: [{version_id: v1, percentage: 50}, {version_id: v2, percentage: 50}]}}, {commit, resource}).length);
+  assert.ok(healthFailures({...live, deployment: {versions: [{version_id: v2, percentage: 100}]}}, {commit, resource}).length);
+  assert.ok(healthFailures({...live, subdomain: {enabled: true, previews_enabled: false}}, {commit, resource}).length);
+  assert.ok(healthFailures({}, {commit, resource}).length);
+});
+
+test('deployment history lists single-version deployments with their commits, newest first', () => {
+  const deployments = [{versions: [{version_id: v1, percentage: 100}]}, {versions: [{version_id: v1, percentage: 50}, {version_id: v2, percentage: 50}]},
+    {versions: [{version_id: v2, percentage: 100}]}];
+  const versions = new Map([[v1, version(v1, commit)], [v2, version(v2, 'b'.repeat(40))]]);
+  assert.deepEqual(deploymentHistory(deployments, versions), [{version: v1, commit}, {version: v2, commit: 'b'.repeat(40)}]);
+  assert.deepEqual(deploymentHistory([{versions: [{version_id: v1, percentage: 100}]}], new Map()), [{version: v1, commit: null}]);
 });

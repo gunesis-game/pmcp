@@ -1,0 +1,178 @@
+# Rollback pipeline (#24 step 6): manual dispatch by the operator, main only.
+# Redeploys an earlier production Worker version, which is the exact bundle and
+# bindings that version was promoted with; nothing is rebuilt. The target is the
+# commit given, or else the newest earlier production version whose commit
+# differs from the active one and was not itself rolled back from. Either way the
+# target must carry a promotion record, and the production database schema must
+# match the target's bundled schema (rollback never changes data or schema).
+# Then the read-only smoke check, and a rollback record on the commit left.
+name: Rollback
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Promoted commit to return to (empty = the previous production version)
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: pmcp-promote
+  cancel-in-progress: false
+jobs:
+  target:
+    name: Choose the earlier production version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      from: ${{ steps.target.outputs.from }}
+      to: ${{ steps.target.outputs.to }}
+      version: ${{ steps.target.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint deploy 10
+      - name: Read production's deployments and pick the target
+        id: target
+        env:
+          REQUESTED: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/notes/ci-evidence:refs/notes/ci-evidence
+          node scripts/cicd/deploy.mjs history production > "$RUNNER_TEMP/history.json"
+          node scripts/cicd/promotion.mjs rollback-target "$RUNNER_TEMP/history.json" "${REQUESTED:--}"
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  schema:
+    name: Production schema matches the target
+    needs: target
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.target.outputs.to }}
+          persist-credentials: false
+      - name: Set up pinned toolchain and frozen install
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install: 'true'
+      # Read only: stops unless the schema equals the target's bundled schema.
+      - name: Compare the production schema with the target's
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+        run: node scripts/cicd/database-schema.mjs production verify
+  rollback:
+    name: Redeploy ${{ needs.target.outputs.to }}
+    needs: [target, schema]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: pmcp-cloudflare
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint deploy 15
+      # Production may have changed since the target was chosen: choose again.
+      - name: Confirm the target
+        env:
+          FROM: ${{ needs.target.outputs.from }}
+          TO: ${{ needs.target.outputs.to }}
+          VERSION: ${{ needs.target.outputs.version }}
+          REQUESTED: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/notes/ci-evidence:refs/notes/ci-evidence
+          node scripts/cicd/deploy.mjs history production > "$RUNNER_TEMP/history.json"
+          GITHUB_OUTPUT="$RUNNER_TEMP/again.txt" node scripts/cicd/promotion.mjs rollback-target "$RUNNER_TEMP/history.json" "${REQUESTED:--}"
+          grep -qx "from=$FROM" "$RUNNER_TEMP/again.txt" && grep -qx "to=$TO" "$RUNNER_TEMP/again.txt" && grep -qx "version=$VERSION" "$RUNNER_TEMP/again.txt" \
+            || { echo "::error::production changed since the target was chosen"; exit 1; }
+      - name: Deploy the earlier version at 100%
+        env:
+          VERSION: ${{ needs.target.outputs.version }}
+        run: node scripts/cicd/deploy.mjs activate production "$VERSION"
+      - name: Turn Bot Fight Mode off for the smoke check
+        id: bot-fight-off
+        run: node scripts/cicd/deploy.mjs bot-fight off
+      - name: Smoke check
+        env:
+          TO: ${{ needs.target.outputs.to }}
+        run: node scripts/cicd/deploy.mjs smoke production "$TO"
+      - name: Turn Bot Fight Mode back on
+        if: ${{ always() && steps.bot-fight-off.outcome != 'skipped' }}
+        run: node scripts/cicd/deploy.mjs bot-fight on
+      - name: Record the rollback on the commit left
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+          FROM: ${{ needs.target.outputs.from }}
+          TO: ${{ needs.target.outputs.to }}
+          VERSION: ${{ needs.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/cicd/promotion.mjs rollback-note "$FROM" "$TO" "$VERSION" > "$RUNNER_TEMP/rollback-note.txt"
+          cat "$RUNNER_TEMP/rollback-note.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/ci/append-evidence-note.sh "$RUNNER_TEMP/rollback-note.txt" "$FROM"
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  restore:
+    name: Restore Bot Fight Mode and delete this run's tokens
+    needs: [target, schema, rollback]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: pmcp-cloudflare
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint deploy 5
+      - name: Make sure Bot Fight Mode is on
+        run: node scripts/cicd/deploy.mjs bot-fight on
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  cleanup:
+    name: Clean up workflow history
+    needs: [target, schema, rollback, restore]
+    if: always()
+    permissions:
+      actions: write
+    uses: ./.github/workflows/maintenance-workflow-history.yml

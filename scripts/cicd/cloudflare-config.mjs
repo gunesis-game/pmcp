@@ -5,6 +5,7 @@ import {cloudflare, loadConfig, requireToken} from './cloudflare-api.mjs';
 // Brings Cloudflare to the permanent state in cicd/cloudflare.json (#24).
 //   plan <stages>     shows each managed setting as ok, create or update
 //   apply <stages>    applies the plan, then plans again and fails unless all ok
+//   check <stages>    plans and fails unless all ok (promotion: production configured)
 //   restore           ends every temporary setting: test identity out of the
 //                     Allow policies with its sessions revoked, Bot Fight Mode on
 // Each stage has an Allow policy, an MCP server and an Access application.
@@ -308,7 +309,7 @@ async function main([command, stagesText]) {
     run.summary('Temporary Cloudflare settings restored');
     return;
   }
-  if (command !== 'plan' && command !== 'apply') throw Error('usage: cloudflare-config.mjs plan|apply <stages> | restore');
+  if (!['plan', 'apply', 'check'].includes(command)) throw Error('usage: cloudflare-config.mjs plan|apply|check <stages> | restore');
   const stages = parseStages(config, stagesText);
   const run = new Run(api, config, command === 'apply');
   await run.all(stages);
@@ -319,6 +320,8 @@ async function main([command, stagesText]) {
     await check.all(stages);
     check.summary('Cloudflare state after apply');
     if (check.pending) throw Error(`${check.pending} setting(s) still differ from cicd/cloudflare.json after apply`);
+  } else if (command === 'check' && run.pending) {
+    throw Error(`${run.pending} setting(s) differ from cicd/cloudflare.json: run Configure Cloudflare first`);
   } else if (run.rows.some(r => r.state === 'error')) {
     throw Error('the plan has errors');
   }

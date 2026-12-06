@@ -1,0 +1,157 @@
+# Promote pipeline (#24 step 6): manual dispatch by the operator, main only, with
+# the commit to promote. The first job checks the commit's evidence note
+# mechanically and refuses the commit unless its release candidate passed every
+# job (CI, deploy rc, integration, e2e-turso, both e2e-oauth2 runs). Then:
+# production's Cloudflare configuration must match cicd/cloudflare.json, deploy
+# production with the release candidate's exact bundle (schema applied to the
+# production database, read-only smoke check: Access, discovery, active
+# version), record the promotion on the commit and tag its package.json version.
+# The first successful promotion is production going live.
+name: Promote
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA of a passed release candidate
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pmcp-promote
+  cancel-in-progress: false
+jobs:
+  gate:
+    name: Release-candidate evidence for the commit
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      bundle_sha256: ${{ steps.gate.outputs.bundle_sha256 }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Require a commit on main
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full lowercase SHA"; exit 1; }
+          git merge-base --is-ancestor "$COMMIT" HEAD || { echo "::error::$COMMIT is not on main"; exit 1; }
+      - name: Require complete release-candidate evidence
+        id: gate
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/notes/ci-evidence:refs/notes/ci-evidence
+          { git notes --ref=ci-evidence show "$COMMIT" 2>/dev/null || true; } | node scripts/cicd/promotion.mjs gate "$COMMIT" "$GITHUB_REPOSITORY"
+      - name: Version tag from the commit's package.json
+        id: tag
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          version="$(git show "$COMMIT:package.json" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).version)")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::package.json version is not x.y.z"; exit 1; }
+          tag="v$version"
+          existing="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
+          if [[ -n "$existing" && "$(git rev-parse "$existing^{commit}")" != "$COMMIT" ]]; then
+            echo "::error::$tag already names another commit"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Promoting $COMMIT as $tag"
+  configured:
+    name: Production configured in Cloudflare
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      # Bot Fight Mode is zone-wide: check it only while no run holds it off.
+      group: pmcp-cloudflare
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint cloudflare-config 10
+      - name: Require production to match cicd/cloudflare.json
+        run: node scripts/cicd/cloudflare-config.mjs check production
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  deploy:
+    name: Deploy production
+    needs: [gate, configured]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      stage: production
+      commit: ${{ inputs.commit }}
+      bundle_sha256: ${{ needs.gate.outputs.bundle_sha256 }}
+    secrets:
+      CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+  record:
+    name: Record the promotion and tag the version
+    needs: [gate, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Append the promotion record to the commit's evidence note
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+          COMMIT: ${{ inputs.commit }}
+          VERSION_ID: ${{ needs.deploy.outputs.version_id }}
+          BUNDLE_SHA256: ${{ needs.gate.outputs.bundle_sha256 }}
+          TAG: ${{ needs.gate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          node scripts/cicd/promotion.mjs promotion-note "$COMMIT" "$VERSION_ID" "$BUNDLE_SHA256" "$TAG" > "$RUNNER_TEMP/promotion-note.txt"
+          cat "$RUNNER_TEMP/promotion-note.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/ci/append-evidence-note.sh "$RUNNER_TEMP/promotion-note.txt" "$COMMIT"
+      - name: Tag the version
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+          COMMIT: ${{ inputs.commit }}
+          TAG: ${{ needs.gate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "$TAG already names $COMMIT"; exit 0
+          fi
+          git tag "$TAG" "$COMMIT"
+          git push origin "refs/tags/$TAG"
+          echo "Tagged $COMMIT as $TAG"
+  cleanup:
+    name: Clean up workflow history
+    needs: [gate, configured, deploy, record]
+    if: always()
+    permissions:
+      actions: write
+    uses: ./.github/workflows/maintenance-workflow-history.yml

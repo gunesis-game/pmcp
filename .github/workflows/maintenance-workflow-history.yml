@@ -5,7 +5,7 @@ name: Maintenance · Workflow history cleanup
 on:
   workflow_call:
   workflow_run:
-    workflows: ['CI', 'Configure Cloudflare', 'E2E · Cloudflare OAuth revocation', 'E2E · Turso live acceptance', 'Maintenance · Dependency lockfile update']
+    workflows: ['CI', 'Configure Cloudflare', 'E2E · Cloudflare OAuth revocation', 'E2E · Turso live acceptance', 'Maintenance · Dependency lockfile update', 'Promote', 'Rollback']
     types: [completed]
   workflow_dispatch:
 permissions:

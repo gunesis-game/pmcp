@@ -1,6 +1,8 @@
 # Release candidate pipeline (#24), called by CI for the commit it deploys:
 # Turso usage check -> reset the release candidate database -> deploy rc ->
-# integration -> e2e-turso -> e2e-oauth2 (normal) -> e2e-oauth2 (S2 drill).
+# integration -> e2e-turso -> e2e-oauth2 (normal) -> e2e-oauth2 (S2 drill) ->
+# record the release-candidate evidence (only when every job passed; the promote
+# pipeline refuses a commit without it, #24 step 6).
 # Each e2e-oauth2 run holds the pmcp-cloudflare concurrency group, so nothing
 # else changes Cloudflare or ends its temporary settings during a sign-in.
 # The usage check stops the run before the Turso organization reaches 80% of
@@ -134,3 +136,37 @@ jobs:
       CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
       PMCP_GMAIL_APP_PASSWORD: ${{ secrets.PMCP_GMAIL_APP_PASSWORD }}
       PMCP_REPO_WRITE_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+  record:
+    name: Record release-candidate evidence
+    needs: [usage, reset, deploy, integration, e2e-turso, e2e-oauth2, e2e-oauth2-s2-drill]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Compose the release-candidate record
+        env:
+          BUNDLE_SHA256: ${{ needs.deploy.outputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          node scripts/cicd/promotion.mjs rc-note "$BUNDLE_SHA256" > "$RUNNER_TEMP/rc-note.txt"
+          cat "$RUNNER_TEMP/rc-note.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Append durable evidence
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+        run: bash scripts/ci/append-evidence-note.sh "$RUNNER_TEMP/rc-note.txt"
+      # The record is useful only if the promotion gate accepts it.
+      - name: Check the commit now passes the promotion gate
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/notes/ci-evidence:refs/notes/ci-evidence
+          git notes --ref=ci-evidence show "$COMMIT" | node scripts/cicd/promotion.mjs gate "$COMMIT" "$GITHUB_REPOSITORY"
