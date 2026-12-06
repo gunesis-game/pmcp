@@ -92,3 +92,15 @@ This replaces the one-off rule in the previous entry; that entry stands as the f
 - Zone `gunesis.net`: Zone Read; Zone Settings Write and Read; DNS Write and Read; Workers Routes Write and Read; Bot Management Write and Read.
 
 **Accepted.** The token never expires, so it stays valid until the operator rolls or deletes it.
+
+## Step 1 bootstrap complete — 2026-12-06
+
+**Done.** The five repository secrets exist (names checked with `gh secret list`; values never seen by the agent):
+- `CLOUDFLARE_MASTER_TOKEN`, stored 11:27:47 UTC after the operator rolled `pmcp-cicd-master` at 11:27:36 UTC; the token is active, has no expiry and was not yet used;
+- `PMCP_GMAIL_APP_PASSWORD`, stored 11:17:43 UTC;
+- `TURSO_AUTH_TOKEN` (read and write) and `TURSO_READ_ONLY_AUTH_TOKEN` (read only), group tokens for the Turso group `default`, stored 11:35 UTC; created by the operator in the Turso dashboard;
+- `PMCP_REPO_WRITE_TOKEN`, unchanged.
+
+The operator confirmed that the release candidate database `pmcp-rc` exists in the `default` group ("Yes, it exists"). The old variables, the `phase86-live` environment and its secrets stay until the steps that retire them.
+
+**Not yet shown.** That the stored master token value works: the first step 2 workflow verifies it.
