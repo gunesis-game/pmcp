@@ -14,7 +14,7 @@ test("production Worker configuration is dedicated and fails closed by default",
  assert.equal(config.preview_urls,false);
  assert.deepEqual(config.routes,[{pattern:"pmcp.gunesis.net",custom_domain:true}]);
  assert.deepEqual(config.observability,{logs:{enabled:true,invocation_logs:false},traces:{enabled:false},redact_query_string:true});
- assert.deepEqual(config.vars,{"PMCP_RESOURCE_URL":"https://pmcp.gunesis.net/mcp","PMCP_ALLOWED_ORIGINS":"","PMCP_FREE_TIER_VERIFIED":"false","PMCP_ACCESS_AUDIENCE":"fc9642664e653cb483db0b6c5dcb4343007d1fcec7a359fc9a7d24b7812b91bc","PMCP_ACCESS_ISSUER":"https://black-surf-581c.cloudflareaccess.com","TURSO_DATABASE_URL":"turso://pmcp-marchuanv.aws-eu-west-1.turso.io","PMCP_DB_MAX_TRANSACTIONS":"256","PMCP_DB_MAX_STATEMENTS":"8192","PMCP_DB_MAX_RETURNED_ROWS":"65536","PMCP_DB_MAX_AFFECTED_ROWS":"8192","PMCP_DB_MAX_ACCOUNTED_BYTES":"33554432"});
+ assert.deepEqual(config.vars,{"PMCP_RESOURCE_URL":"https://pmcp.gunesis.net/mcp","PMCP_ALLOWED_ORIGINS":"","PMCP_ACCESS_AUDIENCE":"fc9642664e653cb483db0b6c5dcb4343007d1fcec7a359fc9a7d24b7812b91bc","PMCP_ACCESS_ISSUER":"https://black-surf-581c.cloudflareaccess.com","TURSO_DATABASE_URL":"turso://pmcp-marchuanv.aws-eu-west-1.turso.io","PMCP_DB_MAX_TRANSACTIONS":"256","PMCP_DB_MAX_STATEMENTS":"8192","PMCP_DB_MAX_RETURNED_ROWS":"65536","PMCP_DB_MAX_AFFECTED_ROWS":"8192","PMCP_DB_MAX_ACCOUNTED_BYTES":"33554432"});
  assert.doesNotThrow(()=>new DeploymentBudget().read(config.vars));
  // Membership is decided by the Cloudflare Access policy, not by Worker configuration.
  assert.ok(!("PMCP_READ_PRINCIPALS" in config.vars) && !("PMCP_WRITE_PRINCIPALS" in config.vars));

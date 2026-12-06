@@ -14,7 +14,6 @@ export class CloudflareIngress {
     const reject=(status:number)=>new Response("Request unavailable.",{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
     try{
       if(request.signal.aborted)return reject(503);
-      if(env.PMCP_FREE_TIER_VERIFIED!=="true")return reject(503);
       let configured:URL;
       try{configured=new URL(env.PMCP_RESOURCE_URL??"");}catch{return reject(503);}
       if(configured.protocol!=="https:"||configured.pathname!=="/mcp"||configured.username||configured.password||configured.search||configured.hash)return reject(503);

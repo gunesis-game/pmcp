@@ -10,8 +10,8 @@ const config={PMCP_RESOURCE_URL:"https://pmcp.example/mcp",PMCP_OAUTH_ISSUER:"ht
  PMCP_OAUTH_INTROSPECTION_CLIENT_ID:"client",PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET:"private-secret",
  TURSO_DATABASE_URL:"https://pmcp.example",TURSO_AUTH_TOKEN:"private-token",PMCP_PORT:"8080"};
 
-test("production executable refuses missing configuration, invalid port and unverified Free-tier deployment",()=>{
- for(const env of [{},{...config,PMCP_PORT:"0",PMCP_FREE_TIER_VERIFIED:"true"},config]){
+test("production executable refuses missing configuration, an invalid port and an unallocated database allowance",()=>{
+ for(const env of [{},{...config,PMCP_PORT:"0"},config]){
   const result=spawnSync(process.execPath,[executable],{env,encoding:"utf8",timeout:10000});
   assert.ifError(result.error);
   assert.equal(result.status,1);
@@ -23,7 +23,7 @@ test("production executable refuses missing configuration, invalid port and unve
 test("production database allowance must be explicitly allocated before remote connection",()=>{
  const allowance={PMCP_DB_MAX_TRANSACTIONS:"10",PMCP_DB_MAX_STATEMENTS:"100",
  PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"65536"};
- for(const env of [{...config,PMCP_FREE_TIER_VERIFIED:"true"},{...config,PMCP_FREE_TIER_VERIFIED:"true",...allowance,PMCP_DB_MAX_STATEMENTS:"0"}]){
+ for(const env of [config,{...config,...allowance,PMCP_DB_MAX_STATEMENTS:"0"}]){
   const result=spawnSync(process.execPath,[executable],{env,encoding:"utf8",timeout:10000});
   assert.ifError(result.error);assert.equal(result.status,1);
   assert.match(result.stderr,/PMCP startup or shutdown failed/);

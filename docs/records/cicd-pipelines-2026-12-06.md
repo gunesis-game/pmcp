@@ -238,3 +238,7 @@ CI run 47652083294 (commit `36f615f`) passed every job and deployed the release 
 **Run 47656559037** (commit `2501ffc`): Turso refused `/usage` to the group-pinned token: "group-scoped token cannot access org-level resources". The operator then replaced the secret with an organization-wide token; asked whether it was Read-only, the operator answered "no id does not have read only" and "there is no option for readonly it is either full org access or not". With that full-access token the rerun (attempt 2) passed every job: usage 2804 rows read, 237 rows written, 16384 storage bytes (0.0% of each Free limit); reset (21 objects); deploy; `integration`; `e2e-turso` ("Reconciled commit row count: 1").
 
 **Decision.** A full-access organization token is not kept: it could delete every database and mint tokens. The agent proposed reading each database's own usage, which is not an organization-level resource, with the read-only token pinned to `default`; the operator recreated that token ("done updated the token back to default (2 dbs)"). `scripts/cicd/turso-usage.mjs` now reads `/v1/organizations/marchuanv/databases/{name}/usage` for the rc and production databases (names from `cicd/cloudflare.json`), sums them and compares with the Free limits. The organization has those two databases only, all in `default`; a database added outside the stages would not be counted.
+
+## Continued — 2026-12-06
+
+This file reached the 40 KB limit after step 4. Steps 5 to 7 are recorded in [cicd-pipelines-steps-5-7-2026-12-06.md](cicd-pipelines-steps-5-7-2026-12-06.md).

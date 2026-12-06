@@ -83,7 +83,7 @@ test("production executable exits after startup failure or cancellation despite 
     PMCP_OAUTH_JWKS_URL:"https://auth.example/jwks",PMCP_OAUTH_INTROSPECTION_URL:"https://auth.example/introspect",
     PMCP_OAUTH_INTROSPECTION_CLIENT_ID:"client",PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET:"test",PMCP_ALLOWED_ORIGINS:"",
     TURSO_DATABASE_URL:"https://pmcp.example",TURSO_AUTH_TOKEN:token("rw"),TURSO_READ_ONLY_AUTH_TOKEN:token("ro"),
-    PMCP_PORT:"12345",PMCP_FREE_TIER_VERIFIED:"true",PMCP_DB_MAX_TRANSACTIONS:"100",PMCP_DB_MAX_STATEMENTS:"100",
+    PMCP_PORT:"12345",PMCP_DB_MAX_TRANSACTIONS:"100",PMCP_DB_MAX_STATEMENTS:"100",
     PMCP_DB_MAX_RETURNED_ROWS:"100",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"100000"};
    child=spawn(process.execPath,["--import","data:text/javascript;base64,"+Buffer.from(preload).toString("base64"),"pmcp.ts"],
     {cwd:new URL("../../",import.meta.url),env,stdio:["ignore","pipe","pipe"]});

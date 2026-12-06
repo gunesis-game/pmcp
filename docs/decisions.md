@@ -71,6 +71,6 @@ When a new binding decision is recorded: append the record to the newest file in
 
 ## Production activation
 
-**Amended 2026-12-06 by [#24](https://github.com/gunesis-game/pmcp/issues/24) ([record](records/cicd-pipelines-2026-12-06.md#canonical-cicd-approval--2026-12-06)):** the activation gates and `PMCP_FREE_TIER_VERIFIED` are removed at #24 step 5, and the first successful promotion is production going live. Until then the text below applies.
+**Amended 2026-12-06 by [#24](https://github.com/gunesis-game/pmcp/issues/24) ([record](records/cicd-pipelines-2026-12-06.md#canonical-cicd-approval--2026-12-06)):** the activation gates and `PMCP_FREE_TIER_VERIFIED` are removed at #24 step 5 ([done](records/cicd-pipelines-steps-5-7-2026-12-06.md#step-5-started-tokens-and-e2e-oauth2--2026-12-06)), and the first successful promotion is production going live. Until then the text below applies, with no gate in the code: production has no deployment and no workflow deploys it before the promotion.
 
 Production activation is **prohibited** until all applicable acceptance gates are satisfied and the operator gives separate explicit activation authorization. Keep both activation gates and `PMCP_FREE_TIER_VERIFIED=false`. Tracked in [#7](https://github.com/gunesis-game/pmcp/issues/7) and [#8](https://github.com/gunesis-game/pmcp/issues/8); the security gate is [#5](https://github.com/gunesis-game/pmcp/issues/5).

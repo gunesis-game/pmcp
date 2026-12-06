@@ -9,8 +9,6 @@ try {
   const config=new DeploymentConfig().read(process.env);
   const portText=process.env.PMCP_PORT;
   if(!portText||!/^[1-9][0-9]{0,4}$/.test(portText)||Number(portText)>65535)throw new Error("Invalid listener port.");
-  // Explicit operator confirmation, not a provider quota or billing guarantee.
-  if(process.env.PMCP_FREE_TIER_VERIFIED!=="true")throw new Error("Free-tier verification required.");
   const consumption=new DeploymentBudget().read(process.env);
   const {turso,...application}=config;
   const database=new TursoKnowledgeDatabase(new TursoSessionClient(turso));
@@ -19,6 +17,6 @@ try {
   process.exit(0);
 } catch {
   // Never print SDK exceptions, connection strings or environment values.
-  writeSync(2,"PMCP startup or shutdown failed. Verify deployment configuration, Free-tier confirmation, database availability and schema compatibility.\n");
+  writeSync(2,"PMCP startup or shutdown failed. Verify deployment configuration, database availability and schema compatibility.\n");
   process.exit(1);
 }

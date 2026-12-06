@@ -16,7 +16,7 @@ Required environment configuration:
 - PMCP_OAUTH_ISSUER, PMCP_OAUTH_JWKS_URL
 - PMCP_OAUTH_INTROSPECTION_URL, PMCP_OAUTH_INTROSPECTION_CLIENT_ID, PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET
 - TURSO_DATABASE_URL, TURSO_AUTH_TOKEN (read-write JWT), TURSO_READ_ONLY_AUTH_TOKEN (distinct read-only JWT); both scoped to the same database or the same Turso group ([amendment](records/cicd-pipelines-2026-12-06.md#turso-group-credentials-accepted--2026-12-06))
-- PMCP_PORT (explicit loopback port, 1–65535), PMCP_FREE_TIER_VERIFIED=true (only after applicable acceptance requirements are satisfied and separate explicit production activation authorization is granted)
+- PMCP_PORT (explicit loopback port, 1–65535)
 
 - Required explicit process-lifetime application allowances: PMCP_DB_MAX_TRANSACTIONS, PMCP_DB_MAX_STATEMENTS, PMCP_DB_MAX_RETURNED_ROWS, PMCP_DB_MAX_AFFECTED_ROWS, PMCP_DB_MAX_ACCOUNTED_BYTES (positive decimal integers; allocate from verified remaining capacity with headroom). No production default allocation.
 - Optional PMCP_ALLOWED_ORIGINS (comma-separated HTTPS origins)

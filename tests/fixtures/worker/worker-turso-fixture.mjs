@@ -102,7 +102,7 @@ export async function tursoAcceptance(integrated=false){
    const now=Math.floor(Date.now()/1000);
    token=await signJwt({iss:issuer,aud:[audience],sub:"fixture",email:"fixture.reader@gmail.com",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
    writer=await signJwt({iss:issuer,aud:[audience],sub:"fixture-writer",email:"fixture.writer@gmail.com",type:"app",iat:now,exp:now+300},{alg:"RS256",kid:"integrated"},privateKey);
-   const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource,PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,
+   const env={PMCP_RESOURCE_URL:resource,PMCP_ACCESS_ISSUER:issuer,PMCP_ACCESS_AUDIENCE:audience,
     TURSO_DATABASE_URL:"turso://db.example",TURSO_AUTH_TOKEN:rw,TURSO_READ_ONLY_AUTH_TOKEN:ro,
     PMCP_DB_MAX_TRANSACTIONS:"5",PMCP_DB_MAX_STATEMENTS:"100",PMCP_DB_MAX_RETURNED_ROWS:"1000",PMCP_DB_MAX_AFFECTED_ROWS:"100",PMCP_DB_MAX_ACCOUNTED_BYTES:"1048576"};
    let id=0;

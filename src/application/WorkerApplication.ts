@@ -13,7 +13,6 @@ import { WorkerFetchTransport } from "../transport/WorkerFetchTransport.ts";
 export class WorkerApplication {
   static async create(env:Readonly<Record<string,string|undefined>>,signal?:AbortSignal){
     signal?.throwIfAborted();
-    if(env.PMCP_FREE_TIER_VERIFIED!=="true")throw new Error("Free-tier verification required.");
     const {turso,...application}=new DeploymentConfig().readWorker(env);
     const consumption=new DeploymentBudget().read(env);
     const outbound=new WorkerOutboundBudget();

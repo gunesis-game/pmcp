@@ -10,7 +10,7 @@ import {BundledKnowledgeSchema} from "../../../src/storage/BundledKnowledgeSchem
 import {DatabaseConsumptionBudget} from "../../../src/storage/DatabaseConsumptionBudget.ts";
 
 const resource="https://pmcp.example/mcp",issuer="https://auth.example";
-const env={PMCP_FREE_TIER_VERIFIED:"true",PMCP_RESOURCE_URL:resource};
+const env={PMCP_RESOURCE_URL:resource};
 const realNow=Date.now.bind(Date);
 let clockOffset=0,oldToken,keyOutage=false;
 let jwk,token,revoked=false,outage=false,keys=0,checks=0,transactions=0,queries=0,unexpected=0,active=0,peak=0,starts=0,keyActive=0,keyPeak=0,starting=false,bodyCancelled=0,abortReads=0;
