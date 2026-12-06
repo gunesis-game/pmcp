@@ -219,6 +219,8 @@ export class Phase86ChromeDriverPin {
   #accessConsent;
   #requestPin;
   #used = false;
+  #completed = false;
+  #tokenRead = false;
   #correlate;
 
   constructor({port, session, syntheticOrigin, requestPin}) {
@@ -466,6 +468,7 @@ export class Phase86ChromeDriverPin {
         retries = 0;
         if (current.href === this.#done.href) {
           report?.('callback-browser-redirect-completed');
+          this.#completed = true;
           return;
         }
         if (this.#accessAuthorized && current.origin === this.#accessAuthorized.origin &&
@@ -497,6 +500,39 @@ export class Phase86ChromeDriverPin {
       throw Error('phase86-browser-callback-rejected');
     } catch {
       throw Error(deadline.aborted ? 'phase86-browser-deadline-exceeded' : 'phase86-browser-authorization-failed');
+    }
+  }
+
+  // Stage 3 (#5): once, after a completed sign-in, open the protected resource so the browser
+  // presents its Access application session, then read that session's token for the email
+  // claim check. The token is returned in memory only and never reported.
+  async readAccessToken(signal, report) {
+    if (!this.#completed || this.#tokenRead || !(signal instanceof AbortSignal)) {
+      throw Error('phase86-browser-assertion-rejected');
+    }
+    this.#tokenRead = true;
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+    let stage = 'assertion-resource-unavailable';
+    try {
+      await this.#command('/url', {url:resource}, deadline);
+      const current = new URL(await this.#command('/url', undefined, deadline));
+      if (current.origin !== resourceOrigin) {
+        stage = 'assertion-resource-redirected';
+        throw Error();
+      }
+      report?.('assertion-resource-opened');
+      stage = 'assertion-cookie-unavailable';
+      const cookie = await this.#command('/cookie/CF_Authorization', undefined, deadline);
+      const host = new URL(resource).hostname;
+      if (cookie?.name !== 'CF_Authorization' || typeof cookie.value !== 'string' || cookie.value.length === 0 ||
+          cookie.secure !== true || cookie.httpOnly !== true || ![host, '.' + host].includes(cookie.domain)) {
+        throw Error();
+      }
+      report?.('assertion-cookie-read');
+      return Buffer.from(cookie.value, 'ascii');
+    } catch {
+      report?.(deadline.aborted ? 'assertion-deadline-exceeded' : stage);
+      throw Error('phase86-browser-assertion-unavailable');
     }
   }
 }

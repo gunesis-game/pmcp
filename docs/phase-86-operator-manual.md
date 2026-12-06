@@ -12,7 +12,7 @@ What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Clou
 | --- | --- | --- | --- |
 | `dry` | Synthetic rehearsal; records a dry evidence note | No | None |
 | `credentials` | Checks the Gmail secrets are present and well-formed | No | 1 environment review |
-| `signin` | Signs in once as the workflow identity and discards the code unused | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
+| `signin` | Signs in once as the workflow identity, discards the code unused, checks the Access token's Gmail email claim and measures dispatch timing (about 5 minutes). With **runner_loss** ticked, it then shuts its own runner down so recovery must revoke (Stage 3 drill) | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 | `live` *(when enabled)* | Full S1–S6 revocation run | Yes | Approval of the run on [#5](https://github.com/gunesis-game/pmcp/issues/5), then 2 environment reviews |
 
 You never need the Cloudflare dashboard during a run. Use it when a Cloudflare token needs replacement.
@@ -58,7 +58,7 @@ The current token, `pmcp-phase86-recovery`, has no expiration ([decision](record
 
 ## Running the workflow
 
-GitHub → Actions → **E2E · Cloudflare OAuth revocation** → Run workflow → branch `main` → choose the mode → Run.
+GitHub → Actions → **E2E · Cloudflare OAuth revocation** → Run workflow → branch `main` → choose the mode → Run. Leave **runner_loss** unticked except for the Stage 3 drill below; the run refuses it with any mode but `signin`.
 
 The run refuses to start unless `main` is unchanged since dispatch and CI passed for that exact commit. If you pushed in between, wait for CI and dispatch again.
 
@@ -79,7 +79,16 @@ Approve the one `phase86-live` review when GitHub asks (the yellow **Review depl
 
    Anything unexpected is flagged, and the snapshot job then fails: the run stops and there is nothing to approve. If nothing is flagged and the version is the one you expect, continue. If the version is not the one you expect, reject the second review.
 3. **Second review — approve the snapshot.** Approve the `phase86-live` review for the **Windows Phase 86 controller** and **Phase 86 independent recovery** jobs (GitHub shows them together). This approval makes the summary's values the approved ones. The live runner checks Cloudflare against them before sign-in and again before the code exchange, and stops on any change.
-4. **Wait.** Do not re-run, cancel or approve anything else. A `live` run takes up to about 20 minutes. Never use **Re-run jobs**: only attempt 1 is accepted, and a re-run is refused.
+4. **Wait.** Do not re-run, cancel or approve anything else. A `signin` run takes about 5 minutes after approval, a drill run about 12, and a `live` run up to about 20. Never use **Re-run jobs**: only attempt 1 is accepted, and a re-run is refused.
+
+### Stage 3 drill (`signin` with runner_loss)
+
+Stage 3 ([#5](https://github.com/gunesis-game/pmcp/issues/5)) needs one `signin` run that also proves recovery after the whole Windows runner is lost. Dispatch `signin` with **runner_loss** ticked; approvals and reviews are the same as any `signin` run. After a passing sign-in, email claim check and timing measurement, the controller turns Bot Fight Mode back on and shuts its runner down instead of marking clean completion. **The run then ends red; that is expected.** It passed the drill when:
+- the controller log shows the sign-in checkpoints through `browser-cleanup-passed`, `assertion-email-claim-gmail`, `dispatch-timing-within-250ms` and `phase86-runner-loss-drill`, and the controller job failed without reaching *Confirm clean Phase 86 completion*;
+- the recovery job's *Revoke when controller cleanup is unconfirmed* step passed with `phase86-recovery-identity-revoked`;
+- its *Turn Bot Fight Mode back on after the controller* step passed.
+
+If the controller log ends with "The runner survived the drill.", the shutdown did not happen; tell the agent.
 
 ## Reading the result
 
@@ -88,6 +97,7 @@ The PIN email subject is `Cloudflare Access login code for pmcp.gunesis.net` (co
 | You see | Meaning | What to do |
 | --- | --- | --- |
 | All jobs green | The run passed its checks | Tell the agent; it reviews the evidence before anything is recorded as accepted |
+| Drill run red, as described in the Stage 3 drill section | Expected for runner_loss | Tell the agent; it reviews the drill evidence |
 | **Record live evidence** job (`live` only) | Writes the reduced S6 record to the run summary and the commit's evidence note, pass or fail. It shows observations, not acceptance. Publishing it automatically is approved: its fixed field list, client ID included, is the S6 disclosure review ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#s6-disclosure-review-by-fixed-field-list--2026-12-05)) | Nothing; the agent reviews it |
 | Preflight or snapshot failed | Cloudflare or GitHub state differed from what is required | Read the summary; fix the state or ask the agent. Nothing was signed in |
 | Live job failed on timing | The revocation acknowledgement or a probe missed its time window | A demonstrated timing blocker, not a reason to retry ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#controller-revocation-request-channel--2026-12-05)). Tell the agent |

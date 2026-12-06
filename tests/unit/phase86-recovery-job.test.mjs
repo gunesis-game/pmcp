@@ -232,3 +232,23 @@ test('request operations refuse a run without an exact commit', async () => {
   const {result} = await serve('revoke-workflow', {identity:fakeIdentity(), extraEnv:{GITHUB_SHA:'main'}});
   assert.deepEqual(result, {exitCode:2,message:'phase86-recovery-context-rejected'});
 });
+
+test('a signin run never sends a request: its steps hold the arming position without touching Cloudflare', async () => {
+  const signinEnv = {PMCP_PHASE86_RECOVERY_MODE:'signin'};
+  const pauses = [];
+  let reads = 0;
+  // The controller is still running for two reads, then ends; the hold returns then.
+  const jobs = async () => reads++ < 2 ? [controller('in_progress',null)] : [controller('completed','failure')];
+  const identity = {make:() => ({identities:async () => assert.fail('no Cloudflare call in signin'),
+    sessions:async () => assert.fail('no Cloudflare call in signin'), revokeWorkflow:async () => assert.fail('no revoke')})};
+  for (const operation of ['observe-issued', 'revoke-workflow']) {
+    const writes = [];
+    const result = await phase86RecoveryEntry([operation], {env:{...requestEnv, ...signinEnv}, makeIdentityRevoker:identity.make,
+      makeRevoker:() => ({revoke:async () => assert.fail('no app-wide revoke')}), readStatuses:async () => assert.fail('no request in signin'),
+      readJobs:jobs, pause:async ms => { pauses.push(ms); }, write:async (_file, text) => { writes.push(text); }});
+    assert.deepEqual(result, {exitCode:0,message:'phase86-recovery-not-requested'});
+    assert.deepEqual(writes, [(operation === 'observe-issued' ? 'issued' : 'revoke') + '=not-requested\n']);
+  }
+  // Only the first step waited; it polled the jobs every 4 s until the controller ended.
+  assert.deepEqual(pauses, [4000, 4000]);
+});

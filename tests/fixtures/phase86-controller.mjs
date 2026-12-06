@@ -7,6 +7,13 @@ export const failureCodes = ['preflight','ambiguous-issuance','expiry','continui
   'revoke','revoke-deadline','schedule','expiry-margin','probe','deadline','sustained','ambiguous-refresh',
   'refresh','clock'];
 
+// Probe dispatch schedule after the revocation request r, in seconds; each
+// dispatch must land within the tolerance after its target. The signin
+// qualification measures the same schedule on the hosted runner (Stage 3).
+export const probeOffsets = [5, 15, 30, 60, 90, 120];
+export const refreshOffset = 180;
+export const dispatchTolerance = 0.250;
+
 // Offline controller only; no live transport. io.utc (epoch ms, optional)
 // stamps issuance and the revocation request for the S6 record.
 export async function run(io) {
@@ -26,7 +33,7 @@ export async function run(io) {
   const dispatch = async target => {
     await io.waitUntil(target);
     const actual = now();
-    if (actual < target || actual > target + 0.250) throw Error('schedule');
+    if (actual < target || actual > target + dispatchTolerance) throw Error('schedule');
     return actual;
   };
   try {
@@ -56,7 +63,7 @@ export async function run(io) {
     evidence.timing.revocationAcknowledged = now() - r;
     if (now() - t0 > 120) throw Error('revoke-deadline');
     let first = null, consecutive = 0;
-    for (const offset of [5,15,30,60,90,120]) {
+    for (const offset of probeOffsets) {
       const dispatched = await dispatch(r + offset);
       if (!credentials.check('access',grant.access)) throw Error('continuity');
       const result = await io.probe(grant.access);
@@ -70,7 +77,7 @@ export async function run(io) {
       if (offset === 60 && (first === null || first > 60)) throw Error('deadline');
     }
     if (consecutive < 3) throw Error('sustained');
-    evidence.refreshDispatchedAfterRevocation = await dispatch(r + 180) - r;
+    evidence.refreshDispatchedAfterRevocation = await dispatch(r + refreshOffset) - r;
     if (!credentials.consumeRefresh(grant.refresh)) throw Error('continuity');
     let refresh;
     try { refresh = await boundedToken(io.tokenSignal(), signal => io.refresh(signal,grant.refresh)); }

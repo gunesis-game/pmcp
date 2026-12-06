@@ -41,11 +41,18 @@ async function runSignin(env, {reader, boundaries, qualify, send, report} = {}) 
     send ??= (await import('../tests/fixtures/phase86-https.mjs')).phase86Https();
     const expected = approvedSnapshot(env);
     const preflight = createLivePreflight(expected, reader({env, approvedVersion:expected.activeVersion}));
-    const result = await qualify({...boundaries({env, preflight, mode:'signin', ...(report ? {report} : {})}), send});
+    const result = await qualify({...boundaries({env, preflight, mode:'signin', ...(report ? {report} : {})}), send,
+      ...(report ? {report} : {})});
+    const lateness = result?.dispatch?.maxLatenessMs;
     if (result?.mode !== 'signin' || result.callback !== 'received' ||
-        result.code !== 'discarded-unexchanged' || result.browser !== 'destroyed') {
+        result.code !== 'discarded-unexchanged' || result.browser !== 'destroyed' ||
+        result.assertion !== 'gmail-email-claim' || result.dispatch?.dispatches !== 7 ||
+        !Number.isSafeInteger(lateness) || lateness < 0 || lateness > 250) {
       return {exitCode:1, message:'phase86-signin-failed'};
     }
+    // Worst dispatch lateness, bucketed so the log carries no fine-grained timing.
+    report?.('dispatch-max-lateness-' + (lateness < 10 ? 'under-10ms' : lateness < 50 ? 'under-50ms' :
+      lateness < 100 ? 'under-100ms' : 'within-250ms'));
     return {exitCode:0, message:'phase86-signin-pass'};
   } catch {
     return {exitCode:1, message:'phase86-signin-failed'};

@@ -2,6 +2,8 @@
 # Manual only. Refuses a commit without a passing CI evidence note.
 # Modes: dry (synthetic, no secrets), credentials (protected secret format check),
 # signin (protected qualification), and live (refused pending qualification, #20).
+# runner_loss (signin only) ends a passing sign-in by shutting the Windows runner
+# down, so the independent recovery job must revoke the session (Stage 3, #5).
 # signin and live take two phase86-live reviews: the snapshot job reads
 # Cloudflare and summarises it; approving the live and recovery jobs approves
 # that snapshot (docs/phase-86-operator-manual.md).
@@ -15,6 +17,11 @@ on:
         default: dry
         type: choice
         options: [dry, credentials, signin, live]
+      runner_loss:
+        description: signin only - deliberately lose the Windows runner after sign-in (Stage 3 drill)
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -26,6 +33,7 @@ jobs:
     timeout-minutes: 5
     env:
       MODE: ${{ inputs.mode }}
+      RUNNER_LOSS: ${{ inputs.runner_loss }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Require manual main execution and a qualified mode
@@ -38,6 +46,9 @@ jobs:
             dry|credentials|signin) ;;
             *) echo 'Live boundaries not qualified.'; exit 2 ;;
           esac
+          if [ "$RUNNER_LOSS" = true ] && [ "$MODE" != signin ]; then
+            echo 'The runner-loss drill runs only with signin.'; exit 2
+          fi
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           test "$current" = "$GITHUB_SHA"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -195,16 +206,14 @@ jobs:
           $status = @(node scripts/phase86-live.mjs $env:MODE)
           $exitCode = $LASTEXITCODE
           if ($env:MODE -ceq 'signin') {
-            $checkpoints = '^phase86-signin-stage: (browser-starting|browser-ready|authorization-page-opened|mailbox-ready|email-submitted|matching-pin-parsed|pin-submitted|callback-browser-redirect-completed|browser-cleanup-passed|browser-cleanup-unconfirmed|pin-form-inspection-command-failed|pin-form-page-rejected|pin-form-rejected|pin-form-field-unavailable|pin-form-ready|pin-submit-command-failed|pin-submit-form-rejected|pin-request-nonce-unavailable|pin-email-request-matched|pin-redirect-command-failed|pin-redirect-command-retried|pin-redirect-driver-(javascript-error|no-such-window|no-such-frame|no-such-execution-context|script-timeout|timeout|unexpected-alert|invalid-session|unknown-error|transport|other)|pin-redirect-unexpected-origin|pin-redirect-pmcp-app|pin-redirect-pmcp-app-access-path|pin-redirect-pmcp-access-authorized|pin-redirect-pmcp-access-consent|authorization-reopened|authorization-reopen-rejected|authorization-reopen-login-required|consent-approved|consent-repeated|consent-submit-rejected|consent-rejected-(button-count|no-form|form-count|method|action-origin|target|submit-override|resource-unnamed)|consent-page-(status-(2xx|3xx|4xx|5xx|unknown)|forms-(0|1|many)|method-(get|post|dialog|other)|buttons-(0|1|many)|approve-button|deny-button|pin-field|email-field|iframe|names-resource)|pin-redirect-chromium-error|pin-redirect-alternate-loopback|pin-redirect-browser-blank|pin-redirect-other-https|pin-redirect-other-scheme|pin-redirect-unexpected-loopback-path|pin-redirect-loopback-callback-observed|pin-redirect-cloudflare-rejected|pin-redirect-cloudflare-code-used|pin-redirect-deadline-exceeded|pin-entry-form-observed|pin-entry-form-unconfirmed|pin-form-action-route-verify|pin-form-action-route-verify-pin|pin-form-action-route-verify-otp|pin-form-action-route-otp|pin-form-action-route-pin|pin-form-action-route-code|pin-form-action-route-callback-exact|pin-form-action-route-callback-nested|pin-form-action-route-oauth|pin-form-action-route-sso|pin-form-action-route-unknown|pin-form-rejected-(field-count|field-form|method|action-origin|action-path|target|submit-count|submit-override))$'
+            $checkpoints = '^phase86-signin-stage: (browser-starting|browser-ready|authorization-page-opened|mailbox-ready|email-submitted|matching-pin-parsed|pin-submitted|callback-browser-redirect-completed|browser-cleanup-passed|browser-cleanup-unconfirmed|pin-form-inspection-command-failed|pin-form-page-rejected|pin-form-rejected|pin-form-field-unavailable|pin-form-ready|pin-submit-command-failed|pin-submit-form-rejected|pin-request-nonce-unavailable|pin-email-request-matched|pin-redirect-command-failed|pin-redirect-command-retried|pin-redirect-driver-(javascript-error|no-such-window|no-such-frame|no-such-execution-context|script-timeout|timeout|unexpected-alert|invalid-session|unknown-error|transport|other)|pin-redirect-unexpected-origin|pin-redirect-pmcp-app|pin-redirect-pmcp-app-access-path|pin-redirect-pmcp-access-authorized|pin-redirect-pmcp-access-consent|authorization-reopened|authorization-reopen-rejected|authorization-reopen-login-required|consent-approved|consent-repeated|consent-submit-rejected|consent-rejected-(button-count|no-form|form-count|method|action-origin|target|submit-override|resource-unnamed)|consent-page-(status-(2xx|3xx|4xx|5xx|unknown)|forms-(0|1|many)|method-(get|post|dialog|other)|buttons-(0|1|many)|approve-button|deny-button|pin-field|email-field|iframe|names-resource)|pin-redirect-chromium-error|pin-redirect-alternate-loopback|pin-redirect-browser-blank|pin-redirect-other-https|pin-redirect-other-scheme|pin-redirect-unexpected-loopback-path|pin-redirect-loopback-callback-observed|pin-redirect-cloudflare-rejected|pin-redirect-cloudflare-code-used|pin-redirect-deadline-exceeded|pin-entry-form-observed|pin-entry-form-unconfirmed|pin-form-action-route-verify|pin-form-action-route-verify-pin|pin-form-action-route-verify-otp|pin-form-action-route-otp|pin-form-action-route-pin|pin-form-action-route-code|pin-form-action-route-callback-exact|pin-form-action-route-callback-nested|pin-form-action-route-oauth|pin-form-action-route-sso|pin-form-action-route-unknown|pin-form-rejected-(field-count|field-form|method|action-origin|action-path|target|submit-count|submit-override)|assertion-(resource-opened|resource-unavailable|resource-redirected|cookie-read|cookie-unavailable|deadline-exceeded|email-claim-gmail|rejected|certs-unavailable|malformed|algorithm|key|signature|issuer|audience|type|subject|expiry|email-missing|email-not-gmail|email-identity)|dispatch-timing-(within-250ms|late)|dispatch-max-lateness-(under-10ms|under-50ms|under-100ms|within-250ms))$'
             $status | Where-Object { $_ -cmatch $checkpoints } | Write-Output
             $status = @($status | Where-Object { $_ -cnotmatch $checkpoints })
           }
           if ($exitCode -ne 0 -or $status.Count -ne 1 -or $status[0] -cne "phase86-$($env:MODE)-pass") { throw 'Phase 86 run rejected.' }
           'clean_completion=phase86-clean-complete' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-      - name: Confirm clean Phase 86 completion
-        if: steps.execute-live.outputs.clean_completion == 'phase86-clean-complete'
-        shell: pwsh
-        run: Write-Output 'phase86-clean-complete'
+      # Restored before the completion marker and before any runner-loss drill.
+      # The recovery job restores it again after the controller ends.
       - name: Turn Bot Fight Mode back on
         if: ${{ always() && steps.bot-fight-off.outcome != 'skipped' }}
         env:
@@ -213,6 +222,22 @@ jobs:
         run: |
           node scripts/phase86-bot-fight-mode.mjs restore
           if ($LASTEXITCODE -ne 0) { throw 'Bot Fight Mode was not turned back on.' }
+      - name: Confirm clean Phase 86 completion
+        if: steps.execute-live.outputs.clean_completion == 'phase86-clean-complete' && !inputs.runner_loss
+        shell: pwsh
+        run: Write-Output 'phase86-clean-complete'
+      # Stage 3 drill (#5): after a passing sign-in, and instead of the completion
+      # marker, shut this runner down. The workflow identity's Access session is
+      # still active, so the independent recovery job must find the controller
+      # unconfirmed and revoke it from its own runner.
+      - name: Lose this runner deliberately
+        if: steps.execute-live.outputs.clean_completion == 'phase86-clean-complete' && inputs.mode == 'signin' && inputs.runner_loss
+        shell: pwsh
+        run: |
+          Write-Output 'phase86-runner-loss-drill'
+          Stop-Computer -Force
+          Start-Sleep -Seconds 600
+          throw 'The runner survived the drill.'
   credentials:
     name: Protected Gmail credential binding
     needs: preflight
@@ -327,6 +352,15 @@ jobs:
           PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
         shell: bash
         run: node scripts/phase86-recovery-job.mjs revoke
+      # The controller restores Bot Fight Mode itself, but not if its runner is
+      # lost. Runs once the controller has ended or the watch has timed out;
+      # restoring an already-on zone changes nothing.
+      - name: Turn Bot Fight Mode back on after the controller
+        if: ${{ always() }}
+        env:
+          PMCP_PHASE86_ZONE_TOKEN: ${{ secrets.PMCP_PHASE86_ZONE_TOKEN }}
+        shell: bash
+        run: node scripts/phase86-bot-fight-mode.mjs restore
   evidence:
     name: Record dry evidence
     needs: [preflight, rehearsal]

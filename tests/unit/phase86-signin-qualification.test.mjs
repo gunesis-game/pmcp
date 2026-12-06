@@ -4,8 +4,16 @@ import {listenForPhase86Code} from '../fixtures/phase86-callback.mjs';
 import {oauth, redirect} from '../fixtures/phase86-client-wire.mjs';
 import {qualifyPhase86Signin} from '../fixtures/phase86-live-composition.mjs';
 
-function synthetic({approved = true, cleanup = true, failBrowser = false, failClose = false} = {}) {
+// A fake monotonic clock: each wait lands the given lateness (seconds) after its target.
+function fakeClock(lateness = 0.0625) {
+  let t = 1000;
+  return {now:() => t, waitUntil:async target => { t = Math.max(t, target + lateness); }};
+}
+
+function synthetic({approved = true, cleanup = true, failBrowser = false, failClose = false,
+  assertion = 'gmail-email-claim', lateness} = {}) {
   const calls = [];
+  const reports = [];
   let origin, received;
   const dependencies = {
     preflight: async request => {
@@ -49,15 +57,27 @@ function synthetic({approved = true, cleanup = true, failBrowser = false, failCl
       calls.push('destroy');
       return cleanup;
     },
+    inspectAssertion: async signal => {
+      assert.ok(signal instanceof AbortSignal);
+      // The code is already erased when the token is read.
+      assert.deepEqual(received, Buffer.alloc('synthetic-code'.length));
+      calls.push('assertion');
+      if (assertion instanceof Error) throw assertion;
+      return assertion;
+    },
+    clock: fakeClock(lateness),
+    report: label => reports.push(label),
   };
-  return {dependencies, calls, buffer:()=>received};
+  return {dependencies, calls, reports, buffer:()=>received};
 }
 
 test('signin qualification receives a real loopback callback and erases the code without exchange', async () => {
   const fixture = synthetic();
   assert.deepEqual(await qualifyPhase86Signin(fixture.dependencies),
-    {mode:'signin',callback:'received',code:'discarded-unexchanged',browser:'destroyed'});
-  assert.deepEqual(fixture.calls, ['preflight','listen','register','browser','close','destroy']);
+    {mode:'signin',callback:'received',code:'discarded-unexchanged',browser:'destroyed',
+      assertion:'gmail-email-claim',dispatch:{dispatches:7,maxLatenessMs:63}});
+  assert.deepEqual(fixture.calls, ['preflight','listen','register','browser','close','assertion','destroy']);
+  assert.deepEqual(fixture.reports, ['dispatch-timing-within-250ms']);
   assert.deepEqual(fixture.buffer(), Buffer.alloc('synthetic-code'.length));
 });
 
@@ -76,13 +96,38 @@ test('signin qualification closes the listener and destroys a started browser af
 test('signin qualification withholds success when browser cleanup is unconfirmed', async () => {
   const fixture = synthetic({cleanup:false});
   await assert.rejects(qualifyPhase86Signin(fixture.dependencies), {message:'phase86-signin-qualification-failed'});
-  assert.deepEqual(fixture.calls, ['preflight','listen','register','browser','close','destroy']);
+  assert.deepEqual(fixture.calls, ['preflight','listen','register','browser','close','assertion','destroy']);
   assert.deepEqual(fixture.buffer(), Buffer.alloc('synthetic-code'.length));
 });
 
 test('signin qualification still destroys the browser when closing the listener reports failure', async () => {
   const fixture = synthetic({failClose:true});
   await assert.rejects(qualifyPhase86Signin(fixture.dependencies), {message:'phase86-signin-qualification-failed'});
-  assert.deepEqual(fixture.calls, ['preflight','listen','register','browser','close','destroy']);
+  assert.deepEqual(fixture.calls, ['preflight','listen','register','browser','close','assertion','destroy']);
   assert.deepEqual(fixture.buffer(), Buffer.alloc('synthetic-code'.length));
+});
+
+test('signin qualification fails without the Gmail email claim and still destroys the browser', async () => {
+  for (const assertion of [Error('phase86-assertion-rejected'), 'something-else']) {
+    const fixture = synthetic({assertion});
+    await assert.rejects(qualifyPhase86Signin(fixture.dependencies), {message:'phase86-signin-qualification-failed'});
+    assert.deepEqual(fixture.calls, ['preflight','listen','register','browser','close','assertion','destroy']);
+    assert.deepEqual(fixture.reports, []);
+  }
+});
+
+test('signin qualification fails when a dispatch lands outside the 250 ms tolerance', async () => {
+  const late = synthetic({lateness:0.251});
+  await assert.rejects(qualifyPhase86Signin(late.dependencies), {message:'phase86-signin-qualification-failed'});
+  assert.deepEqual(late.reports, ['dispatch-timing-late']);
+  assert.deepEqual(late.calls.at(-1), 'destroy');
+  const edge = synthetic({lateness:0.25});
+  assert.equal((await qualifyPhase86Signin(edge.dependencies)).dispatch.maxLatenessMs, 250);
+});
+
+test('signin qualification requires the email claim boundary', async () => {
+  const fixture = synthetic();
+  delete fixture.dependencies.inspectAssertion;
+  await assert.rejects(qualifyPhase86Signin(fixture.dependencies), {message:'phase86-signin-boundaries-required'});
+  assert.deepEqual(fixture.calls, []);
 });

@@ -49,6 +49,8 @@ function controllerEnv(){
     PMCP_PHASE86_GMAIL_ADDRESS:'phase86.fixture@gmail.com',PMCP_PHASE86_GMAIL_APP_PASSWORD:'aaaa bbbb cccc dddd'};
 }
 const secretKeys=['PMCP_PHASE86_PREFLIGHT_TOKEN','PMCP_PHASE86_GMAIL_ADDRESS','PMCP_PHASE86_GMAIL_APP_PASSWORD'];
+const qualified=(patch={})=>({mode:'signin',callback:'received',code:'discarded-unexchanged',browser:'destroyed',
+  assertion:'gmail-email-claim',dispatch:{dispatches:7,maxLatenessMs:12},...patch});
 
 test('signin compares Cloudflare with the approved snapshot and reports only a fixed status',async()=>{
   const env=controllerEnv();
@@ -69,23 +71,33 @@ test('signin compares Cloudflare with the approved snapshot and reports only a f
       assert.equal(boundaries.send,'send');
       // The comparison is the real live preflight: an empty observation is refused.
       assert.equal(await boundaries.preflight({redirect}),false);
-      return {mode:'signin',callback:'received',code:'discarded-unexchanged',browser:'destroyed'};
+      assert.equal(typeof boundaries.report,'function');
+      return qualified();
     },
   };
-  assert.deepEqual(await phase86Entry(['signin'],{env,signin}),{exitCode:0,message:'phase86-signin-pass'});
+  const reports=[];
+  assert.deepEqual(await phase86Entry(['signin'],{env,signin:{...signin,report:label=>reports.push(label)}}),
+    {exitCode:0,message:'phase86-signin-pass'});
+  assert.deepEqual(reports,['dispatch-max-lateness-under-50ms']);
   assert.equal(seen.version,version);
   for(const key of secretKeys)assert.equal(Object.hasOwn(env,key),false,key);
 });
 
 test('signin fails closed on a malformed snapshot, a boundary error or an unexpected result',async()=>{
   const ok={reader:()=>async()=>({}),boundaries:({preflight})=>({preflight}),send:'send',
-    qualify:async()=>({mode:'signin',callback:'received',code:'discarded-unexchanged',browser:'destroyed'})};
+    qualify:async()=>qualified()};
   for(const [patch,signin] of [
     [{PMCP_PHASE86_APPROVED_ADMITTED:'c'.repeat(64)},ok],
     [{PMCP_PHASE86_APPROVED_VERSION:'latest'},ok],
     [{},{...ok,boundaries:()=>{throw Error('phase86.fixture@gmail.com');}}],
     [{},{...ok,qualify:async()=>{throw Error('private');}}],
-    [{},{...ok,qualify:async()=>({mode:'signin',callback:'received',code:'exchanged',browser:'destroyed'})}],
+    [{},{...ok,qualify:async()=>qualified({code:'exchanged'})}],
+    // Stage 3: the email claim and the dispatch schedule are part of the qualification.
+    [{},{...ok,qualify:async()=>qualified({assertion:undefined})}],
+    [{},{...ok,qualify:async()=>qualified({dispatch:undefined})}],
+    [{},{...ok,qualify:async()=>qualified({dispatch:{dispatches:6,maxLatenessMs:12}})}],
+    [{},{...ok,qualify:async()=>qualified({dispatch:{dispatches:7,maxLatenessMs:251}})}],
+    [{},{...ok,qualify:async()=>qualified({dispatch:{dispatches:7,maxLatenessMs:1.5}})}],
   ]){
     const env={...controllerEnv(),...patch};
     assert.deepEqual(await phase86Entry(['signin'],{env,signin}),{exitCode:1,message:'phase86-signin-failed'});

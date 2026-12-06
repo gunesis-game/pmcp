@@ -51,3 +51,39 @@ test('refuses a missing preflight, an unknown mode or malformed credentials', ()
   assert.throws(() => phase86Boundaries({env:{...credentials(), PMCP_PHASE86_GMAIL_APP_PASSWORD:'short'}, preflight,
     mode:'live', browser, channel, signin}), {message:'phase86-mailbox-configuration-rejected'});
 });
+
+test('signin checks the signed-in browser token\'s email claim and erases the token', async () => {
+  const {browser, signin} = fakes();
+  let token;
+  const withToken = driver => ({...signin(driver), readAccessToken:async signal => {
+    assert.ok(signal instanceof AbortSignal);
+    token = Buffer.from('header.payload.signature');
+    return token;
+  }});
+  const reports = [];
+  const certs = async (send, signal) => { assert.equal(send, fetch); assert.ok(signal instanceof AbortSignal); return ['key']; };
+  const ok = phase86Boundaries({env:credentials(), preflight, mode:'signin', browser, signin:withToken,
+    report:label => reports.push(label), certs, check:(value, keys) => {
+      assert.deepEqual(keys, ['key']);
+      assert.equal(value.toString(), 'header.payload.signature');
+      return 'gmail-email-claim';
+    }});
+  await assert.rejects(ok.inspectAssertion(AbortSignal.timeout(1000)), {message:'phase86-assertion-rejected'});
+  await ok.authorizeBrowser('https://example.test/authorize', AbortSignal.timeout(1000));
+  assert.equal(await ok.inspectAssertion(AbortSignal.timeout(1000)), 'gmail-email-claim');
+  assert.deepEqual(token, Buffer.alloc(token.length));
+  assert.deepEqual(reports, ['browser-starting', 'browser-ready', 'assertion-email-claim-gmail']);
+
+  for (const [failure, label] of [[Error('assertion-email-not-gmail'), 'assertion-email-not-gmail'],
+    [Error('sensitive provider detail'), 'assertion-rejected']]) {
+    const labels = [];
+    const bad = phase86Boundaries({env:credentials(), preflight, mode:'signin', browser, signin:withToken,
+      report:label => labels.push(label), certs, check:() => { throw failure; }});
+    await bad.authorizeBrowser('https://example.test/authorize', AbortSignal.timeout(1000));
+    await assert.rejects(bad.inspectAssertion(AbortSignal.timeout(1000)), {message:'phase86-assertion-rejected'});
+    assert.equal(labels.at(-1), label);
+    assert.deepEqual(token, Buffer.alloc(token.length));
+  }
+  assert.equal(phase86Boundaries({env:credentials(), preflight, mode:'live', browser, channel:{}, signin}).inspectAssertion,
+    undefined);
+});

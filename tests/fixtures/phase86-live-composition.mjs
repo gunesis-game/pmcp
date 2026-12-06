@@ -4,7 +4,7 @@ import {phase86Client, redirect} from './phase86-client-wire.mjs';
 import {phase86Https} from './phase86-https.mjs';
 import {listenForPhase86Code} from './phase86-callback.mjs';
 import {scheduler} from './phase86-scheduler.mjs';
-import {run} from './phase86-controller.mjs';
+import {run, probeOffsets, refreshOffset, dispatchTolerance} from './phase86-controller.mjs';
 
 function authorization({preflight, authorizeBrowser, destroy, listen, register, authorizationUrl}) {
   let callback, code, verifier, cleanup;
@@ -61,6 +61,10 @@ function authorization({preflight, authorizeBrowser, destroy, listen, register, 
         erase();
       }
     },
+    // Signin qualification: drop the code and verifier as soon as the callback is proven.
+    discard() {
+      erase();
+    },
     async close() {
       erase();
       if (!browserStarted) return callbackClosed;
@@ -70,22 +74,56 @@ function authorization({preflight, authorizeBrowser, destroy, listen, register, 
   };
 }
 
-// Qualification uses the registration and authorization operations only.
-export async function qualifyPhase86Signin({preflight, authorizeBrowser, destroy, send,
-  listen = listenForPhase86Code} = {}) {
-  if (![preflight, authorizeBrowser, destroy, send, listen].every(fn => typeof fn === 'function')) {
+// Stage 3 (#5): the live run's dispatch schedule, measured on this runner with the
+// live scheduler and the controller's tolerance. No request is sent at the dispatches.
+export async function measureDispatch(clock = scheduler(), offsets = [...probeOffsets, refreshOffset]) {
+  const r = clock.now();
+  let latest = 0;
+  for (const offset of offsets) {
+    const target = r + offset;
+    await clock.waitUntil(target);
+    const actual = clock.now();
+    if (!(actual >= target && actual <= target + dispatchTolerance)) throw Error('schedule');
+    latest = Math.max(latest, actual - target);
+  }
+  return {dispatches:offsets.length, maxLatenessMs:Math.ceil(latest * 1000)};
+}
+
+// Qualification uses the registration and authorization operations only. After the
+// callback (Stage 3, #5) it checks the Access application token's email claim, then
+// measures the live dispatch schedule with the browser still open, as in a live run.
+export async function qualifyPhase86Signin({preflight, authorizeBrowser, destroy, send, inspectAssertion,
+  listen = listenForPhase86Code, clock = scheduler(), report} = {}) {
+  if (![preflight, authorizeBrowser, destroy, send, inspectAssertion, listen].every(fn => typeof fn === 'function')) {
     throw Error('phase86-signin-boundaries-required');
   }
   const {register, authorizationUrl} = phase86Client(send);
   const session = authorization({preflight, authorizeBrowser, destroy, listen, register, authorizationUrl});
-  let received, cleaned;
+  let received, cleaned, assertion, dispatch;
   try {
     received = await session.prepare();
+    if (received) {
+      session.discard();
+      assertion = await inspectAssertion(AbortSignal.timeout(60000));
+    }
+    if (assertion === 'gmail-email-claim') {
+      try {
+        dispatch = await measureDispatch(clock);
+        report?.('dispatch-timing-within-250ms');
+      } catch {
+        report?.('dispatch-timing-late');
+      }
+    }
+  } catch {
+    // Boundary failures are reported by the boundary; cleanup still runs below.
   } finally {
     cleaned = await session.close();
   }
-  if (!received || !cleaned) throw Error('phase86-signin-qualification-failed');
-  return {mode:'signin', callback:'received', code:'discarded-unexchanged', browser:'destroyed'};
+  if (!received || !cleaned || assertion !== 'gmail-email-claim' || !dispatch) {
+    throw Error('phase86-signin-qualification-failed');
+  }
+  return {mode:'signin', callback:'received', code:'discarded-unexchanged', browser:'destroyed',
+    assertion, dispatch};
 }
 
 // The caller must supply qualified browser, preflight and independent admin boundaries.

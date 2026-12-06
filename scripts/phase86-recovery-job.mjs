@@ -109,6 +109,19 @@ async function awaitRequest(env, kind, readJobs, readStatuses, pause) {
   throw Error('request-unavailable');
 }
 
+// A signin run never requests S1 or S3. Its first request step only holds the
+// arming position the controller waits for, until the controller ends or the
+// request window closes; the watch step then decides whether to revoke. Never throws.
+async function holdForSignin(env, readJobs, pause) {
+  const deadline = AbortSignal.timeout(300000);
+  for (let round = 0; !deadline.aborted; round++) {
+    try {
+      if (recoveryGate(await readJobs(env, deadline), 'watch') !== 'waiting') return;
+    } catch {}
+    try { await pause(4000, deadline); } catch { return; }
+  }
+}
+
 const fingerprintList = value => {
   const list = value === '' ? [] : String(value ?? '').split(',');
   if (value === undefined || !list.every(item => /^[a-f0-9]{64}$/.test(item))) throw Error('before-state');
@@ -204,6 +217,11 @@ export async function phase86RecoveryEntry(args, {env = process.env, readJobs = 
     }
     if (operation === 'observe-issued' || operation === 'revoke-workflow') {
       const kind = operation === 'observe-issued' ? 'issued' : 'revoke';
+      if (env.PMCP_PHASE86_RECOVERY_MODE === 'signin') {
+        if (operation === 'observe-issued') await holdForSignin(env, readJobs, pause);
+        await output(kind + '=not-requested\n');
+        return {exitCode:0,message:'phase86-recovery-not-requested'};
+      }
       const before = kind === 'issued' ? fingerprintList(env.PMCP_PHASE86_WORKFLOW_BEFORE) : null;
       // Resolve identities first so the request is served with one call.
       await identity.identities(AbortSignal.timeout(15000));
