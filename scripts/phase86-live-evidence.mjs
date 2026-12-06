@@ -151,7 +151,9 @@ export function liveNote({sha, run, attempt, controller, recovery = {}}) {
     'S3: ' + (revoke === 'acknowledged' ? 'observed' : 'not-observed'),
     'S4: ' + (c && s4(c.probes) ? 'observed' : 'not-observed'),
     'S5: ' + (c?.refresh === 'invalid_grant' ? 'observed' : 'not-observed'),
-    'non-interference: ' + (othersUnchanged === 'true' ? 'observed' : 'not-observed'),
+    // Shown only if another identity had a session to lose (operator decision 2026-12-06).
+    'non-interference: ' + (othersUnchanged !== 'true' ? 'not-observed' :
+      others?.sessions > 0 ? 'observed' : 'not-observed (no other sessions)'),
     'S6: recorded',
     'disclosure review: pending',
     'live-acceptance: pending review',

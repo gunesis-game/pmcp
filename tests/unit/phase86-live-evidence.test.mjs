@@ -39,6 +39,17 @@ test('a passing run projects every S6 field and marks the criteria observed, acc
   assert.ok(!note.includes(session(7)) && !note.includes(session(1)) && !note.includes(session(8).slice(0, 16)));
 });
 
+test('non-interference needs another identity with a session before the revoke', () => {
+  const controller = controllerEvidence({result:passing(), before:digest, after:digest});
+  const note = others => liveNote({sha, run:'123', attempt:'1', controller, recovery:{...recovery, othersBefore:others}}).split('\n');
+  const none = note(JSON.stringify({[session(7)]:[]}));
+  assert.ok(none.includes('other identities before revoke: 1 identities, 0 sessions'));
+  assert.ok(none.includes('non-interference: not-observed (no other sessions)'));
+  assert.ok(note('not-json').includes('non-interference: not-observed (no other sessions)'));
+  assert.ok(liveNote({sha, run:'123', attempt:'1', controller, recovery:{...recovery, othersUnchanged:'false'}})
+    .split('\n').includes('non-interference: not-observed'));
+});
+
 test('free text from a boundary, a client or a tampered output never reaches the note', () => {
   const result = passing();
   result.client.clientId = 'phase86.fixture@gmail.com';
