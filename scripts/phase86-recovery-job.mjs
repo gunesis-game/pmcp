@@ -157,19 +157,25 @@ async function observe(env, operation, readJobs) {
   return operation === 'watch' ? 'required' : 'closed';
 }
 
-// Per-identity S2 recovery: revoke only the workflow identity, then require its
-// PMCP sessions to be gone after the documented bound. Any failure or
-// remaining session returns false, and the caller falls back to app-wide containment.
+// Per-identity S2 recovery: count the workflow identity's PMCP sessions, call
+// revoke_user once for it, then require its sessions to be gone after the
+// documented bound. No retries. Any failure or remaining session returns
+// cleared false, and the caller falls back to app-wide containment.
 export async function recoverIdentity(identity, {wait = ms => delay(ms)} = {}) {
+  let before = null;
   try {
     await identity.identities(AbortSignal.timeout(15000));
+    const [listed] = Object.values(await identity.sessions('workflow', AbortSignal.timeout(30000)));
+    if (Array.isArray(listed)) before = listed.length;
+  } catch {}
+  try {
     await identity.revokeWorkflow(AbortSignal.timeout(30000));
     await wait(identityClearanceMs);
     const remaining = await identity.sessions('workflow', AbortSignal.timeout(30000));
     const lists = Object.values(remaining);
-    return lists.length === 1 && lists[0].length === 0;
+    return {cleared:lists.length === 1 && lists[0].length === 0, before};
   } catch {
-    return false;
+    return {cleared:false, before};
   }
 }
 
@@ -251,7 +257,13 @@ export async function phase86RecoveryEntry(args, {env = process.env, readJobs = 
       if (!survived) throw Error('interference');
       return {exitCode:0,message:'phase86-recovery-others-unchanged'};
     }
-    if (await recoverIdentity(identity, {wait})) return {exitCode:0,message:'phase86-recovery-identity-revoked'};
+    // S2 evidence: fixed values only; writing it never blocks containment.
+    const s2 = await recoverIdentity(identity, {wait});
+    try {
+      await output('s2=' + (s2.cleared ? 'cleared' : 'containment') + '\ns2_before=' +
+        (Number.isSafeInteger(s2.before) ? s2.before : 'not-observed') + '\n');
+    } catch {}
+    if (s2.cleared) return {exitCode:0,message:'phase86-recovery-identity-revoked'};
     // Containment: app-wide revocation signs out every identity.
     if (await revoker.revoke(AbortSignal.timeout(30000)) !== true) throw Error('recovery-unconfirmed');
     return {exitCode:0,message:'phase86-recovery-acknowledged'};

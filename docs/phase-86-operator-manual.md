@@ -59,7 +59,7 @@ The current token, `pmcp-phase86-recovery`, has no expiration ([decision](record
 
 ## Running the workflow
 
-GitHub → Actions → **E2E · Cloudflare OAuth revocation** → Run workflow → branch `main` → choose the mode → Run. Leave **runner_loss** unticked except for the Stage 3 drill below; the run refuses it with any mode but `signin`.
+GitHub → Actions → **E2E · Cloudflare OAuth revocation** → Run workflow → branch `main` → choose the mode → Run. Leave **runner_loss** unticked except for the Stage 3 drill below; the run refuses it with any mode but `signin`. Leave **ambiguous_issuance** unticked except for the S2 drill below; the run refuses it with any mode but `live`.
 
 The run refuses to start unless `main` is unchanged since dispatch and CI passed for that exact commit. If you pushed in between, wait for CI and dispatch again.
 
@@ -94,6 +94,15 @@ The controller's own step logs may never appear for a cancelled lost job; the st
 
 If the controller log ends with "The runner survived the drill.", the shutdown did not happen; tell the agent.
 
+### S2 drill (`live` with ambiguous_issuance)
+
+S2 must be seen running ([decision](records/phase-86-live-runs-2026-12-06.md#s2-must-run-in-a-live-run--2026-12-06)). Dispatch `live` with **ambiguous_issuance** ticked; approvals, reviews and your own sign-in are the same as any `live` run. The controller signs in, exchanges the code once and throws the result away unused, then stops. The recovery job finds the controller unconfirmed and revokes the workflow identity once, then checks its sessions are gone. It takes about 5 to 8 minutes. It passed the drill when:
+- the controller's *Execute Phase 86 run* step passed and printed `phase86-s2-drill-handed-to-recovery`, and *Confirm clean Phase 86 completion* was skipped;
+- the recovery job's *Revoke when controller cleanup is unconfirmed* step passed with `phase86-recovery-identity-revoked` (`phase86-recovery-acknowledged` means app-wide containment ran instead, which is not S2);
+- the live evidence shows `outcome: failed (ambiguous-issuance)`, `S2 recovery (recovery runner): cleared` with at least 1 session before `revoke_user`, and `S2: observed (induced by the drill)`.
+
+The run can show green although the controller reports a failed outcome: that failure is the drill.
+
 ## Reading the result
 
 The PIN email subject is `Cloudflare Access login code for pmcp.gunesis.net` (confirmed on the first passing `signin` run). Never share the code or the email contents.
@@ -103,6 +112,7 @@ The PIN email subject is `Cloudflare Access login code for pmcp.gunesis.net` (co
 | All jobs green | The run passed its checks | Tell the agent; it reviews the evidence before anything is recorded as accepted |
 | Drill run cancelled or red, as described in the Stage 3 drill section | Expected for runner_loss | Tell the agent; it reviews the drill evidence |
 | **Record live evidence** job (`live` only) | Writes the reduced S6 record to the run summary and the commit's evidence note, pass or fail. It shows observations, not acceptance. Publishing it automatically is approved: its fixed field list, client ID included, is the S6 disclosure review ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#s6-disclosure-review-by-fixed-field-list--2026-12-05)) | Nothing; the agent reviews it |
+| Live evidence shows `S2: exercised, not cleared (containment)` | Recovery could not confirm the workflow identity's sessions were gone and revoked every identity's tokens app-wide. Your own sessions were signed out too | Tell the agent before any further run |
 | Live evidence shows `other identities before revoke: … 0 sessions` and `non-interference: not-observed (no other sessions)` | You were not signed in during the run, so S3 non-interference is not shown even if the run is green | Tell the agent; a further `live` run needs a new approval |
 | Preflight or snapshot failed | Cloudflare or GitHub state differed from what is required | Read the summary; fix the state or ask the agent. Nothing was signed in |
 | Live job failed on timing | The revocation acknowledgement or a probe missed its time window | A demonstrated timing blocker, not a reason to retry ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#controller-revocation-request-channel--2026-12-05)). Tell the agent |

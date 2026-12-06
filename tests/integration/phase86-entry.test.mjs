@@ -221,3 +221,37 @@ test('a failed or throwing live run still records its evidence and exits 1',asyn
     {exitCode:1,message:'phase86-live-failed'});
   for(const key of secretKeys)assert.equal(Object.hasOwn(env,key),false,key);
 });
+
+test('the S2 drill passes only as an ambiguous issuance with the browser destroyed, and records its evidence',async()=>{
+  const ambiguous=(destroyed=true)=>({client:{clientId:'phase86.fixture@gmail.com'},
+    evidence:{outcome:'failed',failure:'ambiguous-issuance',cleanup:false,destroyed}});
+  const drillRun=async(result,drill='ambiguous-issuance')=>{
+    const written=[];
+    const seen=[];
+    const env={...controllerEnv(),GITHUB_OUTPUT:'output',PMCP_PHASE86_DRILL:drill};
+    const outcome=await phase86Entry(['live'],{env,live:{reader:()=>async()=>({configurationDigest:'b'.repeat(64),clockOffset:0}),
+      boundaries:({preflight})=>({preflight}),execute:async options=>{seen.push(options.drill);return result;},
+      write:async(path,text)=>written.push(text)}});
+    for(const key of secretKeys)assert.equal(Object.hasOwn(env,key),false,key);
+    return {outcome,seen,written};
+  };
+  const passed=await drillRun(ambiguous());
+  assert.deepEqual(passed.outcome,{exitCode:0,message:'phase86-live-s2-drill'});
+  assert.deepEqual(passed.seen,['ambiguous-issuance']);
+  assert.equal(passed.written.length,1);
+  assert.equal(JSON.parse(passed.written[0].slice(9)).failure,'ambiguous-issuance');
+  // Any other result of a drill run fails: a lingering browser, a clean pass or another failure.
+  for(const result of [ambiguous(false),
+    {client:{clientId:'phase86.fixture@gmail.com'},evidence:{outcome:'simulated-pass',cleanup:true,destroyed:true}},
+    {client:null,evidence:{outcome:'failed',failure:'baseline',cleanup:true,destroyed:true}}]){
+    assert.deepEqual((await drillRun(result)).outcome,{exitCode:1,message:'phase86-live-failed'});
+  }
+  // A run without the drill never passes the drill to the composition.
+  const plain=await drillRun(ambiguous(),'');
+  assert.deepEqual(plain.seen,[undefined]);
+  assert.deepEqual(plain.outcome,{exitCode:1,message:'phase86-live-failed'});
+  // An unknown drill value stops before any provider read.
+  const env={...controllerEnv(),GITHUB_OUTPUT:'output',PMCP_PHASE86_DRILL:'runner-loss'};
+  assert.deepEqual(await phase86Entry(['live'],{env,live:{reader:()=>assert.fail(),execute:()=>assert.fail(),write:()=>assert.fail()}}),
+    {exitCode:1,message:'phase86-live-failed'});
+});

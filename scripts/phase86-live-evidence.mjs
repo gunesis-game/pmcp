@@ -78,7 +78,7 @@ const othersCount = text => {
 };
 
 // Linux evidence job: the controller's JSON and the recovery job's outputs.
-export function liveNote({sha, run, attempt, controller, recovery = {}}) {
+export function liveNote({sha, run, attempt, controller, recovery = {}, drill}) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^[1-9]\d{0,19}$/.test(run ?? '') || attempt !== '1') {
     throw Error('phase86-live-note-rejected');
   }
@@ -110,6 +110,10 @@ export function liveNote({sha, run, attempt, controller, recovery = {}}) {
   const othersUnchanged = pick(recovery.othersUnchanged, ['true', 'false'], 'not-observed');
   const watch = pick(recovery.watch, ['clear', 'required'], 'not-observed');
   const fallback = pick(recovery.fallback, ['success', 'failure', 'skipped'], 'not-observed');
+  // S2 (recovery runner): revoke_user once, then the session check; containment otherwise.
+  const s2 = pick(recovery.s2, ['cleared', 'containment'], 'not-observed');
+  const s2Before = /^(0|[1-9]\d{0,5})$/.test(recovery.s2Before ?? '') ? Number(recovery.s2Before) : null;
+  const drilled = drill === 'ambiguous-issuance';
   const shown = value => value ?? 'not-observed';
   const unchanged = c?.configuration.before && c.configuration.after
     ? String(c.configuration.before === c.configuration.after) : 'not-observed';
@@ -143,11 +147,16 @@ export function liveNote({sha, run, attempt, controller, recovery = {}}) {
     'other identities unchanged after revoke: ' + othersUnchanged,
     'configuration digest (oauth_configuration + policies): before ' + shown(c?.configuration.before) +
       ', after ' + shown(c?.configuration.after) + ', unchanged ' + unchanged,
+    'drill: ' + (drilled ? 'ambiguous-issuance (exchanged grant discarded unused)' : 'none'),
+    'S2 recovery (recovery runner): ' + s2 + ', workflow sessions before revoke_user ' + (s2Before ?? 'not-observed'),
     'cleanup: controller revocation ' + (c?.cleanup.revocation ?? false) + ', browser destruction ' + (c?.cleanup.destruction ?? false) +
       ', recovery watch ' + watch + ', independent fallback revoke ' + fallback,
     'assessment required: ' + (c?.assessmentRequired ?? false),
     'S1: ' + (issued === 'confirmed' ? 'observed' : 'not-observed'),
-    'S2: ' + (c?.failure === 'ambiguous-issuance' || c?.failure === 'ambiguous-refresh' ? 'exercised (see recovery)' : 'not-exercised'),
+    'S2: ' + (c?.failure !== 'ambiguous-issuance' && c?.failure !== 'ambiguous-refresh' ? 'not-exercised'
+      : s2 !== 'cleared' ? 'exercised, not cleared (' + s2 + ')'
+      : s2Before > 0 ? 'observed' + (drilled ? ' (induced by the drill)' : '')
+      : 'not-observed (no session to clear)'),
     'S3: ' + (revoke === 'acknowledged' ? 'observed' : 'not-observed'),
     'S4: ' + (c && s4(c.probes) ? 'observed' : 'not-observed'),
     'S5: ' + (c?.refresh === 'invalid_grant' ? 'observed' : 'not-observed'),
@@ -169,7 +178,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         workflowBefore:e.PMCP_PHASE86_WORKFLOW_BEFORE, issued:e.PMCP_PHASE86_ISSUED,
         othersBefore:e.PMCP_PHASE86_OTHERS_BEFORE, revoke:e.PMCP_PHASE86_REVOKE,
         othersUnchanged:e.PMCP_PHASE86_OTHERS_UNCHANGED, watch:e.PMCP_PHASE86_WATCH, fallback:e.PMCP_PHASE86_FALLBACK,
-      }}));
+        s2:e.PMCP_PHASE86_S2, s2Before:e.PMCP_PHASE86_S2_BEFORE,
+      }, drill:e.PMCP_PHASE86_DRILL}));
   } catch {
     console.error('phase86-live-note-rejected');
     process.exitCode = 1;

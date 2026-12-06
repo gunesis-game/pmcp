@@ -128,11 +128,25 @@ export async function qualifyPhase86Signin({preflight, authorizeBrowser, destroy
 
 // The caller must supply qualified browser, preflight and independent admin boundaries.
 // identify and revoke are requests to the independent recovery runner (S1, S3).
-export async function executePhase86({preflight, authorizeBrowser, identify, revoke, destroy}) {
+// S2 drill (#5): the code is exchanged once for real, so Cloudflare issues a
+// grant, but the response is dropped unused and issuance is treated as
+// ambiguous. The controller never holds the grant's credentials.
+export const discardIssuance = exchange => async (...args) => {
+  try {
+    const grant = await exchange(...args);
+    grant?.access?.fill?.(0);
+    grant?.refresh?.fill?.(0);
+  } catch {}
+  throw Error('ambiguous-issuance');
+};
+
+export async function executePhase86({preflight, authorizeBrowser, identify, revoke, destroy, drill}) {
   if (![preflight, authorizeBrowser, identify, revoke, destroy].every(fn => typeof fn === 'function')) {
     throw Error('live-boundaries-required');
   }
+  if (drill !== undefined && drill !== 'ambiguous-issuance') throw Error('live-drill-rejected');
   const client = phase86Client(phase86Https());
+  const exchange = drill ? discardIssuance(client.exchange) : client.exchange;
   const clock = scheduler();
   const session = authorization({preflight, authorizeBrowser, destroy, listen:listenForPhase86Code,
     register:client.register, authorizationUrl:client.authorizationUrl});
@@ -144,7 +158,7 @@ export async function executePhase86({preflight, authorizeBrowser, identify, rev
       waitUntil: clock.waitUntil,
       preflight: session.prepare,
       tokenSignal: () => AbortSignal.timeout(30000),
-      issue: signal => session.issue(client.exchange, signal),
+      issue: signal => session.issue(exchange, signal),
       baseline: access => client.probe(access),
       probe: access => client.probe(access),
       identify,

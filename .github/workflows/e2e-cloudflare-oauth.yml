@@ -5,6 +5,9 @@
 # after Stage 3 qualification on 2026-12-06, #20).
 # runner_loss (signin only) ends a passing sign-in by shutting the Windows runner
 # down, so the independent recovery job must revoke the session (Stage 3, #5).
+# ambiguous_issuance (live only) exchanges the code once and discards the grant
+# unused, so the recovery job must perform S2: revoke_user once for the workflow
+# identity, then confirm its sessions are gone (S2 drill, #5).
 # signin and live take two phase86-live reviews: the snapshot job reads
 # Cloudflare and summarises it; approving the live and recovery jobs approves
 # that snapshot (docs/phase-86-operator-manual.md).
@@ -23,6 +26,11 @@ on:
         required: false
         default: false
         type: boolean
+      ambiguous_issuance:
+        description: live only - discard the issued grant unused so recovery must perform S2 (S2 drill)
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -35,6 +43,7 @@ jobs:
     env:
       MODE: ${{ inputs.mode }}
       RUNNER_LOSS: ${{ inputs.runner_loss }}
+      AMBIGUOUS_ISSUANCE: ${{ inputs.ambiguous_issuance }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Require manual main execution and a qualified mode
@@ -49,6 +58,9 @@ jobs:
           esac
           if [ "$RUNNER_LOSS" = true ] && [ "$MODE" != signin ]; then
             echo 'The runner-loss drill runs only with signin.'; exit 2
+          fi
+          if [ "$AMBIGUOUS_ISSUANCE" = true ] && [ "$MODE" != live ]; then
+            echo 'The S2 drill runs only with live.'; exit 2
           fi
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           test "$current" = "$GITHUB_SHA"
@@ -201,9 +213,11 @@ jobs:
           PMCP_PHASE86_PREFLIGHT_TOKEN: ${{ secrets.PMCP_PHASE86_PREFLIGHT_TOKEN }}
           PMCP_PHASE86_GMAIL_ADDRESS: ${{ secrets.PMCP_GMAIL_ADDRESS }}
           PMCP_PHASE86_GMAIL_APP_PASSWORD: ${{ secrets.PMCP_GMAIL_APP_PASSWORD }}
+          PMCP_PHASE86_DRILL: ${{ inputs.mode == 'live' && inputs.ambiguous_issuance && 'ambiguous-issuance' || '' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $drill = $env:PMCP_PHASE86_DRILL -ceq 'ambiguous-issuance'
           $status = @(node scripts/phase86-live.mjs $env:MODE)
           $exitCode = $LASTEXITCODE
           if ($env:MODE -ceq 'signin' -or $env:MODE -ceq 'live') {
@@ -211,8 +225,15 @@ jobs:
             $status | Where-Object { $_ -cmatch $checkpoints } | Write-Output
             $status = @($status | Where-Object { $_ -cnotmatch $checkpoints })
           }
-          if ($exitCode -ne 0 -or $status.Count -ne 1 -or $status[0] -cne "phase86-$($env:MODE)-pass") { throw 'Phase 86 run rejected.' }
-          'clean_completion=phase86-clean-complete' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $expected = if ($drill) { 'phase86-live-s2-drill' } else { "phase86-$($env:MODE)-pass" }
+          if ($exitCode -ne 0 -or $status.Count -ne 1 -or $status[0] -cne $expected) { throw 'Phase 86 run rejected.' }
+          # S2 drill: no clean-completion marker, so the recovery job finds the
+          # controller unconfirmed and performs S2 itself.
+          if ($drill) {
+            Write-Output 'phase86-s2-drill-handed-to-recovery'
+          } else {
+            'clean_completion=phase86-clean-complete' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
       # Restored before the completion marker and before any runner-loss drill.
       # The recovery job restores it again after the controller ends.
       - name: Turn Bot Fight Mode back on
@@ -285,6 +306,8 @@ jobs:
       others_unchanged: ${{ steps.others.outputs.others_unchanged }}
       watch: ${{ steps.observe.outputs.recovery }}
       fallback: ${{ steps.fallback.outcome }}
+      s2: ${{ steps.fallback.outputs.s2 }}
+      s2_before: ${{ steps.fallback.outputs.s2_before }}
     env:
       PMCP_PHASE86_RECOVERY_MODE: ${{ inputs.mode }}
     steps:
@@ -421,6 +444,9 @@ jobs:
           PMCP_PHASE86_OTHERS_UNCHANGED: ${{ needs.recovery.outputs.others_unchanged }}
           PMCP_PHASE86_WATCH: ${{ needs.recovery.outputs.watch }}
           PMCP_PHASE86_FALLBACK: ${{ needs.recovery.outputs.fallback }}
+          PMCP_PHASE86_S2: ${{ needs.recovery.outputs.s2 }}
+          PMCP_PHASE86_S2_BEFORE: ${{ needs.recovery.outputs.s2_before }}
+          PMCP_PHASE86_DRILL: ${{ inputs.ambiguous_issuance && 'ambiguous-issuance' || '' }}
         shell: bash
         run: |
           set -euo pipefail

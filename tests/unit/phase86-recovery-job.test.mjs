@@ -120,28 +120,41 @@ test('Windows can only observe a fresh arm marker and never load the recovery to
 
 test('per-identity recovery revokes only the workflow identity and skips app-wide containment once cleared', async () => {
   const calls = [];
-  const identity = remaining => ({
-    identities:async () => { calls.push('identities'); return {workflow:'w',others:['o']}; },
-    revokeWorkflow:async () => { calls.push('revoke_user'); return true; },
-    sessions:async which => { calls.push('sessions:' + which); return {w:remaining}; },
-  });
+  const identity = remaining => {
+    let revoked = false;
+    return {
+      identities:async () => { calls.push('identities'); return {workflow:'w',others:['o']}; },
+      revokeWorkflow:async () => { calls.push('revoke_user'); revoked = true; return true; },
+      sessions:async which => {
+        calls.push('sessions:' + which);
+        return {w:revoked ? remaining : ['e'.repeat(64), 'f'.repeat(64)]};
+      },
+    };
+  };
   const run = async remaining => {
     calls.length = 0;
     let appWide = 0;
+    const outputs = [];
     const result = await phase86RecoveryEntry(['revoke'], {
-      env:{...env,PMCP_PHASE86_RECOVERY_TOKEN:'synthetic-token',PMCP_PHASE86_RECOVERY_REQUIRED:'required'},
+      env:{...env,PMCP_PHASE86_RECOVERY_TOKEN:'synthetic-token',PMCP_PHASE86_RECOVERY_REQUIRED:'required',
+        GITHUB_OUTPUT:'job-output'},
       makeIdentityRevoker:() => identity(remaining),
       makeRevoker:() => ({revoke:async () => { appWide++; return true; }}),
       wait:async ms => { calls.push('wait:' + ms); },
+      write:async (path, text) => { outputs.push(text); },
     });
-    return {result, appWide};
+    return {result, appWide, outputs};
   };
   const cleared = await run([]);
-  assert.deepEqual(cleared,{result:{exitCode:0,message:'phase86-recovery-identity-revoked'},appWide:0});
-  assert.deepEqual(calls,['identities','revoke_user','wait:75000','sessions:workflow']);
+  assert.deepEqual(cleared,{result:{exitCode:0,message:'phase86-recovery-identity-revoked'},appWide:0,
+    outputs:['s2=cleared\ns2_before=2\n']});
+  // S2: the sessions are counted, revoke_user is called exactly once, then the bound and the check.
+  assert.deepEqual(calls,['identities','sessions:workflow','revoke_user','wait:75000','sessions:workflow']);
   // A PMCP session that survives the bound falls back to app-wide containment.
   const remaining = await run(['f'.repeat(64)]);
-  assert.deepEqual(remaining,{result:{exitCode:0,message:'phase86-recovery-acknowledged'},appWide:1});
+  assert.deepEqual(remaining,{result:{exitCode:0,message:'phase86-recovery-acknowledged'},appWide:1,
+    outputs:['s2=containment\ns2_before=2\n']});
+  assert.equal(calls.filter(call => call === 'revoke_user').length,1);
 });
 
 const sha = 'a'.repeat(40);

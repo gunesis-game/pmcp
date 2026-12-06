@@ -233,3 +233,5 @@ This entry records observations only. Acceptance of S1–S6 is the operator's de
 **State after the run (read-only, operator-authorized Cloudflare API).** Bot Fight Mode on; the workflow identity has 0 active Access sessions; the operator identity still has its 1 session.
 
 This entry records observations only. Acceptance of S1–S6 is the operator's decision on [#5](https://github.com/gunesis-game/pmcp/issues/5).
+
+**Continued in** [phase-86-live-runs-2026-12-06.md](phase-86-live-runs-2026-12-06.md); this file is closed to new entries.

@@ -97,7 +97,12 @@ export async function run(io) {
     if (Buffer.isBuffer(grant?.access)) grant.access.fill(0);
     if (Buffer.isBuffer(grant?.refresh)) grant.refresh.fill(0);
     if (started) {
-      try { evidence.cleanup = await io.revoke() === true; } catch {}
+      // S2: after an ambiguous issuance the grant is unknown here, so the
+      // controller requests nothing. The recovery runner finds the run
+      // unconfirmed and calls revoke_user once, then checks the sessions.
+      if (evidence.failure !== 'ambiguous-issuance') {
+        try { evidence.cleanup = await io.revoke() === true; } catch {}
+      }
       try { evidence.destroyed = await io.destroy() === true; } catch {}
       if (!evidence.cleanup || !evidence.destroyed) evidence.outcome = 'failed';
     }

@@ -69,9 +69,10 @@ test('ambiguous issuance is classified without retry or baseline', async () => {
   assert.equal(attempts,1);
   assert.equal(result.ambiguous,true);
   assert.equal(result.assessmentRequired,true);
-  assert.equal(result.cleanup,true);
+  // S2 belongs to the recovery runner: the controller requests no revocation.
+  assert.equal(result.cleanup,false);
   assert.equal(result.destroyed,true);
-  assert.deepEqual(calls,['revoke','destroy']);
+  assert.deepEqual(calls,['destroy']);
   assert.ok(!JSON.stringify(result).includes('private synthetic detail'));
 });
 test('ambiguous refresh is classified without retry', async () => {
@@ -86,7 +87,7 @@ test('ambiguous refresh is classified without retry', async () => {
 test('malformed issuance stops before baseline', async () => {
   const {io,calls} = fixture({issue:async()=>null});
   assert.equal((await run(io)).ambiguous,true);
-  assert.deepEqual(calls,['revoke','destroy']);
+  assert.deepEqual(calls,['destroy']);
 });
 
 test('controller aborts stalled issuance and performs cleanup once', async () => {
@@ -100,7 +101,7 @@ test('controller aborts stalled issuance and performs cleanup once', async () =>
   assert.equal(calls,1);
   assert.equal(result.ambiguous,true);
   assert.equal(result.outcome,'failed');
-  assert.deepEqual(trace,['revoke','destroy']);
+  assert.deepEqual(trace,['destroy']);
 });
 test('controller aborts stalled refresh without retry', async () => {
   const controller = new AbortController();

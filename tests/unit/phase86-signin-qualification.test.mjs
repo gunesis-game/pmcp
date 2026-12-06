@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {listenForPhase86Code} from '../fixtures/phase86-callback.mjs';
 import {oauth, redirect} from '../fixtures/phase86-client-wire.mjs';
-import {qualifyPhase86Signin} from '../fixtures/phase86-live-composition.mjs';
+import {discardIssuance, qualifyPhase86Signin} from '../fixtures/phase86-live-composition.mjs';
 
 // A fake monotonic clock: each wait lands the given lateness (seconds) after its target.
 function fakeClock(lateness = 0.0625) {
@@ -130,4 +130,19 @@ test('signin qualification requires the email claim boundary', async () => {
   delete fixture.dependencies.inspectAssertion;
   await assert.rejects(qualifyPhase86Signin(fixture.dependencies), {message:'phase86-signin-boundaries-required'});
   assert.deepEqual(fixture.calls, []);
+});
+
+test('the S2 drill exchanges the code once, wipes the grant unread and reports an ambiguous issuance', async () => {
+  const access = Buffer.from('fixture-access');
+  const refresh = Buffer.from('fixture-refresh');
+  const calls = [];
+  const exchange = discardIssuance(async (...args) => { calls.push(args); return {access, refresh, expiresIn:3600}; });
+  await assert.rejects(exchange('code', 'verifier', 'signal'), {message:'ambiguous-issuance'});
+  assert.deepEqual(calls, [['code', 'verifier', 'signal']]);
+  assert.ok(access.every(byte => byte === 0) && refresh.every(byte => byte === 0));
+  // A failed exchange is ambiguous too, and is not retried.
+  let attempts = 0;
+  const failing = discardIssuance(async () => { attempts++; throw Error('private detail'); });
+  await assert.rejects(failing('code', 'verifier'), {message:'ambiguous-issuance'});
+  assert.equal(attempts, 1);
 });

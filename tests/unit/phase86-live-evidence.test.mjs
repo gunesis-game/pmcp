@@ -50,6 +50,28 @@ test('non-interference needs another identity with a session before the revoke',
     .split('\n').includes('non-interference: not-observed'));
 });
 
+test('S2 is observed only when an ambiguous issuance was cleared by the recovery runner', () => {
+  const ambiguous = {mode:'live-composition', client:passing().client,
+    evidence:{outcome:'failed', failure:'ambiguous-issuance', cleanup:false, destroyed:true, probes:[]}};
+  const controller = controllerEvidence({result:ambiguous, before:digest, after:digest});
+  const lines = (s2, s2Before, drill) => liveNote({sha, run:'123', attempt:'1', controller,
+    recovery:{...recovery, issued:'not-requested', revoke:'not-requested', watch:'required', fallback:'success', s2, s2Before}, drill}).split('\n');
+  const drilled = lines('cleared', '1', 'ambiguous-issuance');
+  for (const line of ['outcome: failed (ambiguous-issuance)', 'drill: ambiguous-issuance (exchanged grant discarded unused)',
+    'S2 recovery (recovery runner): cleared, workflow sessions before revoke_user 1', 'S2: observed (induced by the drill)',
+    'cleanup: controller revocation false, browser destruction true, recovery watch required, independent fallback revoke success']) {
+    assert.ok(drilled.includes(line), line);
+  }
+  assert.ok(lines('cleared', '2').includes('S2: observed'));
+  assert.ok(lines('cleared', '0').includes('S2: not-observed (no session to clear)'));
+  assert.ok(lines('containment', '1').includes('S2: exercised, not cleared (containment)'));
+  assert.ok(lines('cleared', 'x').includes('S2 recovery (recovery runner): cleared, workflow sessions before revoke_user not-observed'));
+  // A clean run never exercises S2, whatever the recovery outputs claim.
+  const clean = liveNote({sha, run:'123', attempt:'1', controller:controllerEvidence({result:passing(), before:digest, after:digest}),
+    recovery:{...recovery, s2:'cleared', s2Before:'1'}}).split('\n');
+  assert.ok(clean.includes('S2: not-exercised') && clean.includes('drill: none'));
+});
+
 test('free text from a boundary, a client or a tampered output never reaches the note', () => {
   const result = passing();
   result.client.clientId = 'phase86.fixture@gmail.com';
@@ -81,7 +103,7 @@ test('a missing or failed run is recorded with fixed placeholders and no criteri
   failed.evidence.failure = 'ambiguous-refresh';
   delete failed.evidence.refresh;
   const projected = liveNote({sha, run:'9', attempt:'1', controller:controllerEvidence({result:failed})});
-  assert.ok(projected.includes('S2: exercised (see recovery)'));
+  assert.ok(projected.includes('S2: exercised, not cleared (not-observed)'));
   assert.ok(projected.includes('S5: not-observed'));
   // A rejection after 60 s, or an admission after rejection, is not S4.
   const late = passing();

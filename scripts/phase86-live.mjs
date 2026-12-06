@@ -64,9 +64,14 @@ async function runSignin(env, {reader, boundaries, qualify, send, report} = {}) 
 // Live S1–S6 run. Same approved preflight as signin; the configuration digest
 // of the first preflight read and of a read after the run, and the clock
 // offset, go into the S6 projection, which is the only output besides status.
+// PMCP_PHASE86_DRILL=ambiguous-issuance (S2 drill, #5) discards the exchanged
+// grant unused; the run then succeeds only as an ambiguous issuance with the
+// browser destroyed, and the recovery runner must perform S2.
 async function runLive(env, {reader, boundaries, execute, write, report} = {}) {
   let evidence;
+  const drill = env.PMCP_PHASE86_DRILL === undefined || env.PMCP_PHASE86_DRILL === '' ? undefined : env.PMCP_PHASE86_DRILL;
   try {
+    if (drill !== undefined && drill !== 'ambiguous-issuance') throw Error('drill');
     const {approvedSnapshot} = await import('./phase86-preflight-snapshot.mjs');
     const {createLivePreflight} = await import('./phase86-live-preflight.mjs');
     const {controllerEvidence} = await import('./phase86-live-evidence.mjs');
@@ -86,7 +91,8 @@ async function runLive(env, {reader, boundaries, execute, write, report} = {}) {
     };
     let result;
     try {
-      result = await execute(boundaries({env, preflight:createLivePreflight(expected, read), mode:'live', report}));
+      result = await execute({...boundaries({env, preflight:createLivePreflight(expected, read), mode:'live', report}),
+        ...(drill ? {drill} : {})});
     } catch {}
     try { capture.after = (await observe()).configurationDigest; } catch {}
     evidence = controllerEvidence({result, ...capture});
@@ -96,7 +102,12 @@ async function runLive(env, {reader, boundaries, execute, write, report} = {}) {
   } finally {
     for (const key of runnerSecrets) delete env[key];
   }
-  return JSON.parse(evidence).outcome === 'pass'
+  const projected = JSON.parse(evidence);
+  if (drill) {
+    return projected.failure === 'ambiguous-issuance' && projected.cleanup?.destruction === true
+      ? {exitCode:0, message:'phase86-live-s2-drill'} : {exitCode:1, message:'phase86-live-failed'};
+  }
+  return projected.outcome === 'pass'
     ? {exitCode:0, message:'phase86-live-pass'} : {exitCode:1, message:'phase86-live-failed'};
 }
 
