@@ -9,3 +9,45 @@ toolchain: node v26.13.1, pnpm 12.24.0
 tests: tests 431, pass 431, fail 0, cancelled 0, skipped 0, todo 0
 audit (high): No known vulnerabilities found
 passed stages: build, unit tests, Linux integration tests, Windows integration tests
+
+PMCP Phase 86 live evidence v1
+commit: 72153edcdac28c8f9c75efa2d0bd9aab1925e4af
+ref: refs/heads/main
+event: workflow_dispatch
+workflow: E2E · Cloudflare OAuth revocation
+run: https://github.com/gunesis-game/pmcp/actions/runs/47628901975 (attempt 1)
+mode: live
+authorization: operator approval on #5 (reference added at review)
+outcome: pass
+client: id a79eebb5-414c-472c-aa2b-37b433bfe3af, auth none, grants authorization_code,refresh_token
+fingerprints (per-run HMAC-SHA256, truncated): access b3c7d24928de789e5dc4a5513cffee91, refresh 98ed514c819653af261e40a33e9fbfad
+utc: issued 2026-12-06T08:40:18.347Z, revocation requested 2026-12-06T08:40:22.893Z
+clock offset (runner minus GitHub API Date, whole seconds): 0
+timing after issuance (s): baseline 0.172, identified 4.546, revocation requested 4.546
+revocation acknowledged after request (s): 2.751
+first rejection after request (s): 5.118
+baseline: worker-admitted (503 Worker = admitted; 401 invalid_token at Access = rejected)
+probe r+5s: access-rejected (dispatched r+5.006s)
+probe r+15s: access-rejected (dispatched r+15.002s)
+probe r+30s: access-rejected (dispatched r+30.005s)
+probe r+60s: access-rejected (dispatched r+60.013s)
+probe r+90s: access-rejected (dispatched r+90.002s)
+probe r+120s: access-rejected (dispatched r+120.002s)
+refresh: invalid_grant
+workflow sessions before issuance: 0
+issued session (recovery runner): confirmed
+revoke_user acknowledgement: acknowledged
+other identities before revoke: 1 identities, 0 sessions
+other identities unchanged after revoke: true
+configuration digest (oauth_configuration + policies): before cc7ed83e96393fdda536d339badc1744a30cf7aec89918c7d6034bcc33217608, after cc7ed83e96393fdda536d339badc1744a30cf7aec89918c7d6034bcc33217608, unchanged true
+cleanup: controller revocation true, browser destruction true, recovery watch clear, independent fallback revoke skipped
+assessment required: false
+S1: observed
+S2: not-exercised
+S3: observed
+S4: observed
+S5: observed
+non-interference: observed
+S6: recorded
+disclosure review: pending
+live-acceptance: pending review
