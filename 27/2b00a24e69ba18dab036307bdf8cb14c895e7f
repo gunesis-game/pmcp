@@ -120,3 +120,13 @@ worker version: b645e0c6-ae6f-4efd-a56b-7ab9c6bb2cb9
 bundle sha256: 3c773fe17f3e447907bc093213add1f84e7a92b49b914847e729017fe419e75f
 tag: v0.1.8
 smoke: passed (Access challenge, discovery, active version)
+
+PMCP rollback evidence v1
+commit: 272b00a24e69ba18dab036307bdf8cb14c895e7f
+ref: refs/heads/main
+run: https://github.com/gunesis-game/pmcp/actions/runs/47678684364 (attempt 1)
+recorded_utc: 2026-12-06T17:23:16.151Z
+stage: production
+rolled back to: 25c1e60ab28bd14210f38f42d842b9de5765fb27
+worker version: ab9d9f1b-f116-4522-92b4-f82132082f5e
+smoke: passed (Access challenge, discovery, active version)
