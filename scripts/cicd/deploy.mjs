@@ -45,7 +45,10 @@ export function bundleDigest(files) {
   return hash.digest('hex');
 }
 
-export function workerMetadata(config, wrangler, stage, {audience, issuer, main, secrets}) {
+// The version is annotated with the commit it was built from, so e2e-oauth2's
+// preflight can prove the active version is the commit under test.
+export function workerMetadata(config, wrangler, stage, {audience, issuer, main, secrets, commit}) {
+  if (!/^[a-f0-9]{40}$/.test(commit ?? '')) throw Error('the commit under deploy must be a full SHA');
   const settings = config.stages[stage];
   const vars = {...wrangler.vars,
     PMCP_RESOURCE_URL: `https://${settings.hostname}/mcp`,
@@ -75,6 +78,7 @@ export function workerMetadata(config, wrangler, stage, {audience, issuer, main,
       redact_query_string: wrangler.observability?.redact_query_string === true,
     },
     tags: [`stage:${stage}`],
+    annotations: {'workers/message': `pmcp ${stage} ${commit}`, 'workers/tag': commit},
   };
 }
 
@@ -117,7 +121,7 @@ async function accessSettings(api, config, stage) {
   return {audience: app.aud, issuer: `https://${organization.auth_domain}`, authDomain: organization.auth_domain};
 }
 
-async function deploy(api, config, stage, dir) {
+async function deploy(api, config, stage, dir, commit) {
   const wrangler = loadWrangler();
   const settings = config.stages[stage];
   const account = `/accounts/${config.account_id}`;
@@ -125,7 +129,7 @@ async function deploy(api, config, stage, dir) {
   const digest = bundleDigest(files);
   const access = await accessSettings(api, config, stage);
   const secrets = Object.fromEntries(secretNames.map(name => [name, process.env[name]]));
-  const metadata = workerMetadata(config, wrangler, stage, {...access, main, secrets});
+  const metadata = workerMetadata(config, wrangler, stage, {...access, main, secrets, commit});
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], {type: 'application/json'}));
   for (const file of files) form.append(file.name, new Blob([file.bytes], {type: file.type}), file.name);
@@ -181,14 +185,14 @@ export async function botFight(api, config, on) {
   else { await api.put(path, {fight_mode: on}); console.log(`Bot Fight Mode turned ${on ? 'on' : 'off'}`); }
 }
 
-async function main([command, stage, dir]) {
+async function main([command, stage, dir, commit]) {
   const config = loadConfig();
   if (command === 'bot-fight' && ['off', 'on'].includes(stage)) return botFight(cloudflare(requireToken('CLOUDFLARE_API_TOKEN')), config, stage === 'on');
   if (!config.stages[stage]) throw Error(`unknown stage: ${stage}`);
   const api = cloudflare(requireToken('CLOUDFLARE_API_TOKEN'));
-  if (command === 'deploy' && dir) await deploy(api, config, stage, dir);
+  if (command === 'deploy' && dir) await deploy(api, config, stage, dir, commit);
   else if (command === 'smoke') await smoke(api, config, stage);
-  else throw Error('usage: deploy.mjs deploy <stage> <bundle-dir> | smoke <stage>');
+  else throw Error('usage: deploy.mjs deploy <stage> <bundle-dir> <commit> | smoke <stage>');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

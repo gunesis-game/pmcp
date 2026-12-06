@@ -64,9 +64,10 @@ jobs:
         env:
           STAGE: ${{ inputs.stage }}
           BUNDLE: ${{ runner.temp }}/worker-bundle
+          COMMIT: ${{ inputs.commit }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
-        run: node scripts/cicd/deploy.mjs deploy "$STAGE" "$BUNDLE"
+        run: node scripts/cicd/deploy.mjs deploy "$STAGE" "$BUNDLE" "$COMMIT"
       - name: Turn Bot Fight Mode off for the smoke check
         id: bot-fight-off
         run: node scripts/cicd/deploy.mjs bot-fight off

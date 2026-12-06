@@ -9,7 +9,8 @@ import {bundleDigest, bundleFiles, hostnamePlan, loadWrangler, secretNames, smok
 const config = loadConfig();
 const wrangler = loadWrangler();
 const secrets = {TURSO_AUTH_TOKEN: 'write-token', TURSO_READ_ONLY_AUTH_TOKEN: 'read-token'};
-const access = {audience: 'aud-rc', issuer: 'https://team.cloudflareaccess.com', main: 'worker.js', secrets};
+const commit = 'a'.repeat(40);
+const access = {audience: 'aud-rc', issuer: 'https://team.cloudflareaccess.com', main: 'worker.js', secrets, commit};
 
 test('every stage names a Worker, hostname and database', () => {
   for (const [stage, settings] of Object.entries(config.stages)) {
@@ -22,6 +23,8 @@ test('every stage names a Worker, hostname and database', () => {
 
 test('stage values replace the build config, secrets are secret bindings only', () => {
   const metadata = workerMetadata(config, wrangler, 'rc', access);
+  assert.deepEqual(metadata.annotations, {'workers/message': 'pmcp rc ' + commit, 'workers/tag': commit});
+  assert.throws(() => workerMetadata(config, wrangler, 'rc', {...access, commit: 'abc'}), /full SHA/);
   const plain = Object.fromEntries(metadata.bindings.filter(b => b.type === 'plain_text').map(b => [b.name, b.text]));
   assert.equal(plain.PMCP_RESOURCE_URL, 'https://pmcp-rc.gunesis.net/mcp');
   assert.equal(plain.TURSO_DATABASE_URL, config.stages.rc.database);
