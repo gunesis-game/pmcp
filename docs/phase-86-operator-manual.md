@@ -44,6 +44,7 @@ If a run ends without its "Turn Bot Fight Mode back on" step passing, turn it ba
 
 1. **Approve the run** in a comment on [#5](https://github.com/gunesis-game/pmcp/issues/5) (or tell the agent in chat, who records it). Each genuine run needs its own approval.
 2. **Check the recovery credential** ([D3 amendment](records/phase-86-per-identity-revocation-2026-12-05.md#d3-recovery-token-reuse-and-rotation--2026-12-05)). Reuse the existing token if it is active, correctly scoped and valid through the expected run. Replace it at expiry or sooner if exposure is suspected or its permissions change.
+3. **`live` only: be signed in to PMCP yourself.** Shortly before you dispatch, open `https://pmcp.gunesis.net/mcp` in your own browser and sign in with your own Gmail (email PIN). The page then shows "Request unavailable."; that is expected while activation is gated. This gives your identity an active Access session, so the run can show that revoking the workflow identity leaves your session alone (S3 non-interference). Do not sign out until the run has finished. The run's live evidence must show `other identities before revoke` with at least 1 session and `other identities unchanged after revoke: true`; with 0 sessions, non-interference is not shown ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#operator-session-during-live-runs--2026-12-06)).
 
 ### Replacing the recovery token
 
@@ -102,6 +103,7 @@ The PIN email subject is `Cloudflare Access login code for pmcp.gunesis.net` (co
 | All jobs green | The run passed its checks | Tell the agent; it reviews the evidence before anything is recorded as accepted |
 | Drill run cancelled or red, as described in the Stage 3 drill section | Expected for runner_loss | Tell the agent; it reviews the drill evidence |
 | **Record live evidence** job (`live` only) | Writes the reduced S6 record to the run summary and the commit's evidence note, pass or fail. It shows observations, not acceptance. Publishing it automatically is approved: its fixed field list, client ID included, is the S6 disclosure review ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#s6-disclosure-review-by-fixed-field-list--2026-12-05)) | Nothing; the agent reviews it |
+| Live evidence shows `other identities before revoke: … 0 sessions` | You were not signed in during the run, so S3 non-interference is not shown even if the run is green | Tell the agent; a further `live` run needs a new approval |
 | Preflight or snapshot failed | Cloudflare or GitHub state differed from what is required | Read the summary; fix the state or ask the agent. Nothing was signed in |
 | Live job failed on timing | The revocation acknowledgement or a probe missed its time window | A demonstrated timing blocker, not a reason to retry ([decision](records/phase-86-per-identity-revocation-2026-12-05.md#controller-revocation-request-channel--2026-12-05)). Tell the agent |
 | Recovery job ran *Revoke when controller cleanup is unconfirmed* | The controller could not confirm cleanup, so recovery revoked independently | Check that step's result and tell the agent before any further run |

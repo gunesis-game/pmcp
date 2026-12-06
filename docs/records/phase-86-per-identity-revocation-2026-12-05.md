@@ -206,3 +206,9 @@ Each Stage 3 run still needs its own approval on [#5](https://github.com/gunesis
 **State after the run (read-only, operator-authorized Cloudflare API).** Bot Fight Mode on; both admitted Gmail identities have 0 active Access sessions.
 
 This entry records observations only. Acceptance of S1–S6 is the operator's decision on [#5](https://github.com/gunesis-game/pmcp/issues/5).
+
+## Operator session during live runs — 2026-12-06
+
+**Finding.** In the [first live run](#first-live-run--2026-12-06) the operator identity had 0 Access sessions before and after the revoke, so S3 non-interference ("the operator identity's session list is unchanged by the revoke") was met as written but did not show a live session surviving a per-identity revoke. The operator manual had no step that gives the operator identity a session before a `live` run.
+
+**Decision.** Asked whether to add one, the operator said: "Yes, add it". Before each `live` run the operator signs in to `https://pmcp.gunesis.net/mcp` with their own Gmail and stays signed in until the run ends. S3 non-interference is shown only when the live evidence reports at least one session for the other identities before the revoke and `other identities unchanged after revoke: true`; a run with 0 such sessions does not show it. This tightens how S3 is evidenced; no acceptance requirement is weakened and no gate changes. The [operator manual](../phase-86-operator-manual.md#before-each-signin-or-enabled-live-run) carries the step.
