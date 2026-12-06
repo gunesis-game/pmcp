@@ -136,3 +136,7 @@ They stay in the account for now; the workflow takes them over at step 2.
 **Deleted by the agent through the Cloudflare connector:** the identity providers One-time PIN (`1b67510e-b05e-4ed2-9441-f73c2ff63163`) and Cloudflare account members (`1328431c-9479-43ca-8853-d78e77229ef0`). Verified afterwards: no identity providers remain. This replaces "They stay in the account for now" in the [previous entry](#pulsyflux-queue-removed-access-organization-and-sign-in-methods-managed-by-the-workflow--2026-12-06): `cloudflare-config` creates both on its first apply, with new IDs.
 
 **Kept, because the API cannot delete it:** the Access organization `black-surf-581c.cloudflareaccess.com`. The workflow brings its settings to the recorded values. Also kept: `pmcp-cicd-master`, Bot Fight Mode on, and the D1 database `gunesis-event-store-db` (not PMCP's).
+
+## D1 database deleted — 2026-12-06
+
+The operator directed: "yes clean this up: gunesis-event-store-db". The agent deleted the D1 database `gunesis-event-store-db` (`514695b4-2598-4eb8-a35e-04a99bffee14`, no tables, bound to no Worker, not PMCP's) through the Cloudflare connector. Verified afterwards: the account has no D1 databases. It is not recreated.
