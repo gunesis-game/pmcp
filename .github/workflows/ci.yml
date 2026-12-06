@@ -4,7 +4,7 @@
 # provider contact, no secrets except the repository write token in the record job.
 # Release candidate (#24): on main, the build stores the Worker bundle keyed by
 # commit, and the commit that needs no version increment becomes the release
-# candidate (release-candidate.yml: reset the rc database, deploy rc from that
+# candidate (release-candidate.yml: Turso usage check, reset the rc database, deploy rc from that
 # bundle, integration, e2e-turso), one at a time. A commit that gets a version
 # increment is not deployed; the version commit's own run deploys it.
 name: CI
@@ -212,6 +212,7 @@ jobs:
       CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+      TURSO_PLATFORM_API_TOKEN: ${{ secrets.TURSO_PLATFORM_API_TOKEN }}
   cleanup:
     name: Clean up workflow history
     needs: [build, unit-tests, integration-tests-linux, integration-tests-windows, record, release-candidate]

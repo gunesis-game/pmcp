@@ -15,9 +15,11 @@ test("live Turso acceptance runs only in the release candidate pipeline, against
  assert.ok(!e2e.includes("PMCP_RECOVERY_PROBE_ID"));
  for(const workflow of [e2e,integration])for(const line of workflow.split("\n").filter(l=>l.includes("node scripts/live-turso")))
   assert.ok(line.includes('TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)"'),line);
- // Reset, deploy, integration, e2e-turso in that order, one release candidate at a time.
- assert.deepEqual([...rc.matchAll(/^  ([a-z0-9-]+):\n/gm)].map(m=>m[1]),["reset","deploy","integration","e2e-turso"]);
- assert.ok(rc.includes("needs: reset")&&rc.includes("needs: deploy")&&rc.includes("needs: integration"));
+ // Usage check, reset, deploy, integration, e2e-turso in that order, one release candidate at a time.
+ assert.deepEqual([...rc.matchAll(/^  ([a-z0-9-]+):\n/gm)].map(m=>m[1]),["usage","reset","deploy","integration","e2e-turso"]);
+ assert.ok(rc.includes("needs: usage")&&rc.includes("needs: reset")&&rc.includes("needs: deploy")&&rc.includes("needs: integration"));
+ assert.ok(rc.includes("node scripts/cicd/turso-usage.mjs check"));
+ assert.match(ci,/TURSO_PLATFORM_API_TOKEN: \$\{\{ secrets\.TURSO_PLATFORM_API_TOKEN \}\}/);
  assert.match(ci,/uses: \.\/\.github\/workflows\/release-candidate\.yml/);
  assert.match(ci,/group: pmcp-release-candidate\n\s+cancel-in-progress: false/);
 });
