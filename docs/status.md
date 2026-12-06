@@ -46,7 +46,7 @@ Workflow runs older than the four newest are deleted by the repository retention
 
 All remaining work follows the [path to production](#path-to-production) in [#24](https://github.com/gunesis-game/pmcp/issues/24).
 
-- `PMCP_FREE_TIER_VERIFIED` is gone (step 5): the release candidate runs fully on behind Access. Production has no deployment, and no workflow deploys it before the promotion (step 6). The existing Phase 86 workflow and tokens stay until `e2e-oauth2` replaces them.
+- `PMCP_FREE_TIER_VERIFIED` is gone (step 5): the release candidate runs fully on behind Access. Production has no deployment, and no workflow deploys it before the promotion (step 6). `e2e-oauth2` replaced the Phase 86 workflows (step 5); their old secrets and the operator manual are retired at step 7.
 - Do not reopen accepted work: the five-tool discrepancies (#4), deployment boundary checks (#6), Phase 86 S1–S6 (#5) and the initial-release product policies ([decision register](decisions.md#risk-acceptances-and-product-policy)).
 - No Cloudflare or Turso correspondence, paid resources or billing changes. New infrastructure is limited to what #24 specifies.
 

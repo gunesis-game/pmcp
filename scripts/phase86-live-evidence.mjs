@@ -49,6 +49,8 @@ export function controllerEvidence({result, before, after, clockOffset}) {
     cleanup:{revocation:e.cleanup === true, destruction:e.destroyed === true},
     assessmentRequired:e.assessmentRequired === true,
     configuration:{before:hex64(before) ? before : null, after:hex64(after) ? after : null},
+    assertion:result?.assertion === undefined ? 'not-observed' : pick(result.assertion, ['gmail-email-claim'], 'unexpected'),
+    mcp:result?.mcp === undefined ? 'not-observed' : pick(result.mcp, ['mcp-calls-passed', 'mcp-calls-failed'], 'unexpected'),
   });
 }
 
@@ -78,8 +80,9 @@ const othersCount = text => {
 };
 
 // Linux evidence job: the controller's JSON and the recovery job's outputs.
-export function liveNote({sha, run, attempt, controller, recovery = {}, drill}) {
-  if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^[1-9]\d{0,19}$/.test(run ?? '') || attempt !== '1') {
+export function liveNote({sha, run, attempt, mode = 'normal', controller, recovery = {}, drill}) {
+  if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^[1-9]\d{0,19}$/.test(run ?? '') || !/^[1-9]\d{0,2}$/.test(attempt ?? '') ||
+      !['normal', 's2-drill'].includes(mode)) {
     throw Error('phase86-live-note-rejected');
   }
   let c;
@@ -99,8 +102,11 @@ export function liveNote({sha, run, attempt, controller, recovery = {}, drill}) 
       probes:(Array.isArray(c.probes) ? c.probes : []).filter(p => p?.result !== 'not-observed')
         .map(p => ({offset:p.offset, result:p.result, dispatchedAfterRevocation:p.dispatched}))},
     client:c.client ? {clientId:c.client.id, authMethod:c.client.authMethod,
-      grantTypes:typeof c.client.grantTypes === 'string' ? c.client.grantTypes.split(',') : null} : null},
-    before:c.configuration?.before, after:c.configuration?.after, clockOffset:c.clockOffset,
+      grantTypes:typeof c.client.grantTypes === 'string' ? c.client.grantTypes.split(',') : null} : null,
+    assertion:c.assertion === 'not-observed' ? undefined : c.assertion, mcp:c.mcp === 'not-observed' ? undefined : c.mcp},
+    // e2e-oauth2: the recovery job reads the configuration before sign-in and after the run.
+    before:hex64(recovery.digestBefore) ? recovery.digestBefore : c.configuration?.before,
+    after:hex64(recovery.digestAfter) ? recovery.digestAfter : c.configuration?.after, clockOffset:c.clockOffset,
   })) : null;
 
   const workflowBefore = sessionList(recovery.workflowBefore);
@@ -121,12 +127,12 @@ export function liveNote({sha, run, attempt, controller, recovery = {}, drill}) 
     .map(p => 'probe r+' + p.offset + 's: ' + p.result + (p.dispatched === null ? '' : ' (dispatched r+' + p.dispatched + 's)'));
 
   return [
-    'PMCP Phase 86 live evidence v1',
-    'commit: ' + sha, 'ref: refs/heads/main', 'event: workflow_dispatch',
-    'workflow: E2E · Cloudflare OAuth revocation',
-    'run: https://github.com/gunesis-game/pmcp/actions/runs/' + run + ' (attempt 1)',
-    'mode: live',
-    'authorization: operator approval on #5 (reference added at review)',
+    'PMCP e2e-oauth2 evidence v1',
+    'commit: ' + sha, 'ref: refs/heads/main', 'event: push',
+    'workflow: E2E · OAuth2 (release candidate)',
+    'run: https://github.com/gunesis-game/pmcp/actions/runs/' + run + ' (attempt ' + attempt + ')',
+    'mode: ' + mode,
+    'authorization: the release-candidate pipeline (tests are the approval, #24)',
     'outcome: ' + (c?.outcome ?? 'not-observed') + (c?.failure ? ' (' + c.failure + ')' : ''),
     'client: id ' + shown(c?.client?.id) + ', auth ' + shown(c?.client?.authMethod) + ', grants ' + shown(c?.client?.grantTypes),
     'fingerprints (per-run HMAC-SHA256, truncated): access ' + shown(c?.fingerprints.access) + ', refresh ' + shown(c?.fingerprints.refresh),
@@ -136,7 +142,9 @@ export function liveNote({sha, run, attempt, controller, recovery = {}, drill}) 
       ', revocation requested ' + shown(c?.timing.revocationRequested),
     'revocation acknowledged after request (s): ' + shown(c?.timing.revocationAcknowledged),
     'first rejection after request (s): ' + shown(c?.timing.firstRejection),
-    'baseline: ' + (c?.baseline ?? 'not-observed') + ' (503 Worker = admitted; 401 invalid_token at Access = rejected)',
+    'Gmail email claim (Access application token): ' + (c?.assertion ?? 'not-observed'),
+    'baseline: ' + (c?.baseline ?? 'not-observed') + ' (MCP initialize answered by PMCP = admitted; 401 invalid_token at Access = rejected)',
+    'MCP calls (tools/list, tools/call search_guide): ' + (c?.mcp ?? 'not-observed'),
     ...probeLines,
     'refresh: ' + (c?.refresh ?? 'not-observed'),
     'workflow sessions before issuance: ' + (workflowBefore === null ? 'not-observed'
@@ -173,13 +181,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     if (process.argv.length !== 2) throw Error();
     const e = process.env;
-    process.stdout.write(liveNote({sha:e.GITHUB_SHA, run:e.GITHUB_RUN_ID, attempt:e.GITHUB_RUN_ATTEMPT,
-      controller:e.PMCP_PHASE86_CONTROLLER_EVIDENCE, recovery:{
-        workflowBefore:e.PMCP_PHASE86_WORKFLOW_BEFORE, issued:e.PMCP_PHASE86_ISSUED,
-        othersBefore:e.PMCP_PHASE86_OTHERS_BEFORE, revoke:e.PMCP_PHASE86_REVOKE,
-        othersUnchanged:e.PMCP_PHASE86_OTHERS_UNCHANGED, watch:e.PMCP_PHASE86_WATCH, fallback:e.PMCP_PHASE86_FALLBACK,
-        s2:e.PMCP_PHASE86_S2, s2Before:e.PMCP_PHASE86_S2_BEFORE,
-      }, drill:e.PMCP_PHASE86_DRILL}));
+    process.stdout.write(liveNote({sha:e.PMCP_E2E_COMMIT, run:e.GITHUB_RUN_ID, attempt:e.GITHUB_RUN_ATTEMPT,
+      mode:e.PMCP_E2E_MODE, controller:e.PMCP_E2E_CONTROLLER_EVIDENCE, recovery:{
+        workflowBefore:e.PMCP_E2E_WORKFLOW_BEFORE, issued:e.PMCP_E2E_ISSUED,
+        othersBefore:e.PMCP_E2E_OTHERS_BEFORE, revoke:e.PMCP_E2E_REVOKE,
+        othersUnchanged:e.PMCP_E2E_OTHERS_UNCHANGED, watch:e.PMCP_E2E_WATCH, fallback:e.PMCP_E2E_FALLBACK,
+        s2:e.PMCP_E2E_S2, s2Before:e.PMCP_E2E_S2_BEFORE, digestBefore:e.PMCP_E2E_DIGEST_BEFORE, digestAfter:e.PMCP_E2E_DIGEST_AFTER,
+      }, drill:e.PMCP_E2E_MODE === 's2-drill' ? 'ambiguous-issuance' : ''}));
   } catch {
     console.error('phase86-live-note-rejected');
     process.exitCode = 1;

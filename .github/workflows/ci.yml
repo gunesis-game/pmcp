@@ -205,6 +205,12 @@ jobs:
     concurrency:
       group: pmcp-release-candidate
       cancel-in-progress: false
+    # e2e-oauth2's controller posts its requests to the recovery job as commit
+    # statuses and both read this run's jobs.
+    permissions:
+      contents: read
+      actions: read
+      statuses: write
     uses: ./.github/workflows/release-candidate.yml
     with:
       commit: ${{ github.sha }}
@@ -213,6 +219,8 @@ jobs:
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
       TURSO_PLATFORM_API_TOKEN: ${{ secrets.TURSO_PLATFORM_API_TOKEN }}
+      PMCP_GMAIL_APP_PASSWORD: ${{ secrets.PMCP_GMAIL_APP_PASSWORD }}
+      PMCP_REPO_WRITE_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
   cleanup:
     name: Clean up workflow history
     needs: [build, unit-tests, integration-tests-linux, integration-tests-windows, record, release-candidate]

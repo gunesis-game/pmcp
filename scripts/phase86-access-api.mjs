@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto';
+import {stage} from './e2e-oauth2/stage.mjs';
 
-// Shared by the Phase 86 Cloudflare observation and per-identity revocation.
-// Account and application are fixed; nothing here sends a request.
-export const account = '2c1e8817191be535196115848daf074b';
-export const appId = '39aed661-78a9-4f2f-a85c-52d46b12dfc3';
+// Shared by e2e-oauth2's preflight and per-identity revocation. The account is
+// the configured one; the Access application id is read at run time.
+// Nothing here sends a request.
+export const account = stage.account;
 export const apiRoot = 'https://api.cloudflare.com/client/v4/accounts/' + account;
 
 export const mailboxFingerprint = email => createHash('sha256').update(email).digest('hex');
@@ -61,7 +62,6 @@ export function policyEmails(app) {
   return emails;
 }
 
-// The approved Gmail identity the Phase 86 workflow signs in as (an ordinary
-// admitted identity; record: phase-86-89-oauth-revocation.md, two-principal
-// decision). Only this fingerprint is committed.
-export const workflowMailboxFingerprint = 'c82d225fa10ef96214f77ee2192777565db2bbfede2fde7bfed8b16056e263ba';
+// The Gmail identity e2e-oauth2 signs in as: the test identity from
+// cicd/cloudflare.json, an ordinary admitted identity while a run needs it.
+export const workflowMailboxFingerprint = stage.testFingerprint;

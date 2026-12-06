@@ -10,7 +10,7 @@ const done = origin + '/pmcp-oauth/done';
 
 // A fake WebDriver session: forms are always ready and submit, and reading the URL after the
 // PIN fails `failures` times with the given WebDriver error before the callback page is reached.
-async function driver(failures, error = 'javascript error', {cookie, resourceUrl = 'https://pmcp.gunesis.net/mcp'} = {}) {
+async function driver(failures, error = 'javascript error', {cookie, resourceUrl = 'https://pmcp-rc.gunesis.net/mcp'} = {}) {
   const commands = [];
   let opened = false;
   const server = createServer(async (request, response) => {
@@ -23,7 +23,7 @@ async function driver(failures, error = 'javascript error', {cookie, resourceUrl
       response.writeHead(status, {'Content-Type':'application/json'}).end(JSON.stringify({value}));
     };
     if (path === '/url' && request.method === 'POST') {
-      opened = body.url === 'https://pmcp.gunesis.net/mcp';
+      opened = body.url === 'https://pmcp-rc.gunesis.net/mcp';
       return send(200, null);
     }
     if (path === '/url' && opened) return send(200, resourceUrl);
@@ -90,7 +90,7 @@ test('unrecognised WebDriver errors are reported as other', async () => {
 
 // A minimal DOM for the consent script: the form's buttons are named "action", so, as in a browser,
 // the form's own action, method and target properties return those controls, not the form's values.
-function consentPage({method = 'get', action = 'https://pmcp.gunesis.net/cdn-cgi/access/oauth/consent'} = {}) {
+function consentPage({method = 'get', action = 'https://pmcp-rc.gunesis.net/cdn-cgi/access/oauth/consent'} = {}) {
   const submitted = [];
   class Form {
     get action() { return action; }
@@ -108,7 +108,7 @@ function consentPage({method = 'get', action = 'https://pmcp.gunesis.net/cdn-cgi
   }
   const globals = {
     window:undefined, top:undefined, HTMLFormElement:Form,
-    location:new URL('https://pmcp.gunesis.net/cdn-cgi/access/oauth/consent?oauth_session_nonce=fixture'),
+    location:new URL('https://pmcp-rc.gunesis.net/cdn-cgi/access/oauth/consent?oauth_session_nonce=fixture'),
     getComputedStyle:() => ({visibility:'visible'}),
     document:{readyState:'complete', body:{innerText:'PMCP wants access. Approve Deny'}, forms:[form],
       querySelectorAll:() => controls, querySelector:() => null},
@@ -122,7 +122,7 @@ function consentPage({method = 'get', action = 'https://pmcp.gunesis.net/cdn-cgi
           Object.defineProperty(globalThis, name, {value:name === 'window' || name === 'top' ? globalThis : value,
             configurable:true, writable:true});
         }
-        return accessConsent([['https://pmcp.gunesis.net', '/cdn-cgi/access/oauth/consent']], 'pmcp.gunesis.net', approve);
+        return accessConsent([['https://pmcp-rc.gunesis.net', '/cdn-cgi/access/oauth/consent']], 'pmcp-rc.gunesis.net', approve);
       } finally {
         for (const [name, descriptor] of Object.entries(saved)) {
           if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -145,11 +145,11 @@ test('consent check reads the real form values when controls are named action', 
 
 test('consent check still refuses other methods and off-path GET actions behind shadowing controls', () => {
   assert.equal(consentPage({method:'dialog'}).run(false).state, 'method');
-  assert.equal(consentPage({action:'https://pmcp.gunesis.net/elsewhere'}).run(false).state, 'method');
+  assert.equal(consentPage({action:'https://pmcp-rc.gunesis.net/elsewhere'}).run(false).state, 'method');
   assert.equal(consentPage({action:'https://example.com/cdn-cgi/access/oauth/consent'}).run(false).state, 'action-origin');
 });
 
-const appCookie = {name:'CF_Authorization', value:'header.payload.signature', domain:'pmcp.gunesis.net',
+const appCookie = {name:'CF_Authorization', value:'header.payload.signature', domain:'pmcp-rc.gunesis.net',
   secure:true, httpOnly:true, path:'/'};
 
 test('after a completed sign-in the Access application token is read once from the resource page', async () => {

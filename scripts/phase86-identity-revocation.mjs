@@ -1,4 +1,4 @@
-import {apiRoot, appId, cloudflareResult, mailboxFingerprint, policyEmails} from './phase86-access-api.mjs';
+import {apiRoot, cloudflareResult, mailboxFingerprint, policyEmails} from './phase86-access-api.mjs';
 
 const tokenPattern = /^[A-Za-z0-9_-]{20,512}$/;
 const fingerprintPattern = /^[a-f0-9]{64}$/;
@@ -17,6 +17,7 @@ const maxReads = 16;
 export class Phase86IdentityRevocation {
   #token;
   #policyToken;
+  #appId;
   #send;
   #workflowFingerprint;
   #workflow;
@@ -24,15 +25,19 @@ export class Phase86IdentityRevocation {
   #reads = 0;
   #revoked = false;
 
-  constructor({token, policyToken, approved, workflowFingerprint} = {}, send = fetch) {
+  // e2e-oauth2 passes one per-run token for both reads (policyToken defaults to
+  // it) and the stage application's id, read at run time.
+  constructor({token, policyToken = token, appId, approved, workflowFingerprint} = {}, send = fetch) {
     if (approved !== true || typeof token !== 'string' || !tokenPattern.test(token) ||
-        typeof policyToken !== 'string' || !tokenPattern.test(policyToken) || policyToken === token ||
+        typeof policyToken !== 'string' || !tokenPattern.test(policyToken) ||
+        typeof appId !== 'string' || !uuidPattern.test(appId) ||
         typeof workflowFingerprint !== 'string' || !fingerprintPattern.test(workflowFingerprint) ||
         typeof send !== 'function') {
       throw Error('phase86-identity-configuration-rejected');
     }
     this.#token = token;
     this.#policyToken = policyToken;
+    this.#appId = appId;
     this.#send = send;
     this.#workflowFingerprint = workflowFingerprint;
   }
@@ -54,8 +59,8 @@ export class Phase86IdentityRevocation {
   async identities(signal) {
     const deadline = this.#deadline(signal, 15000);
     try {
-      const app = await this.#get('/access/apps/' + appId, deadline, this.#policyToken);
-      if (app?.id !== appId) throw Error('app');
+      const app = await this.#get('/access/apps/' + this.#appId, deadline, this.#policyToken);
+      if (app?.id !== this.#appId) throw Error('app');
       const emails = policyEmails(app);
       const workflow = emails.filter(email => mailboxFingerprint(email) === this.#workflowFingerprint);
       if (workflow.length !== 1) throw Error('workflow-identity');
@@ -93,7 +98,7 @@ export class Phase86IdentityRevocation {
             if (typeof nonce !== 'string' || nonce.length === 0 || apps === null || typeof apps !== 'object') {
               throw Error('sessions');
             }
-            if (Object.values(apps).some(app => app?.uid === appId)) sessions.push(mailboxFingerprint(nonce));
+            if (Object.values(apps).some(app => app?.uid === this.#appId)) sessions.push(mailboxFingerprint(nonce));
           }
         }
         result[mailboxFingerprint(email)] = sessions.sort();

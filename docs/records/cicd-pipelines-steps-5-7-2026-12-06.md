@@ -33,3 +33,11 @@ Binding for step 5; it carries the Phase 86 S1–S6 checks, their timing and the
 - **S2 drill.** The second run exchanges the code and discards the grant (`ambiguous_issuance`); the recovery job finds no clean completion and performs S2. The run passes only as that drill.
 - **Evidence.** Each run's reduced S6 record goes to the run summary and the commit's evidence note, pass or fail, with the run mode.
 - **Context checks.** Entry checks accept CI's push to `main` for the release candidate (no longer only a manual dispatch and first attempt); a re-run uses its own attempt's jobs and statuses.
+
+## e2e-oauth2 built — 2026-12-06
+
+**Built.** `.github/workflows/e2e-oauth2.yml` (called twice by `release-candidate.yml`, modes `normal` and `s2-drill`) and `scripts/e2e-oauth2/`: `stage.mjs` (stage values from `cicd/cloudflare.json`, refuses production), `channel.mjs` (the commit-status channel), `preflight.mjs` (the checks of the design entry above), `recovery.mjs` (arm, S1 baseline, request service, watch, non-interference, S2 fallback and containment, S6 digest), `controller.mjs` (the Windows sign-in, which refuses any Cloudflare variable) and `verdict.mjs` (the checks each mode must show in its note). Two token profiles were added to `cicd/cloudflare.json`: `oauth-arm` and `oauth-recovery`. The Phase 86 sign-in, exchange, probe and evidence modules are kept and take the stage, the run's audience and the MCP calls.
+
+**Deleted.** `e2e-cloudflare-oauth.yml`, `diagnose-phase86-recovery.yml`, the Phase 86 entry, preflight, snapshot, observation, recovery-job, channel, Bot Fight Mode, dry-run and offline scripts, `scripts/ci/require-phase86-main.ps1`, and their tests and fixtures. The three Phase 86 secrets and the operator manual stay until step 7 retires them.
+
+**Not yet observed.** The first live runs happen in the release candidate of the commit that carries this change; the step passes only when both modes pass there.

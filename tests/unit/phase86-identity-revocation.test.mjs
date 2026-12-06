@@ -10,7 +10,7 @@ const workflow = 'phase86.workflow@gmail.com';
 const operator = 'phase86.operator@gmail.com';
 const sha = value => createHash('sha256').update(value).digest('hex');
 const policyToken = 'fixture-policy-token-' + 'd'.repeat(32);
-const config = {token, policyToken, approved:true, workflowFingerprint:sha(workflow)};
+const config = {token, policyToken, appId, approved:true, workflowFingerprint:sha(workflow)};
 const workflowId = '11111111-2222-4333-8444-555555555555';
 const operatorId = '66666666-7777-4888-8999-000000000000';
 const signal = () => new AbortController().signal;

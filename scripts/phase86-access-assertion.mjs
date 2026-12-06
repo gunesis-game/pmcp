@@ -1,5 +1,4 @@
 import {createPublicKey, verify} from 'node:crypto';
-import {readFileSync} from 'node:fs';
 import {mailboxFingerprint, workflowMailboxFingerprint} from './phase86-access-api.mjs';
 import {issuer} from '../tests/fixtures/phase86-client-wire.mjs';
 
@@ -10,9 +9,8 @@ import {issuer} from '../tests/fixtures/phase86-client-wire.mjs';
 // on the token the browser holds, with the Worker's own rules. The token stays in
 // memory, is never logged, and only a fixed outcome leaves this module.
 export const certs = issuer + '/cdn-cgi/access/certs';
-// The Worker's configured Access audience (wrangler.json), the only one it accepts.
-export const audience = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'))
-  .vars.PMCP_ACCESS_AUDIENCE;
+// The stage application's Access audience, read at run time and passed in by
+// the caller: the only audience the stage's Worker accepts.
 const gmail = /^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/;
 const segment = /^[A-Za-z0-9_-]+$/;
 const maxCertsBytes = 65536;
@@ -49,7 +47,8 @@ export async function readAccessCerts(send = fetch, signal = AbortSignal.timeout
 
 // Returns 'gmail-email-claim' or throws one of the fixed assertion-* codes.
 export function checkAccessAssertion(token, keys, {now = Date.now() / 1000,
-  expectedAudience = audience, expectedFingerprint = workflowMailboxFingerprint} = {}) {
+  expectedAudience, expectedFingerprint = workflowMailboxFingerprint} = {}) {
+  if (typeof expectedAudience !== 'string' || !/^[a-f0-9]{64}$/.test(expectedAudience)) throw Error('assertion-audience');
   const text = Buffer.isBuffer(token) ? token.toString('ascii') : '';
   const parts = text.split('.');
   if (text.length === 0 || text.length > maxTokenBytes || parts.length !== 3 || !parts.every(part => segment.test(part))) {

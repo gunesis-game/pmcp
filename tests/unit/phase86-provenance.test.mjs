@@ -1,12 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyAccess,classifyRefresh} from '../fixtures/phase86-provenance.mjs';
+import {classifyAccess,classifyCalls,classifyRefresh,toolNames} from '../fixtures/phase86-provenance.mjs';
 const metadata='https://synthetic.example/.well-known/cloudflare-access-protected-resource/';
-const admission={status:503,body:'Request unavailable.',cacheControl:'no-store',redirected:false};
+const rpc=(result,change={})=>({status:200,redirected:false,body:JSON.stringify({jsonrpc:'2.0',id:1,result,...change})});
+const admission=rpc({protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'pmcp',version:'1.0.0'}});
 const rejection={status:401,challenge:'Bearer error="invalid_token", resource_metadata="'+metadata+'"',redirected:false};
-test('fixed inactive Worker response signature',()=>assert.equal(classifyAccess(admission,metadata),'worker-admitted'));
-test('generic 503 or redirected response fails closed',()=>{
-  for(const change of [{body:'Unavailable'},{cacheControl:'public'},{redirected:true}])assert.equal(classifyAccess({...admission,...change},metadata),'unexpected');
+test('admission is a real MCP initialize answered by the PMCP server',()=>assert.equal(classifyAccess(admission,metadata),'worker-admitted'));
+test('a gated 503, another server, an error or a redirect fails closed',()=>{
+  for(const response of [{status:503,body:'Request unavailable.',cacheControl:'no-store',redirected:false},
+    {...admission,redirected:true},{...admission,body:'not json'},
+    rpc({protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'other'}}),
+    rpc({protocolVersion:'2025-11-25',capabilities:{},serverInfo:{name:'pmcp'}}),
+    rpc(undefined,{error:{code:-32600,message:'x'}})])assert.equal(classifyAccess(response,metadata),'unexpected');
+});
+test('MCP calls need exactly the five tools and a successful search_guide call',()=>{
+  const list=rpc({tools:toolNames.map(name=>({name}))}),call=rpc({content:[{type:'text',text:'guide'}]});
+  assert.equal(classifyCalls(list,call),'mcp-calls-passed');
+  assert.equal(classifyCalls(rpc({tools:toolNames.slice(1).map(name=>({name}))}),call),'mcp-calls-failed');
+  assert.equal(classifyCalls(list,rpc({content:[{type:'text',text:'x'}],isError:true})),'mcp-calls-failed');
+  assert.equal(classifyCalls(list,rpc({content:[]})),'mcp-calls-failed');
+  assert.equal(classifyCalls(list,{status:401,redirected:false}),'mcp-calls-failed');
 });
 test('Access rejection requires exact metadata pointer and invalid token',()=>assert.equal(classifyAccess(rejection,metadata),'access-rejected'));
 test('generic 401 and mismatched challenge fail closed',()=>{

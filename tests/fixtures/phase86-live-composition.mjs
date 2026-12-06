@@ -4,9 +4,9 @@ import {phase86Client, redirect} from './phase86-client-wire.mjs';
 import {phase86Https} from './phase86-https.mjs';
 import {listenForPhase86Code} from './phase86-callback.mjs';
 import {scheduler} from './phase86-scheduler.mjs';
-import {run, probeOffsets, refreshOffset, dispatchTolerance} from './phase86-controller.mjs';
+import {run} from './phase86-controller.mjs';
 
-function authorization({preflight, authorizeBrowser, destroy, listen, register, authorizationUrl}) {
+function authorization({preflight, authorizeBrowser, destroy, listen, register, authorizationUrl, inspectAssertion, observed = {}}) {
   let callback, code, verifier, cleanup;
   let attempted = false;
   let browserStarted = false;
@@ -44,6 +44,12 @@ function authorization({preflight, authorizeBrowser, destroy, listen, register, 
         const received = await callback.takeCode();
         if (!Buffer.isBuffer(received) || received.length === 0) throw Error('callback-unavailable');
         code = received;
+        // e2e-oauth2: the signed-in browser's Access application token must carry
+        // the test identity's Gmail email claim under the Worker's rules.
+        if (inspectAssertion) {
+          observed.assertion = await inspectAssertion(AbortSignal.timeout(60000));
+          if (observed.assertion !== 'gmail-email-claim') throw Error('assertion');
+        }
         return true;
       } catch {
         erase();
@@ -74,58 +80,6 @@ function authorization({preflight, authorizeBrowser, destroy, listen, register, 
   };
 }
 
-// Stage 3 (#5): the live run's dispatch schedule, measured on this runner with the
-// live scheduler and the controller's tolerance. No request is sent at the dispatches.
-export async function measureDispatch(clock = scheduler(), offsets = [...probeOffsets, refreshOffset]) {
-  const r = clock.now();
-  let latest = 0;
-  for (const offset of offsets) {
-    const target = r + offset;
-    await clock.waitUntil(target);
-    const actual = clock.now();
-    if (!(actual >= target && actual <= target + dispatchTolerance)) throw Error('schedule');
-    latest = Math.max(latest, actual - target);
-  }
-  return {dispatches:offsets.length, maxLatenessMs:Math.ceil(latest * 1000)};
-}
-
-// Qualification uses the registration and authorization operations only. After the
-// callback (Stage 3, #5) it checks the Access application token's email claim, then
-// measures the live dispatch schedule with the browser still open, as in a live run.
-export async function qualifyPhase86Signin({preflight, authorizeBrowser, destroy, send, inspectAssertion,
-  listen = listenForPhase86Code, clock = scheduler(), report} = {}) {
-  if (![preflight, authorizeBrowser, destroy, send, inspectAssertion, listen].every(fn => typeof fn === 'function')) {
-    throw Error('phase86-signin-boundaries-required');
-  }
-  const {register, authorizationUrl} = phase86Client(send);
-  const session = authorization({preflight, authorizeBrowser, destroy, listen, register, authorizationUrl});
-  let received, cleaned, assertion, dispatch;
-  try {
-    received = await session.prepare();
-    if (received) {
-      session.discard();
-      assertion = await inspectAssertion(AbortSignal.timeout(60000));
-    }
-    if (assertion === 'gmail-email-claim') {
-      try {
-        dispatch = await measureDispatch(clock);
-        report?.('dispatch-timing-within-250ms');
-      } catch {
-        report?.('dispatch-timing-late');
-      }
-    }
-  } catch {
-    // Boundary failures are reported by the boundary; cleanup still runs below.
-  } finally {
-    cleaned = await session.close();
-  }
-  if (!received || !cleaned || assertion !== 'gmail-email-claim' || !dispatch) {
-    throw Error('phase86-signin-qualification-failed');
-  }
-  return {mode:'signin', callback:'received', code:'discarded-unexchanged', browser:'destroyed',
-    assertion, dispatch};
-}
-
 // The caller must supply qualified browser, preflight and independent admin boundaries.
 // identify and revoke are requests to the independent recovery runner (S1, S3).
 // S2 drill (#5): the code is exchanged once for real, so Cloudflare issues a
@@ -140,16 +94,24 @@ export const discardIssuance = exchange => async (...args) => {
   throw Error('ambiguous-issuance');
 };
 
-export async function executePhase86({preflight, authorizeBrowser, identify, revoke, destroy, drill}) {
-  if (![preflight, authorizeBrowser, identify, revoke, destroy].every(fn => typeof fn === 'function')) {
+export async function executePhase86({preflight, authorizeBrowser, identify, revoke, destroy, drill, inspectAssertion}) {
+  if (![preflight, authorizeBrowser, identify, revoke, destroy, inspectAssertion].every(fn => typeof fn === 'function')) {
     throw Error('live-boundaries-required');
   }
+  const observed = {};
   if (drill !== undefined && drill !== 'ambiguous-issuance') throw Error('live-drill-rejected');
   const client = phase86Client(phase86Https());
   const exchange = drill ? discardIssuance(client.exchange) : client.exchange;
   const clock = scheduler();
   const session = authorization({preflight, authorizeBrowser, destroy, listen:listenForPhase86Code,
-    register:client.register, authorizationUrl:client.authorizationUrl});
+    register:client.register, authorizationUrl:client.authorizationUrl, inspectAssertion, observed});
+  // Baseline: a real MCP initialize admitted by the Worker, then real tool calls.
+  const baseline = async access => {
+    const result = await client.probe(access);
+    if (result !== 'worker-admitted') return result;
+    observed.mcp = await client.calls(access);
+    return observed.mcp === 'mcp-calls-passed' ? result : 'mcp-calls-failed';
+  };
 
   try {
     const evidence = await run({
@@ -159,7 +121,7 @@ export async function executePhase86({preflight, authorizeBrowser, identify, rev
       preflight: session.prepare,
       tokenSignal: () => AbortSignal.timeout(30000),
       issue: signal => session.issue(exchange, signal),
-      baseline: access => client.probe(access),
+      baseline,
       probe: access => client.probe(access),
       identify,
       refresh: (signal, original) => client.refresh(original, signal),
@@ -167,7 +129,8 @@ export async function executePhase86({preflight, authorizeBrowser, identify, rev
       destroy: session.close,
     });
     // Projected for S6 by scripts/phase86-live-evidence.mjs; acceptance only after review.
-    return {mode:'live-composition', evidence, client:client.registration()};
+    return {mode:'live-composition', evidence, client:client.registration(),
+      assertion:observed.assertion, mcp:observed.mcp};
   } finally {
     await session.close();
   }

@@ -6,6 +6,7 @@ import {oauth, resource} from './phase86-client-wire.mjs';
 const destinations = new Set([oauth + 'registration', oauth + 'token', resource]);
 const headerNames = new Set(['Content-Type', 'Accept', 'Authorization']);
 const maxBodyBytes = 32 * 1024;
+const maxResourceBytes = 1024 * 1024;
 
 export function phase86Https(request = httpsRequest) {
   return async function send({url, method, redirect, credentials, headers, body, signal}) {
@@ -39,7 +40,7 @@ export function phase86Https(request = httpsRequest) {
           const chunks = [];
           response.on('data', chunk => {
             size += chunk.length;
-            if (size > maxBodyBytes) {
+            if (size > (url === resource ? maxResourceBytes : maxBodyBytes)) {
               response.destroy();
               fail();
             } else {

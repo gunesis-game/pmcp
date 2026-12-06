@@ -2,7 +2,9 @@
 
 > [Docs map](README.md) · [Decision register](decisions.md) · [Per-identity record](records/phase-86-per-identity-revocation-2026-12-05.md)
 
-What you, the operator, do to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
+> **Replaced (2026-12-06):** `e2e-cloudflare-oauth.yml` was deleted at [#24](https://github.com/gunesis-game/pmcp/issues/24) step 5. Every release candidate now runs `e2e-oauth2.yml` with no operator steps ([deployment](deployment.md#workflows)). This page is kept for history until step 7 retires it.
+
+What you, the operator, did to run the Phase 86 end-to-end workflow (`E2E · Cloudflare OAuth revocation`, [e2e-cloudflare-oauth.yml](../.github/workflows/e2e-cloudflare-oauth.yml)). The rules behind each step are in the linked decisions; this page only says what to do.
 
 **Current state (2026-12-06):** all four modes pass the mode check. `signin` first passed on 2026-12-06 ([record](records/phase-86-per-identity-revocation-2026-12-05.md#first-passing-signin-run--2026-12-06)), Stage 3 was completed the same day, and `live` was then enabled ([record](records/phase-86-per-identity-revocation-2026-12-05.md#live-mode-enabled--2026-12-06)). Each `signin` or `live` run still requires its own approval, a valid D3 recovery token, and both environment reviews.
 

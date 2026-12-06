@@ -1,10 +1,12 @@
-// Phase 86 request contract. Transport, operator authorization and timing are injected.
-import {classifyAccess, classifyRefresh} from './phase86-provenance.mjs';
+// e2e-oauth2 request contract (formerly Phase 86). Transport and timing are
+// injected; the endpoints are the stage's (scripts/e2e-oauth2/stage.mjs).
+import {classifyAccess, classifyCalls, classifyRefresh} from './phase86-provenance.mjs';
+import {stage} from '../../scripts/e2e-oauth2/stage.mjs';
 
-export const issuer = 'https://black-surf-581c.cloudflareaccess.com';
-export const oauth = issuer + '/cdn-cgi/access/oauth/';
-export const resource = 'https://pmcp.gunesis.net/mcp';
-const metadata = 'https://pmcp.gunesis.net/.well-known/cloudflare-access-protected-resource/mcp';
+export const issuer = stage.issuer;
+export const oauth = stage.oauth;
+export const resource = stage.resource;
+const metadata = stage.metadata;
 export const redirect = 'http://127.0.0.1:53635/pmcp-oauth/callback';
 const grants = ['authorization_code', 'refresh_token'];
 const responses = ['code'];
@@ -71,17 +73,26 @@ export function phase86Client(send) {
     return {access: Buffer.from(body.access_token), refresh: Buffer.from(body.refresh_token), expiresIn: body.expires_in};
   }
 
+  const rpc = (access, method, params, signal) => send({
+    url: resource, method: 'POST', redirect: 'error', credentials: 'omit', signal,
+    headers: {'Content-Type':'application/json', Accept:'application/json, text/event-stream',
+      Authorization: 'Bearer ' + access.toString()},
+    body: JSON.stringify({jsonrpc:'2.0', id:1, method, params})
+  });
+
   async function probe(access, signal) {
     if (!issued || !Buffer.isBuffer(access) || !boundedToken(access.toString())) throw Error('probe-preflight');
-    const response = await send({
-      url: resource, method: 'POST', redirect: 'error', credentials: 'omit', signal,
-      headers: {'Content-Type':'application/json', Accept:'application/json, text/event-stream',
-        Authorization: 'Bearer ' + access.toString()},
-      body: JSON.stringify({jsonrpc:'2.0', id:1, method:'initialize', params:{
-        protocolVersion:'2025-11-25', capabilities:{}, clientInfo:{name:'pmcp-phase86-acceptance', version:'1.0.0'}
-      }})
-    });
+    const response = await rpc(access, 'initialize', {protocolVersion:'2025-11-25', capabilities:{},
+      clientInfo:{name:'pmcp-e2e-oauth2', version:'1.0.0'}}, signal);
     return classifyAccess(response, metadata);
+  }
+
+  // Real MCP calls after the baseline: list the tools, then call one that reads only.
+  async function calls(access, signal) {
+    if (!issued || !Buffer.isBuffer(access) || !boundedToken(access.toString())) throw Error('calls-preflight');
+    const list = await rpc(access, 'tools/list', {}, signal);
+    const call = await rpc(access, 'tools/call', {name:'search_guide', arguments:{}}, signal);
+    return classifyCalls(list, call);
   }
 
   async function refresh(original, signal) {
@@ -98,5 +109,5 @@ export function phase86Client(send) {
   // For the S6 record: registration accepted only this exact public client.
   const registration = () => clientId ? {clientId, authMethod:'none', grantTypes:[...grants]} : null;
 
-  return {register, authorizationUrl, exchange, probe, refresh, registration};
+  return {register, authorizationUrl, exchange, probe, calls, refresh, registration};
 }

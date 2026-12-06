@@ -15,10 +15,25 @@ function bearerParameters(header) {
   return attributes;
 }
 
+// A JSON-RPC result for request id 1 from the PMCP server, or null.
+function rpcResult(response) {
+  if (response?.status !== 200 || response.redirected !== false || typeof response.body !== 'string') return null;
+  try {
+    const body = JSON.parse(response.body);
+    return body?.jsonrpc === '2.0' && body.id === 1 && !Object.hasOwn(body, 'error') &&
+      body.result && typeof body.result === 'object' ? body.result : null;
+  } catch { return null; }
+}
+
+// Admitted: Access let the bearer through and the Worker answered a real MCP
+// initialize as the PMCP server (e2e-oauth2, #24). Rejected: Access refused it.
 export function classifyAccess(response, expectedMetadata) {
   if (!response || response.redirected !== false) return 'unexpected';
-  if (response.status === 503 && response.body === 'Request unavailable.' &&
-      response.cacheControl === 'no-store') return 'worker-admitted';
+  if (response.status === 200) {
+    const result = rpcResult(response);
+    return result?.serverInfo?.name === 'pmcp' && typeof result.protocolVersion === 'string' &&
+      result.capabilities?.tools ? 'worker-admitted' : 'unexpected';
+  }
   if (response.status !== 401 || typeof response.challenge !== 'string' ||
       typeof expectedMetadata !== 'string') return 'unexpected';
   let url;
@@ -29,6 +44,16 @@ export function classifyAccess(response, expectedMetadata) {
   const attributes=bearerParameters(response.challenge);
   return attributes?.get('error')==='invalid_token' && attributes.get('resource_metadata')===expectedMetadata
     ? 'access-rejected':'unexpected';
+}
+// Real MCP calls with the issued token: tools/list must name exactly PMCP's
+// five tools, and tools/call search_guide must return content without an error.
+export const toolNames = ['get_knowledge', 'search_guide', 'search_knowledge', 'write_guide', 'write_knowledge'];
+export function classifyCalls(list, call) {
+  const tools = rpcResult(list)?.tools;
+  const names = Array.isArray(tools) ? tools.map(tool => tool?.name).sort() : [];
+  const result = rpcResult(call);
+  return names.join(',') === toolNames.join(',') && result?.isError !== true &&
+    Array.isArray(result?.content) && result.content.length > 0 ? 'mcp-calls-passed' : 'mcp-calls-failed';
 }
 export function classifyRefresh(response) {
   if (!response || response.redirected !== false || response.status !== 400 ||

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign} from 'node:crypto';
 import {test} from 'node:test';
-import {audience, certs, checkAccessAssertion, readAccessCerts} from '../../scripts/phase86-access-assertion.mjs';
+import {certs, checkAccessAssertion, readAccessCerts} from '../../scripts/phase86-access-assertion.mjs';
+const audience = 'f'.repeat(64);
 import {mailboxFingerprint} from '../../scripts/phase86-access-api.mjs';
 import {issuer} from '../fixtures/phase86-client-wire.mjs';
 
@@ -19,10 +20,10 @@ function token({header = {alg:'RS256', kid:'fixture-kid', typ:'JWT'}, payload = 
   const body = part(header) + '.' + part(payload);
   return Buffer.from(body + '.' + sign('sha256', Buffer.from(body), key).toString('base64url'), 'ascii');
 }
-const check = (value, options = {}) => checkAccessAssertion(value, keys, {now, expectedFingerprint:fingerprint, ...options});
+const check = (value, options = {}) => checkAccessAssertion(value, keys, {now, expectedAudience:audience, expectedFingerprint:fingerprint, ...options});
 
-test('the audience is the Worker\'s configured Access audience and certs come from the team domain', () => {
-  assert.match(audience, /^[a-f0-9]{64}$/);
+test('the audience must be given and certs come from the team domain', () => {
+  assert.throws(() => checkAccessAssertion(Buffer.from('a.b.c'), [], {now}), /assertion-audience/);
   assert.equal(certs, 'https://black-surf-581c.cloudflareaccess.com/cdn-cgi/access/certs');
 });
 

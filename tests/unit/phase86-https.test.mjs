@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {phase86Https} from '../fixtures/phase86-https.mjs';
 
-const pmcp = 'https://pmcp.gunesis.net/mcp';
+const pmcp = 'https://pmcp-rc.gunesis.net/mcp';
 const tokenUrl = 'https://black-surf-581c.cloudflareaccess.com/cdn-cgi/access/oauth/token';
 const probe = {url:pmcp, method:'POST', redirect:'error', credentials:'omit',
   headers:{'Content-Type':'application/json', Authorization:'Bearer dummy-access'}, body:'{}'};
@@ -55,7 +55,7 @@ test('Phase 86 HTTPS sender rejects redirect, incomplete and oversized responses
   for (const config of [
     {statusCode:302,headers:{location:'https://example.invalid/'}},
     {complete:false},
-    {body:'x'.repeat(32769)}
+    {body:'x'.repeat(1024 * 1024 + 1)}
   ]) {
     const t = fake(config);
     await assert.rejects(t.send(probe), /^Error: phase86-response-unavailable$/);

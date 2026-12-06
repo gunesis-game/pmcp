@@ -107,6 +107,26 @@
           "Bot Management Write",
           "Zone Read"
         ]
+      },
+      "oauth-arm": {
+        "account": [
+          "Access: Apps and Policies Write",
+          "Access: Organizations, Identity Providers, and Groups Read",
+          "Workers Scripts Read"
+        ],
+        "zone": [
+          "Bot Management Write",
+          "Zone Read"
+        ]
+      },
+      "oauth-recovery": {
+        "account": [
+          "Access: Apps and Policies Read",
+          "Access: Apps and Policies Revoke",
+          "Access: Organizations, Identity Providers, and Groups Write",
+          "Access: Users Read",
+          "Workers Scripts Read"
+        ]
       }
     }
   }

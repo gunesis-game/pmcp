@@ -5,7 +5,7 @@ import {controllerEvidence, liveNote} from '../../scripts/phase86-live-evidence.
 const sha = 'a'.repeat(40);
 const digest = 'd'.repeat(64);
 const session = n => String(n).repeat(64);
-const passing = () => ({mode:'live-composition',
+const passing = () => ({mode:'live-composition', assertion:'gmail-email-claim', mcp:'mcp-calls-passed',
   client:{clientId:'client_ABC-123', authMethod:'none', grantTypes:['authorization_code', 'refresh_token']},
   evidence:{outcome:'simulated-pass', cleanup:true, destroyed:true,
     fingerprints:{access:'1'.repeat(32), refresh:'2'.repeat(32)},
@@ -21,7 +21,9 @@ test('a passing run projects every S6 field and marks the criteria observed, acc
   const controller = controllerEvidence({result:passing(), before:digest, after:digest, clockOffset:-1});
   const note = liveNote({sha, run:'123', attempt:'1', controller, recovery});
   for (const line of [
-    'outcome: pass',
+    'outcome: pass', 'mode: normal', 'run: https://github.com/gunesis-game/pmcp/actions/runs/123 (attempt 1)',
+    'Gmail email claim (Access application token): gmail-email-claim',
+    'MCP calls (tools/list, tools/call search_guide): mcp-calls-passed',
     'client: id client_ABC-123, auth none, grants authorization_code,refresh_token',
     'fingerprints (per-run HMAC-SHA256, truncated): access ' + '1'.repeat(32) + ', refresh ' + '2'.repeat(32),
     'utc: issued 2026-12-06T10:00:00.000Z, revocation requested 2026-12-06T10:00:20.500Z',
@@ -37,6 +39,19 @@ test('a passing run projects every S6 field and marks the criteria observed, acc
   ]) assert.ok(note.split('\n').includes(line), line);
   // No identity fingerprint or full session fingerprint reaches the note.
   assert.ok(!note.includes(session(7)) && !note.includes(session(1)) && !note.includes(session(8).slice(0, 16)));
+});
+
+test('the recovery job\'s digests and a later attempt are recorded; free text in the new fields is not', () => {
+  const tampered = JSON.stringify({...JSON.parse(controllerEvidence({result:passing()})), assertion:'x@gmail.com', mcp:'free text'});
+  const other = 'e'.repeat(64);
+  const note = liveNote({sha, run:'123', attempt:'2', mode:'s2-drill', controller:tampered,
+    recovery:{...recovery, digestBefore:digest, digestAfter:other}});
+  for (const line of ['mode: s2-drill', 'run: https://github.com/gunesis-game/pmcp/actions/runs/123 (attempt 2)',
+    'Gmail email claim (Access application token): unexpected', 'MCP calls (tools/list, tools/call search_guide): unexpected',
+    'configuration digest (oauth_configuration + policies): before ' + digest + ', after ' + other + ', unchanged false'])
+    assert.ok(note.split('\n').includes(line), line);
+  assert.ok(!note.includes('x@gmail.com') && !note.includes('free text'));
+  assert.throws(() => liveNote({sha, run:'1', attempt:'1', mode:'live', controller:''}), /rejected/);
 });
 
 test('non-interference needs another identity with a session before the revoke', () => {
@@ -109,6 +124,6 @@ test('a missing or failed run is recorded with fixed placeholders and no criteri
   const late = passing();
   late.evidence.probes = late.evidence.probes.map(p => ({...p, result:p.offset < 90 ? 'worker-admitted' : 'access-rejected'}));
   assert.ok(liveNote({sha, run:'9', attempt:'1', controller:controllerEvidence({result:late})}).includes('S4: not-observed'));
-  assert.throws(() => liveNote({sha, run:'9', attempt:'2', controller:''}), {message:'phase86-live-note-rejected'});
+  assert.throws(() => liveNote({sha, run:'9', attempt:'0', controller:''}), {message:'phase86-live-note-rejected'});
   assert.throws(() => liveNote({sha:'main', run:'9', attempt:'1', controller:''}), {message:'phase86-live-note-rejected'});
 });

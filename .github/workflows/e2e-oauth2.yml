@@ -1,0 +1,261 @@
+# Reusable block (#24 step 5): the complete OAuth2 flow against the release
+# candidate, as the test identity from cicd/cloudflare.json: discovery-backed
+# client registration, one-time PIN sign-in from Gmail, consent, the Access
+# token's Gmail email claim, code exchange, real MCP calls, S1 (issued session),
+# S3 revocation of the test identity, S4 rejection probes, S5 refresh rejection,
+# and the S6 reduced evidence note. Mode s2-drill exchanges the code and discards
+# the grant, so the recovery job must perform S2.
+# Split as in Phase 86: the Windows controller holds the Gmail app password and
+# GITHUB_TOKEN but no Cloudflare credential; the Linux recovery job mints its own
+# per-run token and does every Cloudflare read and change, answering the
+# controller's requests over commit statuses. Temporary settings (the test
+# identity in the stage's Allow policy, Bot Fight Mode off, per-run tokens) are
+# ended by the final job, or by the token sweeper if it never ran. The caller
+# holds the pmcp-cloudflare concurrency group for the whole run; no job here
+# takes it. Design: docs/records/cicd-pipelines-steps-5-7-2026-12-06.md.
+name: E2E · OAuth2
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: Full commit SHA deployed to the release candidate
+        type: string
+        required: true
+      mode:
+        description: normal or s2-drill
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_MASTER_TOKEN:
+        required: true
+      PMCP_GMAIL_APP_PASSWORD:
+        required: true
+      PMCP_REPO_WRITE_TOKEN:
+        required: true
+permissions:
+  contents: read
+env:
+  PMCP_E2E_STAGE: rc
+  PMCP_E2E_MODE: ${{ inputs.mode }}
+  PMCP_E2E_COMMIT: ${{ inputs.commit }}
+jobs:
+  arm:
+    name: Arm the stage (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app_id: ${{ steps.arm.outputs.app_id }}
+      audience: ${{ steps.arm.outputs.audience }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Require a known mode
+        run: test "$PMCP_E2E_MODE" = normal || test "$PMCP_E2E_MODE" = s2-drill
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint oauth-arm 5
+      - name: Admit the test identity and turn Bot Fight Mode off
+        id: arm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/e2e-oauth2/recovery.mjs arm
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  recovery:
+    name: OAuth2 recovery (${{ inputs.mode }})
+    needs: arm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      workflow_before: ${{ steps.before.outputs.workflow_before }}
+      digest_before: ${{ steps.preflight-signin.outputs.digest_before }}
+      issued: ${{ steps.issued.outputs.issued }}
+      others_before: ${{ steps.issued.outputs.others_before }}
+      revoke: ${{ steps.revoke.outputs.revoke }}
+      watch: ${{ steps.watch.outputs.recovery }}
+      others_unchanged: ${{ steps.others.outputs.others_unchanged }}
+      fallback: ${{ steps.fallback.outcome }}
+      s2: ${{ steps.fallback.outputs.s2 }}
+      s2_before: ${{ steps.fallback.outputs.s2_before }}
+      digest_after: ${{ steps.after.outputs.digest_after }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PMCP_E2E_APP_ID: ${{ needs.arm.outputs.app_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint oauth-recovery 20
+      - name: Record the test identity's sessions before sign-in
+        id: before
+        run: node scripts/e2e-oauth2/recovery.mjs before
+      # Each serve step answers one controller request; its outcome is the answer.
+      - name: Serve the preflight before sign-in
+        id: preflight-signin
+        run: node scripts/e2e-oauth2/recovery.mjs serve preflight-signin
+      - name: Serve the preflight before the code exchange
+        if: ${{ !cancelled() }}
+        run: node scripts/e2e-oauth2/recovery.mjs serve preflight-exchange
+      - name: Observe issued session
+        id: issued
+        if: ${{ !cancelled() }}
+        env:
+          PMCP_E2E_WORKFLOW_BEFORE: ${{ steps.before.outputs.workflow_before }}
+        run: node scripts/e2e-oauth2/recovery.mjs serve issued
+      - name: Revoke workflow identity
+        id: revoke
+        if: ${{ !cancelled() }}
+        run: node scripts/e2e-oauth2/recovery.mjs serve revoke
+      - name: Observe controller completion
+        id: watch
+        if: ${{ !cancelled() }}
+        run: node scripts/e2e-oauth2/recovery.mjs watch
+      - name: Confirm other identities' sessions survived
+        id: others
+        if: ${{ !cancelled() && steps.issued.outputs.issued == 'confirmed' && steps.revoke.outputs.revoke == 'acknowledged' }}
+        env:
+          PMCP_E2E_OTHERS_BEFORE: ${{ steps.issued.outputs.others_before }}
+        run: node scripts/e2e-oauth2/recovery.mjs confirm-others
+      - name: Revoke when controller cleanup is unconfirmed
+        id: fallback
+        if: ${{ !cancelled() && steps.watch.outputs.recovery == 'required' }}
+        run: node scripts/e2e-oauth2/recovery.mjs fallback
+      - name: Read the configuration after the run
+        id: after
+        if: ${{ always() }}
+        run: node scripts/e2e-oauth2/recovery.mjs after
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  controller:
+    name: OAuth2 controller (${{ inputs.mode }})
+    needs: arm
+    runs-on: windows-2025
+    # Setup about 2 min, wait-for-arm up to 2 min, sign-in 3 min, exchange 30 s,
+    # revocation by issuance + 120 s, probes to revocation + 120 s, refresh at
+    # revocation + 180 s: about 12.5 min.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      statuses: write
+    outputs:
+      evidence: ${{ steps.execute.outputs.evidence }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PMCP_E2E_AUDIENCE: ${{ needs.arm.outputs.audience }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+      - name: Wait for the recovery job
+        shell: pwsh
+        run: node scripts/e2e-oauth2/controller.mjs wait-for-arm
+      - name: Sign in and run the OAuth2 checks
+        id: execute
+        shell: pwsh
+        env:
+          PMCP_GMAIL_APP_PASSWORD: ${{ secrets.PMCP_GMAIL_APP_PASSWORD }}
+        run: node scripts/e2e-oauth2/controller.mjs run
+      # The recovery job reads this step: without it the controller is
+      # unconfirmed and recovery revokes independently (always in s2-drill).
+      - name: Confirm clean completion
+        if: ${{ steps.execute.outcome == 'success' && inputs.mode == 'normal' }}
+        shell: pwsh
+        run: Write-Output 'e2e-oauth2-clean-complete'
+  evidence:
+    name: Record OAuth2 evidence (${{ inputs.mode }})
+    needs: [controller, recovery]
+    if: ${{ always() && needs.controller.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Construct the reduced evidence note
+        env:
+          PMCP_E2E_CONTROLLER_EVIDENCE: ${{ needs.controller.outputs.evidence }}
+          PMCP_E2E_WORKFLOW_BEFORE: ${{ needs.recovery.outputs.workflow_before }}
+          PMCP_E2E_ISSUED: ${{ needs.recovery.outputs.issued }}
+          PMCP_E2E_OTHERS_BEFORE: ${{ needs.recovery.outputs.others_before }}
+          PMCP_E2E_REVOKE: ${{ needs.recovery.outputs.revoke }}
+          PMCP_E2E_OTHERS_UNCHANGED: ${{ needs.recovery.outputs.others_unchanged }}
+          PMCP_E2E_WATCH: ${{ needs.recovery.outputs.watch }}
+          PMCP_E2E_FALLBACK: ${{ needs.recovery.outputs.fallback }}
+          PMCP_E2E_S2: ${{ needs.recovery.outputs.s2 }}
+          PMCP_E2E_S2_BEFORE: ${{ needs.recovery.outputs.s2_before }}
+          PMCP_E2E_DIGEST_BEFORE: ${{ needs.recovery.outputs.digest_before }}
+          PMCP_E2E_DIGEST_AFTER: ${{ needs.recovery.outputs.digest_after }}
+        run: |
+          set -euo pipefail
+          node scripts/phase86-live-evidence.mjs > "$RUNNER_TEMP/e2e-oauth2-note.txt"
+          cat "$RUNNER_TEMP/e2e-oauth2-note.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Append durable evidence
+        env:
+          GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
+          bash scripts/ci/append-evidence-note.sh "$RUNNER_TEMP/e2e-oauth2-note.txt"
+      # The run passes only with every check of its mode observed.
+      - name: Require every check observed
+        run: node scripts/e2e-oauth2/verdict.mjs "$PMCP_E2E_MODE" "$RUNNER_TEMP/e2e-oauth2-note.txt"
+  restore:
+    name: End temporary settings and delete this run's tokens (${{ inputs.mode }})
+    needs: [arm, recovery, controller, evidence]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint cloudflare-config 5
+      - name: Remove the test identity, revoke its sessions, turn Bot Fight Mode on
+        run: node scripts/cicd/cloudflare-config.mjs restore
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
