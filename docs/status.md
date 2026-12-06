@@ -6,8 +6,8 @@
 
 ## Summary
 
-**Status:** Core implementation and local security acceptance passed; live Turso functional and uncertain-commit acceptance and scoped live Cloudflare MCP connection acceptance recorded. Production knowledge operations remain disabled pending mandatory live revocation/rejection, remaining OAuth interoperability qualification and explicit activation.  
-**Target:** Cloudflare Workers Free, Cloudflare-native OAuth (Access Managed OAuth; live revocation acceptance pending), and existing Turso Free; one deployed stateless application with instance-local safeguards. Node.js 26.13.1 and pnpm 12.24.0 remain the pinned development and acceptance toolchain.
+**Status:** Core implementation and local security acceptance passed; live Turso functional and uncertain-commit acceptance and scoped live Cloudflare MCP connection acceptance recorded. Phase 86 live revocation/rejection (S1–S6) was accepted on 2026-12-06. Production knowledge operations remain disabled pending the close of the Phase 86 security gate, remaining OAuth interoperability qualification and explicit activation.  
+**Target:** Cloudflare Workers Free, Cloudflare-native OAuth (Access Managed OAuth; live revocation S1–S6 accepted 2026-12-06), and existing Turso Free; one deployed stateless application with instance-local safeguards. Node.js 26.13.1 and pnpm 12.24.0 remain the pinned development and acceptance toolchain.
 **Identity:** Gmail addresses only. The Cloudflare Access Allow policy is the sole membership list and every admitted identity reads and writes; the Worker rejects any assertion without a Gmail `email` claim ([membership](records/phase-86-89-oauth-revocation.md#access-policy-membership-decision--2026-12-05), [Gmail requirement](records/phase-86-89-oauth-revocation.md#gmail-identity-requirement--2026-12-05)). The Phase 86 end-to-end workflow signs in as one of these ordinary identities ([record](records/phase-86-89-oauth-revocation.md#workflow-identity-is-an-ordinary-identity--2026-12-05)). The live Worker still runs the earlier principal-list version until a new version is promoted.
 
 ## Open work (tracked in GitHub)
@@ -36,7 +36,7 @@ One ordered path takes PMCP from today to a live production release. Each stage 
 | 6. Production acceptance | Promotion and rollback observed; activation approved and smoke-checked | D6 | [#7](https://github.com/gunesis-game/pmcp/issues/7) |
 | 7. Release | Accepted commit, Worker UUID and evidence recorded; version tagged; production live | None | [#8](https://github.com/gunesis-game/pmcp/issues/8) |
 
-Stage 3 qualification passed on 2026-12-06 and `live` is enabled ([record](records/phase-86-per-identity-revocation-2026-12-05.md#live-mode-enabled--2026-12-06)); two `live` runs and an S2 drill have since run, with S1–S6 evidence recorded and awaiting the operator's disclosure review and acceptance on [#5](https://github.com/gunesis-game/pmcp/issues/5) ([latest record](records/phase-86-live-runs-2026-12-06.md#first-s2-drill-run--2026-12-06)). Nothing on this path authorizes a live operation; each gate is a separate explicit operator approval recorded in the [decision register](decisions.md).
+Stage 3 qualification passed on 2026-12-06 and `live` is enabled ([record](records/phase-86-per-identity-revocation-2026-12-05.md#live-mode-enabled--2026-12-06)); Stage 4 passed on 2026-12-06: the operator accepted S1–S6 from the second `live` run and the first S2 drill run ([record](records/phase-86-live-runs-2026-12-06.md#run-approvals-disclosure-review-and-s1s6-live-acceptance--2026-12-06)). Stage 5 is next. Nothing on this path authorizes a live operation; each gate is a separate explicit operator approval recorded in the [decision register](decisions.md).
 
 ## Deployment acceptance (partially verified)
 

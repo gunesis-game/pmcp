@@ -20,7 +20,7 @@ Do not read these end to end. Use the [decision register](../decisions.md) to fi
 | 10 | [Phase 86–89 OAuth revocation rescoping and execution qualification (2026-12-03 onward)](phase-86-89-oauth-revocation.md) | Binding Phase 86 single-principal OAuth revocation amendment (issue #5), Phase 89 execution qualification, the Windows live acceptance amendment, AI-agent working rules (commit identity, GitHub tooling and account), read-only Cloudflare observations, the Phase 86 D1–D3 decisions, S1–S3 reinstatement, Access policy membership, the Gmail identity requirement and the ordinary workflow identity. Full; closed to new entries. | 40 KB |
 | 11 | [CI workflow structure records (2026-12-05 onward)](ci-workflows-2026-12-05.md) | Workflow stages, names, test split, caching, the CI evidence note v2 and CI dispatch for empty audited commits. Active. | 6 KB |
 | 12 | [Phase 86 per-identity revocation acceptance (2026-12-05 onward)](phase-86-per-identity-revocation-2026-12-05.md) | Per-identity S1–S3 criteria, D3 recovery credential scope and reuse policy, the workflow identity's application scope, Stage 3 qualification, enabling `live` and the first two `live` runs. Full; closed to new entries. | 40 KB |
-| 13 | [Phase 86 live runs and S2 drill (2026-12-06 onward)](phase-86-live-runs-2026-12-06.md) | The requirement that S2 actually runs, the S2 drill and single-revoke recovery, and later `live` runs, including the first S2 drill run. Active. | 7 KB |
+| 13 | [Phase 86 live runs and S2 drill (2026-12-06 onward)](phase-86-live-runs-2026-12-06.md) | The requirement that S2 actually runs, the S2 drill and single-revoke recovery, and later `live` runs, including the first S2 drill run and S1–S6 live acceptance. Active. | 10 KB |
 
 ## Rules
 

@@ -38,3 +38,19 @@ Append-only. Continues the Phase 86 history in [phase-86-per-identity-revocation
 **State after the run (read-only, operator-authorized Cloudflare API).** Bot Fight Mode on; the workflow identity has 0 active Access sessions; the operator identity has 2, so S2 did not sign the operator out.
 
 This entry records observations only. Acceptance of S1–S6 is the operator's decision on [#5](https://github.com/gunesis-game/pmcp/issues/5).
+
+## Run approvals, disclosure review and S1–S6 live acceptance — 2026-12-06
+
+**Question.** No written run approval was posted on [#5](https://github.com/gunesis-game/pmcp/issues/5) for the three `live` runs, the new `drill:` and `S2 recovery (recovery runner):` evidence lines had no disclosure review, and S1–S6 live acceptance was pending. The agent explained that a passing run is an observation, not acceptance, and asked the operator to confirm three things: that the operator approved all three runs; that the two new evidence lines may be published; and that S1–S6 are accepted with the known limitations. The operator answered: "Yes, confirm all three".
+
+**Decision (binding).**
+1. **Run approvals.** The operator approved, and dispatched, the three `live` runs: [47628901975](https://github.com/gunesis-game/pmcp/actions/runs/47628901975) on `72153ed`, [47631062268](https://github.com/gunesis-game/pmcp/actions/runs/47631062268) on `7f9e684` and [47633031775](https://github.com/gunesis-game/pmcp/actions/runs/47633031775) on `07d9037`. This confirmation is recorded after the runs; it covers only these three. Each later `signin` or `live` run still needs its own approval, on #5 or in chat.
+2. **Disclosure review.** The two lines added to the S6 field list, `drill:` and `S2 recovery (recovery runner):` (a fixed result and a bounded session count), are approved for publication. The fixed field list as of `07d9037` is the S6 disclosure review; any further change needs a new review.
+3. **S1–S6 live acceptance.** S1–S6 are accepted from genuine provider responses on `main`:
+   - S1, S3 (`revoke_user` from the recovery runner, acknowledged 2.146 s after the request), S4 (exact original access token rejected 15.08 s after the request and sustained to r + 120 s), S5 (`invalid_grant`) and non-interference (1 other session, unchanged) from the [second `live` run](phase-86-per-identity-revocation-2026-12-05.md#second-live-run-with-an-operator-session--2026-12-06);
+   - S2 from the [first S2 drill run](#first-s2-drill-run--2026-12-06), as [required](#s2-must-run-in-a-live-run--2026-12-06);
+   - S6 from the commits' published evidence notes.
+
+**Accepted limitations.** S1–S6 rest on two runs, not one: S2 can occur only after an ambiguous issuance, which a run with a clean issuance cannot also produce. Sessions of one identity cannot be told apart (S1, and S2's cleared session). The S2 ambiguity was induced by the drill; Cloudflare's response was genuine but discarded unused.
+
+**Not changed by this decision.** The Gmail `email` claim on the Managed OAuth assertion is still unobserved while the Worker is gated. Both activation gates stay closed and `PMCP_FREE_TIER_VERIFIED` stays `false`. Stage 5 (close the security gate) and production acceptance ([#7](https://github.com/gunesis-game/pmcp/issues/7)) remain separate steps.
