@@ -53,7 +53,8 @@ export function phase86Https(request = httpsRequest) {
               const text = Buffer.concat(chunks).toString('utf8');
               if (url === resource) {
                 resolve({status, redirected:false, body:text,
-                  challenge:response.headers['www-authenticate'], cacheControl:response.headers['cache-control']});
+                  challenge:response.headers['www-authenticate'], cacheControl:response.headers['cache-control'],
+                  contentType:response.headers['content-type']});
               } else if (/^application\/json(?:[ \t]*;|$)/i.test(response.headers['content-type'] ?? '')) {
                 resolve({status, redirected:false, body:JSON.parse(text)});
               } else {

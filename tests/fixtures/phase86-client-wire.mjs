@@ -75,7 +75,7 @@ export function phase86Client(send) {
 
   const rpc = (access, method, params, signal) => send({
     url: resource, method: 'POST', redirect: 'error', credentials: 'omit', signal,
-    headers: {'Content-Type':'application/json', Accept:'application/json, text/event-stream',
+    headers: {'Content-Type':'application/json', Accept:'application/json, text/event-stream', 'MCP-Protocol-Version':'2025-11-25',
       Authorization: 'Bearer ' + access.toString()},
     body: JSON.stringify({jsonrpc:'2.0', id:1, method, params})
   });

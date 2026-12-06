@@ -3,9 +3,20 @@ import assert from 'node:assert/strict';
 import {classifyAccess,classifyCalls,classifyRefresh,toolNames} from '../fixtures/phase86-provenance.mjs';
 const metadata='https://synthetic.example/.well-known/cloudflare-access-protected-resource/';
 const rpc=(result,change={})=>({status:200,redirected:false,body:JSON.stringify({jsonrpc:'2.0',id:1,result,...change})});
+// The same message as the SDK's single SSE event.
+const sse=response=>({...response,contentType:'text/event-stream',body:'event: message\ndata: '+response.body+'\n\n'});
 const admission=rpc({protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'pmcp',version:'1.0.0'}});
 const rejection={status:401,challenge:'Bearer error="invalid_token", resource_metadata="'+metadata+'"',redirected:false};
 test('admission is a real MCP initialize answered by the PMCP server',()=>assert.equal(classifyAccess(admission,metadata),'worker-admitted'));
+test('the SDK\'s single SSE event is read as the same answer; anything but one data line fails closed',()=>{
+  assert.equal(classifyAccess(sse(admission),metadata),'worker-admitted');
+  assert.equal(classifyAccess({...sse(admission),contentType:'text/event-stream; charset=utf-8'},metadata),'worker-admitted');
+  const list=sse(rpc({tools:toolNames.map(name=>({name}))})),call=sse(rpc({content:[{type:'text',text:'guide'}]}));
+  assert.equal(classifyCalls(list,call),'mcp-calls-passed');
+  const twice={...sse(admission),body:sse(admission).body+sse(admission).body};
+  for(const response of [twice,{...sse(admission),body:'event: message\n\n'},{...admission,contentType:'text/event-stream'}])
+    assert.equal(classifyAccess(response,metadata),'unexpected');
+});
 test('a gated 503, another server, an error or a redirect fails closed',()=>{
   for(const response of [{status:503,body:'Request unavailable.',cacheControl:'no-store',redirected:false},
     {...admission,redirected:true},{...admission,body:'not json'},

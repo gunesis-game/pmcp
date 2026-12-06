@@ -16,10 +16,18 @@ function bearerParameters(header) {
 }
 
 // A JSON-RPC result for request id 1 from the PMCP server, or null.
+// The MCP SDK answers a 2025 protocol request as JSON or as one SSE event,
+// even in JSON response mode; either must carry exactly one JSON-RPC message.
+function rpcMessage(response) {
+  if (!/^text\/event-stream(?:[ \t]*;|$)/i.test(response.contentType ?? '')) return response.body;
+  const data = response.body.replace(/\r\n/g, '\n').split('\n').filter(line => line.startsWith('data:'));
+  if (data.length !== 1) throw Error('sse');
+  return data[0].slice(5).trimStart();
+}
 function rpcResult(response) {
   if (response?.status !== 200 || response.redirected !== false || typeof response.body !== 'string') return null;
   try {
-    const body = JSON.parse(response.body);
+    const body = JSON.parse(rpcMessage(response));
     return body?.jsonrpc === '2.0' && body.id === 1 && !Object.hasOwn(body, 'error') &&
       body.result && typeof body.result === 'object' ? body.result : null;
   } catch { return null; }

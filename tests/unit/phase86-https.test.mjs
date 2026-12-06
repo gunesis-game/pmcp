@@ -27,7 +27,7 @@ function fake({statusCode=503, headers={'cache-control':'no-store'}, body='Reque
 
 test('Phase 86 HTTPS sender opens one direct request and retains only needed response fields', async () => {
   const t = fake({statusCode:401, headers:{'www-authenticate':'Bearer dummy','set-cookie':['dummy-cookie']}, body:''});
-  assert.deepEqual(await t.send(probe),{status:401,redirected:false,body:'',challenge:'Bearer dummy',cacheControl:undefined});
+  assert.deepEqual(await t.send(probe),{status:401,redirected:false,body:'',challenge:'Bearer dummy',cacheControl:undefined,contentType:undefined});
   assert.equal(t.calls.length,1);
   assert.equal(t.calls[0].options.agent,false);
   assert.equal(t.calls[0].options.rejectUnauthorized,true);
