@@ -181,3 +181,28 @@ Each Stage 3 run still needs its own approval on [#5](https://github.com/gunesis
 **Why a gated Worker does not block the run.** With `PMCP_FREE_TIER_VERIFIED=false` the Worker answers an admitted request with `503 Request unavailable.`; the controller classifies that as `worker-admitted` and Access's `401 invalid_token` challenge as `access-rejected`, so S1–S6 are observable without activation. No gate changes.
 
 **Not authorized by this change.** A `live` run. It is Stage 4 and needs its own approval on [#5](https://github.com/gunesis-game/pmcp/issues/5), dispatched by the operator, then both environment reviews. No acceptance requirement changes.
+
+## First live run — 2026-12-06
+
+**Run.** [47628901975](https://github.com/gunesis-game/pmcp/actions/runs/47628901975), attempt 1, `live` on `72153ed`, dispatched by the operator, who approved all three `phase86-live` reviews (snapshot, controller, recovery). No written approval for this run was posted on [#5](https://github.com/gunesis-game/pmcp/issues/5); the operator's instruction before it was "continue with Live". Every job passed (`phase86-live-pass`); *Close the lost drill controller* was skipped as designed.
+
+**Sign-in.** Same sequence as the `signin` runs: email PIN matched to the run's request, Managed OAuth consent (one GET form, names PMCP) approved, loopback callback reached, browser cleanup passed. This time the code was exchanged.
+
+**S6 evidence (the commit's `refs/notes/ci-evidence` note, reduced field list).** Outcome `pass`; one public client (auth `none`, grants `authorization_code`, `refresh_token`); per-run fingerprints of the access and refresh tokens; clock offset 0 s.
+- Baseline at issuance + 0.172 s: `worker-admitted` (the gated Worker's 503).
+- S1: the workflow identity had 0 sessions before issuance; the recovery runner confirmed the issued session; revocation requested at issuance + 4.546 s.
+- S3: `revoke_user` for the workflow identity, issued by the recovery runner, acknowledged 2.751 s after the request (budget 5 s).
+- S4: the exact original access token was `access-rejected` (Access 401 `invalid_token` with PMCP's resource metadata) at every probe, r + 5, 15, 30, 60, 90 and 120 s, each dispatched within 13 ms of its target; first rejection 5.118 s after the request.
+- S5: the single redemption of the unused original refresh token at r + 180 s returned `invalid_grant`; the client, endpoint and token were the issued ones, the token was minutes old and never used.
+- Configuration digest (OAuth configuration and policies) identical before and after.
+- Cleanup: controller revocation and browser destruction confirmed, recovery watch clear, fallback revoke not needed.
+
+**Not shown or limited.**
+- S2 is `not-exercised`: its path runs only on an ambiguous issuance, which did not occur. Its stated prerequisite, that `revoke_user` rejects Managed OAuth credentials, is what S3–S5 show here.
+- Non-interference: the other admitted identity had 0 sessions before and after the revoke, so "unchanged" was observed but does not show a live session surviving.
+- The Gmail `email` claim on the assertion Access derives from a Managed OAuth access token is still unobserved: the gated Worker answers 503 before it verifies an assertion ([Stage 3 limitation](#stage-3-qualification-build--2026-12-06)).
+- The evidence marks the disclosure review and live acceptance as pending review.
+
+**State after the run (read-only, operator-authorized Cloudflare API).** Bot Fight Mode on; both admitted Gmail identities have 0 active Access sessions.
+
+This entry records observations only. Acceptance of S1–S6 is the operator's decision on [#5](https://github.com/gunesis-game/pmcp/issues/5).
