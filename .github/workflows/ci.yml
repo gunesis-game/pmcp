@@ -11,15 +11,14 @@ name: CI
 on:
   push:
     branches: [main]
-    # Documentation-only paths: keep in sync with scripts/ci/commit-version.sh and
-    # the Workers Builds watch-path exclusions (docs/README.md#documentation-only-paths).
+    # Documentation-only paths: keep in sync with scripts/ci/commit-version.sh
+    # (docs/README.md#documentation-only-paths).
     paths-ignore: &documentation
       - 'README.md'
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'docs/**'
       - 'spec/canonical-markdown.md'
-      - 'spec/operational-contract.md'
       - 'spec/public-responses.md'
       - 'spec/request-validation.md'
       - 'spec/security.md'

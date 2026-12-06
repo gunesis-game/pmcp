@@ -3,10 +3,10 @@
 # successful CI run. Only the exact validated application tree may advance the
 # version. Usage: commit-version.sh   (GH_TOKEN: repository write token)
 set -euo pipefail
-# Documentation-only paths: keep in sync with paths-ignore in ci.yml and the
-# Workers Builds watch-path exclusions (docs/README.md#documentation-only-paths).
+# Documentation-only paths: keep in sync with paths-ignore in ci.yml
+# (docs/README.md#documentation-only-paths).
 documentation=(':!README.md' ':!AGENTS.md' ':!CLAUDE.md' ':!docs/' ':!spec/canonical-markdown.md'
-  ':!spec/operational-contract.md' ':!spec/public-responses.md' ':!spec/request-validation.md' ':!spec/security.md')
+  ':!spec/public-responses.md' ':!spec/request-validation.md' ':!spec/security.md')
 node scripts/application-version.mjs
 if git diff --quiet -- package.json; then exit 0; fi
 git diff --exit-code -- . ':!package.json'

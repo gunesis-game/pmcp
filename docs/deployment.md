@@ -2,36 +2,25 @@
 
 > [Docs map](README.md) · [Directives](directives.md) · [Decisions](decisions.md) · [Status](status.md) · [Architecture](architecture.md) · **Deployment** · [Records](records/README.md)
 
-**Purpose:** how PMCP runs locally and on Cloudflare, and which configuration it requires. Production activation is prohibited until the gates in [decisions.md](decisions.md#production-activation) are met; the controlled promotion and rollback procedure is maintained in [#7](https://github.com/gunesis-game/pmcp/issues/7).
+**Purpose:** how PMCP runs on Cloudflare and locally, which configuration it needs, and the workflows that build, test, deploy, promote and roll it back. What is live now is in [status](status.md).
 
-## Deployment
+## Runtime
 
-Cloudflare Workers Free is the deployment target. Cloudflare Access Managed OAuth is the selected production authentication ([directives](directives.md#production-oauth-direction--cloudflare-first-mandatory)); its live revocation acceptance is tracked in [#5](https://github.com/gunesis-game/pmcp/issues/5). The existing Node executable and loopback listener remain a local acceptance host, not the Cloudflare production runtime. WorkerApplication prepares the portable composition. Cloudflare runtime and scoped live identity/MCP connection acceptance are recorded; production knowledge operations remain disabled. The following listener configuration describes the local Node acceptance host, not the Cloudflare production ingress.
+Cloudflare Workers Free is the runtime, behind Cloudflare Access Managed OAuth ([directives](directives.md#production-oauth--cloudflare-access-managed-oauth-mandatory)). Each stage is one Worker with one custom domain and its own Turso database (`cicd/cloudflare.json`). The deploy writes every Worker setting from `wrangler.json` and the stage, so nothing is configured by hand:
 
-The listener binds IPv4 loopback only, behind a trusted HTTPS reverse proxy preserving the configured public Host header. Forwarded identity headers are ignored; all proxy traffic shares the socket peer ingress quota.
+- `PMCP_RESOURCE_URL` (`https://<stage host>/mcp`), `PMCP_ACCESS_ISSUER` and `PMCP_ACCESS_AUDIENCE` (the stage's Access application), specified in [spec/security.md — Cloudflare production authentication integration](../spec/security.md#cloudflare-production-authentication-integration);
+- `TURSO_DATABASE_URL`, and the secrets `TURSO_AUTH_TOKEN` (read-write) and `TURSO_READ_ONLY_AUTH_TOKEN` (a distinct read-only token), scoped to the same database or the same Turso group;
+- the database allowances `PMCP_DB_MAX_TRANSACTIONS`, `PMCP_DB_MAX_STATEMENTS`, `PMCP_DB_MAX_RETURNED_ROWS`, `PMCP_DB_MAX_AFFECTED_ROWS`, `PMCP_DB_MAX_ACCOUNTED_BYTES` (positive integers, per isolate) and the optional `PMCP_ALLOWED_ORIGINS` (comma-separated HTTPS origins).
 
-Required environment configuration:
+The committed Worker configuration is `wrangler.json`, guarded by `tests/unit/production-config.test.mjs`. Who may use PMCP is managed only in the stage's Cloudflare Access Allow policy ([decisions](decisions.md#security-and-identity)).
 
-- PMCP_RESOURCE_URL (HTTPS, /mcp)
-- PMCP_OAUTH_ISSUER, PMCP_OAUTH_JWKS_URL
-- PMCP_OAUTH_INTROSPECTION_URL, PMCP_OAUTH_INTROSPECTION_CLIENT_ID, PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET
-- TURSO_DATABASE_URL, TURSO_AUTH_TOKEN (read-write JWT), TURSO_READ_ONLY_AUTH_TOKEN (distinct read-only JWT); both scoped to the same database or the same Turso group ([amendment](records/cicd-pipelines-2026-12-06.md#turso-group-credentials-accepted--2026-12-06))
-- PMCP_PORT (explicit loopback port, 1–65535)
+### Local acceptance host
 
-- Required explicit process-lifetime application allowances: PMCP_DB_MAX_TRANSACTIONS, PMCP_DB_MAX_STATEMENTS, PMCP_DB_MAX_RETURNED_ROWS, PMCP_DB_MAX_AFFECTED_ROWS, PMCP_DB_MAX_ACCOUNTED_BYTES (positive decimal integers; allocate from verified remaining capacity with headroom). No production default allocation.
-- Optional PMCP_ALLOWED_ORIGINS (comma-separated HTTPS origins)
-
-Start with `node pmcp.ts` only after configuring every required variable and completing the external deployment checks. The existing Free-tier flag is an operator attestation, not automatic billing enforcement. Keep it false until all applicable acceptance requirements and separate explicit activation authorization are satisfied. Phase 75 accepts bounded residual financial risk; it does not authorize charges.
-
-Use one dedicated remote Turso database named pmcp. No local security databases or writable data directory are required. Never log or commit credentials. Preserve verified Free subscriptions, existing allocations and safeguards under the binding financial amendment. No provisioning or paid changes without explicit approval.
-
-## Cloudflare production authentication
-
-The production Worker's authentication configuration (`PMCP_ACCESS_ISSUER`, `PMCP_ACCESS_AUDIENCE`) is specified in [spec/security.md — Cloudflare production authentication integration](../spec/security.md#cloudflare-production-authentication-integration). The committed production configuration is `wrangler.json`, guarded by `tests/unit/production-config.test.mjs`. Who may use PMCP is managed only in the Cloudflare Access policy, not in this repository ([decision](records/phase-86-89-oauth-revocation.md#access-policy-membership-decision--2026-12-05)).
+`node pmcp.ts` runs the same application as a Node listener for local acceptance tests; it is not a production runtime. It binds IPv4 loopback only, behind a trusted HTTPS reverse proxy that preserves the configured public Host header; forwarded identity headers are ignored and all proxy traffic shares the socket peer ingress quota. Besides `PMCP_RESOURCE_URL`, the Turso settings and the database allowances above, it needs `PMCP_OAUTH_ISSUER`, `PMCP_OAUTH_JWKS_URL`, `PMCP_OAUTH_INTROSPECTION_URL`, `PMCP_OAUTH_INTROSPECTION_CLIENT_ID`, `PMCP_OAUTH_INTROSPECTION_CLIENT_SECRET` and `PMCP_PORT` (1–65535). Never log or commit credentials.
 
 ## Workflows
 
-All workflows are in `.github/workflows/` ([layout decision](records/ci-workflows-2026-12-05.md#workflow-structure-decision--2026-12-05)). Each calls the cleanup workflow as its final job. Toolchain installation and caching go through `.github/actions/setup-toolchain`; helper scripts are in `scripts/ci/`.
+All workflows are in `.github/workflows/` ([layout rule](directives.md#engineering-rules)). Each calls the cleanup workflow as its final job. Toolchain installation and caching go through `.github/actions/setup-toolchain`; helper scripts are in `scripts/ci/`.
 
 | Workflow | File | Trigger | What it does |
 | --- | --- | --- | --- |
@@ -53,16 +42,15 @@ Live tests use only the release candidate database: `scripts/cicd/test-database.
 
 ## Deployment pipeline
 
-- GitHub builds once ([#24](https://github.com/gunesis-game/pmcp/issues/24)). On successful `main` runs CI writes the [CI evidence note](#ci-evidence) and commits the [automatic patch version increment](directives.md#application-versioning-policy); the commit that needs no increment becomes the release candidate and is deployed to `rc` from its stored bundle. Workers Builds is unlinked (step 3).
+- GitHub builds once. On successful `main` runs CI writes the [CI evidence note](#ci-evidence) and commits the [automatic patch version increment](directives.md#application-versioning); the commit that needs no increment becomes the release candidate and is deployed to `rc` from its stored bundle.
 - Production is deployed only by **Promote**, dispatched by the operator with a commit whose release candidate passed. The bundle is the one stored for that commit and must have the release candidate's sha256; the bundle cache keeps an entry for 7 days after its last use, so an older commit cannot be promoted and a newer release candidate is needed. **Rollback** returns production to an earlier promoted version. Neither rebuilds.
-- Documentation-only paths are excluded from CI, version increments and Workers Builds; see [docs map — documentation-only paths](README.md#documentation-only-paths).
-- Production configuration history: [Production Worker configuration](records/cloudflare-setup-2026-11-30-to-12-01.md#production-worker-configuration--initial-fail-closed-deployment), [runtime secret delivery](records/cloudflare-setup-2026-11-30-to-12-01.md#runtime-secret-delivery--completed-2026-12-01), [observability (Candidate D)](records/observability-phases-79-84.md#phase-84-operator-authorized-candidate-d-implementation--2026-12-02).
+- Documentation-only paths are excluded from CI and version increments; see [docs map — documentation-only paths](README.md#documentation-only-paths).
 
 ## CI evidence
 
 GitHub keeps only the four newest completed workflow runs ([retention rule](directives.md#engineering-rules)), so a run URL stops working within a few pushes and must not be cited as the only evidence. After every other CI stage succeeds on `main`, the **Record evidence and version** stage appends a plain-text note to the exact tested commit under `refs/notes/ci-evidence`. The note records the commit, run URL and attempt, UTC time, Node and pnpm versions, the combined unit and integration test counts, the final line of the high-level dependency audit and the passed stages. Its format is defined once, in `scripts/ci/evidence-note.mjs`, which also checks it for the end-to-end workflows; only `PMCP CI evidence v2` notes qualify. If the note cannot be recorded, the run fails. The release-candidate pipeline appends `PMCP e2e-oauth2 evidence v1` records and, when every job passed, a `PMCP release-candidate evidence v1` record; Promote and Rollback append `PMCP promotion evidence v1` and `PMCP rollback evidence v1` records. Those formats and the promotion gate are defined in `scripts/cicd/promotion.mjs`.
 
-The notes ref is not a branch. Pushing it never moves `main`, triggers no GitHub workflow or Workers Build, and does not affect the upload guard or the version increment. Notes are appended, never overwritten, and never force-pushed. The step uses `PMCP_REPO_WRITE_TOKEN` only in that step, like the version increment.
+The notes ref is not a branch. Pushing it never moves `main`, triggers no GitHub workflow, and does not affect the version increment. Notes are appended, never overwritten, and never force-pushed. The step uses `PMCP_REPO_WRITE_TOKEN` only in that step, like the version increment.
 
 To read the evidence for a commit:
 
@@ -72,8 +60,4 @@ git notes --ref=ci-evidence show <commit>
 git log --notes=ci-evidence -5   # recent commits with their evidence
 ```
 
-When citing CI acceptance in a record or issue, cite the commit SHA and its evidence note; the run link may be added for convenience. Runs deleted before 2026-12-04 have no note; their summaries in [records](records/README.md) remain the only evidence.
-
-## Historical setup evidence
-
-The Cloudflare Free account verification and Managed OAuth integration prerequisite (2026-11-30) are recorded in [records/cloudflare-setup-2026-11-30-to-12-01.md](records/cloudflare-setup-2026-11-30-to-12-01.md). They are historical evidence, not current deployment status.
+When citing CI acceptance in a record or issue, cite the commit SHA and its evidence note; the run link may be added for convenience.

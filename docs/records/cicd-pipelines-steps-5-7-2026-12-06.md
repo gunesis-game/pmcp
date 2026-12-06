@@ -14,7 +14,7 @@ Append-only. Continues [Canonical CI/CD pipelines (2026-12-06 onward)](cicd-pipe
 
 ## Both OAuth runs on every release candidate — 2026-12-06
 
-**Question.** #24 requires every release candidate's evidence to include "`e2e-oauth2` passed with every check observed (S1–S6, Gmail claim, MCP calls)". The [S2 decision](phase-86-live-runs-2026-12-06.md#s2-must-run-in-a-live-run--2026-12-06) accepts S2 only from a live run with a real ambiguous issuance that the recovery runner clears; a normal run uses its grant for S3–S5 and cannot show S2. The agent offered: both runs on every release candidate (a normal run for S1 and S3–S5, then the S2 drill), or the normal run only with S2 left as accepted on 2026-12-06, which would weaken the per-commit evidence.
+**Question.** #24 requires every release candidate's evidence to include "`e2e-oauth2` passed with every check observed (S1–S6, Gmail claim, MCP calls)". The [S2 decision](https://github.com/gunesis-game/pmcp/blob/6cf82d4e3ac8f290c3e277d2826b5232cf24e802/docs/records/phase-86-live-runs-2026-12-06.md#s2-must-run-in-a-live-run--2026-12-06) accepts S2 only from a live run with a real ambiguous issuance that the recovery runner clears; a normal run uses its grant for S3–S5 and cannot show S2. The agent offered: both runs on every release candidate (a normal run for S1 and S3–S5, then the S2 drill), or the normal run only with S2 left as accepted on 2026-12-06, which would weaken the per-commit evidence.
 
 **Decision.** The operator chose: "Yes, both runs". Every release candidate runs `e2e-oauth2` twice, one after the other: the normal run, then the S2 drill. Its evidence is complete only when both pass. The Stage 3 runner-loss drill was a one-off qualification and is not carried into `e2e-oauth2`.
 

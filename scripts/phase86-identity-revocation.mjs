@@ -8,7 +8,7 @@ const maxUsers = 1000;
 const maxReads = 16;
 
 // Per-identity S1–S3 boundary for the independent recovery runner
-// (docs/records/phase-86-per-identity-revocation-2026-12-05.md).
+// (https://github.com/gunesis-game/pmcp/blob/6cf82d4e3ac8f290c3e277d2826b5232cf24e802/docs/records/phase-86-per-identity-revocation-2026-12-05.md).
 // - identities(): reads the PMCP Allow policy and selects the approved workflow
 //   identity by fingerprint, so no mailbox secret reaches this runner.
 // - sessions(): read-only; fingerprints of active sessions covering PMCP.

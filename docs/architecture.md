@@ -62,7 +62,7 @@ erDiagram
     RULE }o--|| CONTENT : "rule schema"
 ```
 
-Document frame order is significant. A document may be empty: the [binding initial-release product policies](records/product-corrections-2026-12-03.md#binding-initial-release-product-policies--2026-12-03) permit intentional empty collections; the diagram depicts a populated document. Rules are optional, represented by empty arrays when absent. A frame must reference one or more existing contexts, without duplicate context references. Multiple frames and documents can reuse the same entities. Direct context references are sufficient; context-to-context recursion is not part of the initial model.
+Document frame order is significant. A document may be empty: the [initial-release product policies](decisions.md#risk-acceptances-and-product-policy) permit intentional empty collections; the diagram depicts a populated document. Rules are optional, represented by empty arrays when absent. A frame must reference one or more existing contexts, without duplicate context references. Multiple frames and documents can reuse the same entities. Direct context references are sufficient; context-to-context recursion is not part of the initial model.
 
 ### Internal model and public vocabulary
 
@@ -113,7 +113,7 @@ Markdown parsing uses mdast-util-from-markdown (micromark-backed CommonMark AST)
 
 # Standing technical decisions
 
-Moved verbatim from the former operational contract (2026-12-04). Implementation history for storage and runtime is in [records/storage-and-runtime-2026-11.md](records/storage-and-runtime-2026-11.md).
+Implementation history for storage and runtime is in the [record archive](https://github.com/gunesis-game/pmcp/blob/6cf82d4e3ac8f290c3e277d2826b5232cf24e802/docs/records/storage-and-runtime-2026-11.md).
 
 ## Guides
 The writing guide is informational. Consumers should consult write_guide before writing and fetch it again if its instructions are unavailable. Both guide tools require OAuth; search_guide requires pmcp:read and write_guide requires pmcp:write. No guide tracking, proof, credential fingerprint, prerequisite or forced retry. Every write must independently satisfy authorization, strict validation and atomic publication.

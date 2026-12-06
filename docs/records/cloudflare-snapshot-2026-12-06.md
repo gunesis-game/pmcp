@@ -136,7 +136,7 @@ At snapshot time its status was `stale` ("needs_reauth"), last successful sync 2
 ### Workers Builds (removed by #24, not recreated)
 
 - Build configuration for `pmcp` (script tag `65254d2ef9dc45ac869cc2c1681e668d`): GitHub `gunesis-game/pmcp`, branch `main`, auto-build on, previews off, build caching on.
-- Trigger `fe489305-8bd7-42de-83cb-6eaa71f13d5d`: build `pnpm install --frozen-lockfile`; deploy `node scripts/worker-upload-guard.mjs && pnpm exec wrangler versions upload`; root `/`; include `*`; exclude `node_modules/**`, `.git/`, `README.md`, `spec/canonical-markdown.md`, `spec/operational-contract.md`, `spec/public-responses.md`, `spec/request-validation.md`, `spec/security.md`; no build variables.
+- Trigger `fe489305-8bd7-42de-83cb-6eaa71f13d5d`: build `pnpm install --frozen-lockfile`; deploy `node scripts/worker-upload-guard.mjs && pnpm exec wrangler versions upload`; root `/`; include `*`; exclude `node_modules/**`, `.git/`, `README.md`, `spec/canonical-markdown.md`, `https://github.com/gunesis-game/pmcp/blob/6cf82d4e3ac8f290c3e277d2826b5232cf24e802/spec/operational-contract.md`, `spec/public-responses.md`, `spec/request-validation.md`, `spec/security.md`; no build variables.
 - Repository connection `9841c330-589b-4786-8c63-88dd94111765`; build token `pmcp build token` (`85886752-c5a2-49e6-9d92-c595969e9cef`).
 
 ### API tokens

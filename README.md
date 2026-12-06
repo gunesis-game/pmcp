@@ -3,8 +3,8 @@
 PMCP enables AI agents to discover, retrieve, author and reuse focused knowledge grounded in explicit context and accompanied by applicable rules. It exposes exactly five MCP tools (`search_guide`, `search_knowledge`, `get_knowledge`, `write_guide`, `write_knowledge`) and uses Markdown as its public interchange format. More: [architecture](docs/architecture.md).
 
 **Version:** the `version` field in [package.json](package.json) is the sole application version authority.
-**Status:** core implementation and local security acceptance passed; the release candidate (`pmcp-rc.gunesis.net`) runs fully on behind Cloudflare Access; production is not deployed and goes live with the first successful promotion of a commit with complete release-candidate evidence ([#24](https://github.com/gunesis-game/pmcp/issues/24)). Details and the ordered [path to production](docs/status.md#path-to-production): [docs/status.md](docs/status.md).
-**Target:** Cloudflare Workers Free with Cloudflare Access Managed OAuth, and the existing Turso Free database. Toolchain pinned to Node.js 26.13.1 and pnpm 12.24.0.
+**Status:** live at `https://pmcp.gunesis.net/mcp` since 2026-12-06, behind Cloudflare Access. Every push to `main` is tested on the release candidate (`pmcp-rc.gunesis.net`); production changes only by promotion. Details: [docs/status.md](docs/status.md).
+**Platform:** Cloudflare Workers Free with Cloudflare Access Managed OAuth, and Turso Free. Toolchain pinned to Node.js 26.13.1 and pnpm 12.24.0.
 
 ## Before you change anything
 
@@ -16,13 +16,13 @@ PMCP is governed by binding operator directives: no Cloudflare or Turso contact,
 | --- | --- |
 | [docs/README.md](docs/README.md) | Documentation map: where everything is |
 | [docs/directives.md](docs/directives.md) | Binding operator directives and engineering rules |
-| [docs/decisions.md](docs/decisions.md) | Decisions in force, with links to the verbatim records |
-| [docs/status.md](docs/status.md) | Current acceptance status and tracking issues |
+| [docs/decisions.md](docs/decisions.md) | Decisions in force |
+| [docs/status.md](docs/status.md) | What is live and where open work is tracked |
 | [docs/architecture.md](docs/architecture.md) | Knowledge model, public boundary, implementation, technical decisions |
-| [docs/deployment.md](docs/deployment.md) | Local host, configuration and Cloudflare deployment |
+| [docs/deployment.md](docs/deployment.md) | Configuration, workflows, promotion and rollback |
 | [spec/](spec/) | Normative product and security contract |
 | [guides/](guides/) | Consumer guides served by the guide tools (application inputs) |
-| [docs/records/](docs/records/README.md) | Chronological decision and evidence records |
+| [docs/records/](docs/records/README.md) | Dated context for the CI/CD decisions |
 
 ## Develop and test
 

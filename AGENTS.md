@@ -6,13 +6,12 @@ This file tells an AI agent where to look and how to start a session. It adds no
 
 1. **Use the GitHub tooling specified for your agent.** ChatGPT Codex may use local Git, the GitHub CLI, and the GitHub API for repository work without GitHub MCP. Claude uses the GitHub CLI. Other agents use GitHub MCP — issues, file changes, commits and CI checks. Open work lives only in GitHub issues; the docs list issue numbers, not their content. If your GitHub tool is unavailable or failing, stop and report the failing call; do not work from documentation alone. Binding rule: [engineering rules](docs/directives.md#engineering-rules).
 2. Read [docs/directives.md](docs/directives.md) before any change. It is binding: provider non-contact, fixed Cloudflare/Turso providers, direct-to-`main` commits, dependency and CI policy, production readiness rules.
-3. Read [docs/decisions.md](docs/decisions.md) before security, provider, deployment, acceptance or product-policy work. Follow its links to the verbatim record when you need exact wording; the record is authoritative.
-4. Check [docs/status.md](docs/status.md) and read the GitHub issues it links, through your GitHub tool, before proposing work, so you do not repeat accepted or exhausted investigations.
-5. Follow the [path to production](docs/status.md#path-to-production): work the current stage's issue; do not start a stage before the previous one has passed.
+3. Read [docs/decisions.md](docs/decisions.md) before security, provider, deployment, acceptance or product-policy work. It states each decision in force; follow its links to a record only when you need the context.
+4. Check [docs/status.md](docs/status.md) and the open GitHub issues, through your GitHub tool, before proposing work, so you do not repeat accepted or exhausted investigations.
 
-Identity: author and commit as yourself, never with the operator's name or email; push and edit issues through the connected `gunesis-game-owner` account your GitHub integration uses, which is approved ([rule](docs/directives.md#ai-agent-commit-identity)).
+Identity: author and commit as yourself, never with the operator's name or email; push and edit issues through the connected `gunesis-game-owner` account your GitHub integration uses, which is approved ([rule](docs/directives.md#ai-agent-identity)).
 
-Never: contact Cloudflare or Turso, perform live OAuth or provider operations outside the approved [#24](https://github.com/gunesis-game/pmcp/issues/24) workflows without explicit authorization, deploy production other than through the promotion, or weaken an acceptance requirement.
+Never: contact Cloudflare or Turso, perform live OAuth or provider operations outside the approved workflows without explicit authorization, deploy production other than through the operator's promotion, or weaken an acceptance requirement.
 
 ## Claude: session start checklist
 
@@ -42,15 +41,15 @@ Run these checks at the start of every session, before the first GitHub call or 
 | Request validation | [spec/request-validation.md](spec/request-validation.md) |
 | Authentication, rate limits, deadlines, provider boundaries | [spec/security.md](spec/security.md) |
 | Code layout, knowledge model, budgets, toolchain, libraries | [docs/architecture.md](docs/architecture.md) |
-| Configuration, local host, Cloudflare deployment pipeline | [docs/deployment.md](docs/deployment.md) |
-| OAuth revocation acceptance (Phase 86, active) | [docs/records/phase-86-89-oauth-revocation.md](docs/records/phase-86-89-oauth-revocation.md), issue #5, live workflow #20, operator decisions #21 |
+| Configuration, workflows, release candidate, promotion and rollback | [docs/deployment.md](docs/deployment.md) |
+| OAuth revocation acceptance (S1–S6) | [docs/decisions.md](docs/decisions.md#oauth-revocation-acceptance-s1s6), `scripts/e2e-oauth2/` |
 | Workflows, CI stages, caching, evidence notes | [docs/deployment.md — workflows](docs/deployment.md#workflows) |
 | Why something was decided | [docs/decisions.md](docs/decisions.md) → [docs/records/](docs/records/README.md) |
 
-Do not read `docs/records/` end to end; these files are large and historical. Do not read [spec/operational-contract.md](spec/operational-contract.md): it is a redirect index for old links.
+Do not read `docs/records/` end to end; read a record only when a decision links to it.
 
 ## When you change documentation
 
-Follow the [editing rules](docs/README.md#editing-rules): one home per fact, documents under about 40 KB, records append-only, open questions as GitHub issues, and documentation-only paths kept in sync with CI and Workers Builds exclusions ([list](docs/README.md#documentation-only-paths)).
+Follow the [editing rules](docs/README.md#editing-rules): one home per fact, documents under about 40 KB, no history in living documents, open questions as GitHub issues, and documentation-only paths kept in sync with the CI exclusions ([list](docs/README.md#documentation-only-paths)).
 
-`guides/`, `schemas/` and `spec/*.json` are application inputs. Changing them triggers CI, a Worker build and a version increment.
+`guides/`, `schemas/` and `spec/*.json` are application inputs. Changing them triggers CI, a release candidate and a version increment.
