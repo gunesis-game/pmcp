@@ -1,13 +1,13 @@
 // One-run local callback. No registration, token exchange or operator sign-in.
 import {createServer} from 'node:http';
 import {timingSafeEqual} from 'node:crypto';
-import {issuer, redirect} from './phase86-client-wire.mjs';
+import {issuer, redirect} from './client-wire.mjs';
 
 const callback = new URL(redirect);
 const cleanPath = '/pmcp-oauth/done';
 const safeCode = /^[A-Za-z0-9._~+\/:-]{1,8192}={0,2}$/;
 
-export async function listenForPhase86Code(state, {port = Number(callback.port), signal, timeout = 180000} = {}) {
+export async function listenForCallbackCode(state, {port = Number(callback.port), signal, timeout = 180000} = {}) {
   if (typeof state !== 'string' || !/^[A-Za-z0-9_-]{43,128}$/.test(state) ||
       ![0, Number(callback.port)].includes(port) || !Number.isInteger(timeout) || timeout < 1 || timeout > 180000 ||
       signal?.aborted) throw Error('callback-preflight');

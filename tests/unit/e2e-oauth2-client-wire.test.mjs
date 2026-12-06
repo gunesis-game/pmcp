@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {phase86Client} from '../fixtures/phase86-client-wire.mjs';
+import {oauthClient} from '../fixtures/e2e-oauth2/client-wire.mjs';
 
 const redirect = 'http://127.0.0.1:53635/pmcp-oauth/callback';
 const resource = 'https://pmcp-rc.gunesis.net/mcp';
@@ -14,7 +14,7 @@ const publicRegistration = {client_id:'dummy-client', redirect_uris:[redirect], 
 const reply = (status, body) => ({status, body, redirected:false});
 const verifier = 'a'.repeat(43);
 
-test('Phase 86 sends exact public-client wire requests and does not repeat issuance or refresh', async () => {
+test('e2e-oauth2 sends exact public-client wire requests and does not repeat issuance or refresh', async () => {
   const requests = [];
   const results = [
     reply(201, publicRegistration),
@@ -22,7 +22,7 @@ test('Phase 86 sends exact public-client wire requests and does not repeat issua
     initialized, tools, guide,
     reply(400, {error:'invalid_grant'})
   ];
-  const client = phase86Client(async request => {requests.push(request); return results.shift();});
+  const client = oauthClient(async request => {requests.push(request); return results.shift();});
   assert.equal(await client.register(), 'dummy-client');
   await assert.rejects(client.register(), /registration-budget/);
   const url = new URL(client.authorizationUrl(verifier, verifier));
@@ -60,13 +60,13 @@ test('Phase 86 sends exact public-client wire requests and does not repeat issua
   assert.equal(requests.filter(x=>Object.hasOwn(x.headers,'Authorization')).length,3);
 });
 
-test('Phase 86 rejects incompatible registration without opening the authorization step', async () => {
+test('e2e-oauth2 rejects incompatible registration without opening the authorization step', async () => {
   for (const change of [
     {token_endpoint_auth_method:'client_secret_basic'}, {redirect_uris:[resource]},
     {grant_types:['authorization_code']}, {client_secret:'dummy-secret'},
     {registration_access_token:'dummy-registration-token'}
   ]) {
-    const client = phase86Client(async ()=>reply(201,{...publicRegistration,...change}));
+    const client = oauthClient(async ()=>reply(201,{...publicRegistration,...change}));
     await assert.rejects(client.register(), /registration-uncertain/);
     assert.throws(()=>client.authorizationUrl(verifier,verifier), /authorization-preflight/);
     await assert.rejects(client.register(), /registration-budget/);

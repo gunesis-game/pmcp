@@ -1,13 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {listenForPhase86Code} from '../fixtures/phase86-callback.mjs';
+import {listenForCallbackCode} from '../fixtures/e2e-oauth2/callback.mjs';
 
 const state = 'a'.repeat(43);
 const issuer = 'https://black-surf-581c.cloudflareaccess.com';
 const route = '/pmcp-oauth/callback?code=dummy-code&state=';
 
-test('Phase 86 loopback callback rejects bad state and releases one code after clean landing', async () => {
-  const receiver = await listenForPhase86Code(state, {port:0});
+test('e2e-oauth2 loopback callback rejects bad state and releases one code after clean landing', async () => {
+  const receiver = await listenForCallbackCode(state, {port:0});
   const pending = receiver.takeCode();
   try {
     await assert.rejects(receiver.takeCode(), /callback-consumer-budget/);
@@ -46,9 +46,9 @@ test('Phase 86 loopback callback rejects bad state and releases one code after c
   }
 });
 
-test('Phase 86 loopback callback abort discards a code before a clean landing', async () => {
+test('e2e-oauth2 loopback callback abort discards a code before a clean landing', async () => {
   const abort = new AbortController();
-  const receiver = await listenForPhase86Code(state, {port:0,signal:abort.signal});
+  const receiver = await listenForCallbackCode(state, {port:0,signal:abort.signal});
   const unavailable = assert.rejects(receiver.takeCode(), /callback-unavailable/);
   try {
     const callback = await fetch(receiver.origin+route+state, {redirect:'manual'});

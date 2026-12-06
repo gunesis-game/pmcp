@@ -5,8 +5,8 @@ import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
 import {cloudflare, loadConfig} from '../cicd/cloudflare-api.mjs';
 import {botFight} from '../cicd/deploy.mjs';
-import {Phase86IdentityRevocation} from '../phase86-identity-revocation.mjs';
-import {Phase86RecoveryRevocation} from '../phase86-recovery-revocation.mjs';
+import {IdentityRevocation} from './identity-revocation.mjs';
+import {RecoveryRevocation} from './recovery-revocation.mjs';
 import {commitStatuses, controllerJob, jobNamed, requested, runJobs, runOf} from './channel.mjs';
 import {preflightFailures, readStage, stageFacts} from './preflight.mjs';
 import {stage} from './stage.mjs';
@@ -90,7 +90,7 @@ export async function recoveryEntry([operation, kind, ...extra], {env = process.
   const api = cloudflare(token);
   const config = loadConfig();
   const appId = env.PMCP_E2E_APP_ID;
-  const identity = () => new Phase86IdentityRevocation({token, appId, approved:true, workflowFingerprint:stage.testFingerprint});
+  const identity = () => new IdentityRevocation({token, appId, approved:true, workflowFingerprint:stage.testFingerprint});
 
   if (operation === 'arm') {
     // The previous run's cleanup revoked the test identity's sessions. A sign-in
@@ -183,7 +183,7 @@ export async function recoveryEntry([operation, kind, ...extra], {env = process.
     try { await output('s2=' + (cleared ? 'cleared' : 'containment') + '\ns2_before=' + (Number.isSafeInteger(before) ? before : 'not-observed') + '\n'); } catch {}
     if (cleared) return 'S2 cleared';
     // Containment: app-wide revocation signs out every identity of the application.
-    const revoker = new Phase86RecoveryRevocation({accountId:stage.account, appId, token, approved:true});
+    const revoker = new RecoveryRevocation({accountId:stage.account, appId, token, approved:true});
     if (await revoker.revoke(AbortSignal.timeout(30000)) !== true) throw Error('containment unconfirmed');
     return 'containment';
   }

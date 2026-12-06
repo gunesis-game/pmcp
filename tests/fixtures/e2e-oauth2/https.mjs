@@ -1,7 +1,7 @@
-// Explicit transport for the local Phase 86 client. No entry point or credential loading.
+// Explicit transport for the e2e-oauth2 client. No entry point or credential loading.
 import {request as httpsRequest} from 'node:https';
 
-import {oauth, resource} from './phase86-client-wire.mjs';
+import {oauth, resource} from './client-wire.mjs';
 
 const destinations = new Set([oauth + 'registration', oauth + 'token', resource]);
 const headerNames = new Set(['Content-Type', 'Accept', 'Authorization', 'MCP-Protocol-Version']);
@@ -10,21 +10,21 @@ const resourceOnly = ['Authorization', 'MCP-Protocol-Version'];
 const maxBodyBytes = 32 * 1024;
 const maxResourceBytes = 1024 * 1024;
 
-export function phase86Https(request = httpsRequest) {
+export function oauthHttps(request = httpsRequest) {
   return async function send({url, method, redirect, credentials, headers, body, signal}) {
     if (!destinations.has(url) || method !== 'POST' || redirect !== 'error' || credentials !== 'omit' ||
         typeof body !== 'string' || Buffer.byteLength(body) > maxBodyBytes || !headers ||
         Object.keys(headers).some(name => !headerNames.has(name)) ||
         Object.hasOwn(headers, 'Authorization') !== (url === resource) ||
         (url !== resource && resourceOnly.some(name => Object.hasOwn(headers, name)))) {
-      throw Error('phase86-request-preflight');
+      throw Error('e2e-oauth2-request-preflight');
     }
     const deadline = AbortSignal.timeout(30000);
     const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    if (bounded.aborted) throw Error('phase86-request-cancelled');
+    if (bounded.aborted) throw Error('e2e-oauth2-request-cancelled');
 
     return new Promise((resolve, reject) => {
-      const fail = () => reject(Error('phase86-response-unavailable'));
+      const fail = () => reject(Error('e2e-oauth2-response-unavailable'));
       let outgoing;
       try {
         outgoing = request(url, {

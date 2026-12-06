@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {test} from 'node:test';
-import {Phase86ChromeDriverPin, accessConsent} from '../../scripts/phase86-chromedriver-pin.mjs';
+import {ChromeDriverPin, accessConsent} from '../../scripts/e2e-oauth2/chromedriver-pin.mjs';
 
 const session = 'a'.repeat(32);
 const origin = 'http://127.0.0.1:4321';
-const authorization = origin + '/cdn-cgi/access/oauth/authorization?fixture=phase86';
+const authorization = origin + '/cdn-cgi/access/oauth/authorization?fixture=e2e-oauth2';
 const done = origin + '/pmcp-oauth/done';
 
 // A fake WebDriver session: forms are always ready and submit, and reading the URL after the
@@ -47,10 +47,10 @@ async function driver(failures, error = 'javascript error', {cookie, resourceUrl
 
 async function signIn(fake, afterwards) {
   const reports = [];
-  const pin = new Phase86ChromeDriverPin({
+  const pin = new ChromeDriverPin({
     port:fake.port, session, syntheticOrigin:origin,
     requestPin:async ({requestCode, signal}) => {
-      await requestCode('phase86.fixture@gmail.com', signal);
+      await requestCode('e2e.fixture@gmail.com', signal);
       return '102938';
     },
   });
@@ -75,7 +75,7 @@ test('transient WebDriver failures after the PIN are retried and labelled', asyn
 test('persistent WebDriver failures after the PIN stop the sign-in with the error type', async () => {
   const fake = await driver(100, 'no such window');
   const {reports, error} = await signIn(fake);
-  assert.equal(error, 'phase86-browser-authorization-failed');
+  assert.equal(error, 'e2e-oauth2-browser-authorization-failed');
   assert.deepEqual(reports.filter(label => label.startsWith('pin-redirect-')),
     ['pin-redirect-driver-no-such-window', 'pin-redirect-command-retried', 'pin-redirect-command-failed']);
   // One first attempt plus five retries, then no further reads.
@@ -156,7 +156,7 @@ test('after a completed sign-in the Access application token is read once from t
   const fake = await driver(0, undefined, {cookie:appCookie});
   const {reports, after, error} = await signIn(fake, async (pin, report) => {
     const token = await pin.readAccessToken(AbortSignal.timeout(5000), report);
-    await assert.rejects(pin.readAccessToken(AbortSignal.timeout(5000), report), {message:'phase86-browser-assertion-rejected'});
+    await assert.rejects(pin.readAccessToken(AbortSignal.timeout(5000), report), {message:'e2e-oauth2-browser-assertion-rejected'});
     return token;
   });
   assert.equal(error, undefined);
@@ -175,12 +175,12 @@ test('the Access token read fails closed on a redirect, a missing cookie or an u
   ]) {
     const {reports, error} = await signIn(await driver(0, undefined, options), (pin, report) =>
       pin.readAccessToken(AbortSignal.timeout(5000), report));
-    assert.equal(error, 'phase86-browser-assertion-unavailable');
+    assert.equal(error, 'e2e-oauth2-browser-assertion-unavailable');
     assert.equal(reports.at(-1), label);
   }
 });
 
 test('the Access token cannot be read before a completed sign-in', async () => {
-  const pin = new Phase86ChromeDriverPin({port:4444, session, syntheticOrigin:origin, requestPin:async () => '102938'});
-  await assert.rejects(pin.readAccessToken(AbortSignal.timeout(1000)), {message:'phase86-browser-assertion-rejected'});
+  const pin = new ChromeDriverPin({port:4444, session, syntheticOrigin:origin, requestPin:async () => '102938'});
+  await assert.rejects(pin.readAccessToken(AbortSignal.timeout(1000)), {message:'e2e-oauth2-browser-assertion-rejected'});
 });

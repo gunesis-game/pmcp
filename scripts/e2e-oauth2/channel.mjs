@@ -1,9 +1,7 @@
 import {setTimeout as delay} from 'node:timers/promises';
 
 // GitHub-only request channel between the Windows controller and the Linux
-// recovery job of one e2e-oauth2 run (formerly Phase 86; record:
-// phase-86-per-identity-revocation-2026-12-05.md, controller revocation request
-// channel). The controller holds no Cloudflare credential: it posts a pending
+// recovery job of one e2e-oauth2 run. The controller holds no Cloudflare credential: it posts a pending
 // commit status as the request and reads the recovery job's dedicated step
 // outcome as the answer. Statuses carry no secrets.
 export const repository = 'gunesis-game/pmcp';

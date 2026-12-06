@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyAccess,classifyCalls,classifyRefresh,toolNames} from '../fixtures/phase86-provenance.mjs';
+import {classifyAccess,classifyCalls,classifyRefresh,toolNames} from '../fixtures/e2e-oauth2/provenance.mjs';
 const metadata='https://synthetic.example/.well-known/cloudflare-access-protected-resource/';
 const rpc=(result,change={})=>({status:200,redirected:false,body:JSON.stringify({jsonrpc:'2.0',id:1,result,...change})});
 // The same message as the SDK's single SSE event.

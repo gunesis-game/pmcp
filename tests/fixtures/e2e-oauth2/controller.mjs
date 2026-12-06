@@ -1,5 +1,5 @@
-import {boundedToken} from './phase86-bounded-token.mjs';
-import {continuity} from './phase86-continuity.mjs';
+import {boundedToken} from './bounded-token.mjs';
+import {continuity} from './continuity.mjs';
 
 // Failure codes the controller itself raises; anything else is 'other', so no
 // boundary exception text can reach the evidence (S6 projection).

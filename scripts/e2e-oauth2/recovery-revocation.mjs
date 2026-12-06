@@ -39,7 +39,7 @@ async function acknowledged(response, signal) {
 
 // A separate runner can construct this boundary for one approved recovery request.
 // The fixed acknowledgement says only that Cloudflare accepted the operation.
-export class Phase86RecoveryRevocation {
+export class RecoveryRevocation {
   #endpoint;
   #token;
   #send;
@@ -48,7 +48,7 @@ export class Phase86RecoveryRevocation {
     if (approved !== true || typeof accountId !== 'string' || !accountIdPattern.test(accountId) ||
         typeof appId !== 'string' || !appIdPattern.test(appId) ||
         typeof token !== 'string' || !tokenPattern.test(token) || typeof send !== 'function') {
-      throw Error('phase86-recovery-configuration-rejected');
+      throw Error('e2e-oauth2-recovery-configuration-rejected');
     }
     this.#endpoint = 'https://api.cloudflare.com/client/v4/accounts/' +
       accountId + '/access/apps/' + appId + '/revoke_tokens';
@@ -57,11 +57,11 @@ export class Phase86RecoveryRevocation {
   }
 
   async revoke(signal) {
-    if (!this.#token) throw Error('phase86-recovery-attempt-used');
+    if (!this.#token) throw Error('e2e-oauth2-recovery-attempt-used');
     const token = this.#token;
     this.#token = undefined;
     if (!(signal instanceof AbortSignal) || signal.aborted) {
-      throw Error('phase86-recovery-cancelled');
+      throw Error('e2e-oauth2-recovery-cancelled');
     }
 
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
@@ -74,6 +74,6 @@ export class Phase86RecoveryRevocation {
     } catch {
       // Provider bodies and transport exceptions can contain sensitive data.
     }
-    throw Error(deadline.aborted ? 'phase86-recovery-cancelled' : 'phase86-recovery-unconfirmed');
+    throw Error(deadline.aborted ? 'e2e-oauth2-recovery-cancelled' : 'e2e-oauth2-recovery-unconfirmed');
   }
 }

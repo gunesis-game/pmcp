@@ -1,25 +1,25 @@
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {Phase86GmailImap} from './phase86-gmail-imap.mjs';
-import {normalizeGmailCredentials} from './phase86-gmail-credentials.mjs';
+import {GmailImap} from './gmail-imap.mjs';
+import {normalizeGmailCredentials} from './gmail-credentials.mjs';
 
 const sender = 'noreply@notify.cloudflare.com';
 const maxMessages = 16;
 
 function readEntity(raw) {
   const separator = raw.indexOf('\r\n\r\n');
-  if (separator < 0) throw Error('phase86-mailbox-message-rejected');
+  if (separator < 0) throw Error('e2e-oauth2-mailbox-message-rejected');
   const headers = new Map();
   const fields = raw.slice(0, separator).replace(/\r\n[ \t]+/g, ' ').split('\r\n');
   for (const field of fields) {
     const match = /^([!-9;-~]+):[ \t]*(.*)$/.exec(field);
-    if (!match) throw Error('phase86-mailbox-message-rejected');
+    if (!match) throw Error('e2e-oauth2-mailbox-message-rejected');
     const name = match[1].toLowerCase();
     headers.set(name, [...(headers.get(name) ?? []), match[2].trim()]);
   }
   const single = name => {
     const values = headers.get(name);
-    if (values?.length > 1) throw Error('phase86-mailbox-message-rejected');
+    if (values?.length > 1) throw Error('e2e-oauth2-mailbox-message-rejected');
     return values?.[0] ?? '';
   };
   return {headers, single, body: raw.slice(separator + 4)};
@@ -49,7 +49,7 @@ function decode(body, encoding) {
       return Buffer.from(compact, 'base64').toString('latin1');
     }
   }
-  throw Error('phase86-mailbox-encoding-rejected');
+  throw Error('e2e-oauth2-mailbox-encoding-rejected');
 }
 
 function plainParts(entity, depth = 0) {
@@ -60,7 +60,7 @@ function plainParts(entity, depth = 0) {
   }
   if (depth >= 3 || !/^multipart\/(?:alternative|mixed)(?:\s*;|$)/i.test(type)) return [];
   const match = /(?:^|;)\s*boundary\s*=\s*(?:"([^"]{1,70})"|([^;\s]{1,70}))/i.exec(type);
-  if (!match) throw Error('phase86-mailbox-message-rejected');
+  if (!match) throw Error('e2e-oauth2-mailbox-message-rejected');
   const separator = '--' + (match[1] ?? match[2]);
   const parts = [];
   let part;
@@ -74,7 +74,7 @@ function plainParts(entity, depth = 0) {
       part.push(line);
     }
   }
-  throw Error('phase86-mailbox-message-rejected');
+  throw Error('e2e-oauth2-mailbox-message-rejected');
 }
 
 function pinFor(message, mailbox, subject, requestedAt, correlation) {
@@ -88,7 +88,7 @@ function pinFor(message, mailbox, subject, requestedAt, correlation) {
   const parts = plainParts(entity);
   const pins = new Set(parts.flatMap(part =>
     [...part.matchAll(/^[ \t]*([0-9]{6})[ \t]*$/gm)].map(match => match[1])));
-  if (pins.size !== 1) throw Error('phase86-mailbox-pin-ambiguous');
+  if (pins.size !== 1) throw Error('e2e-oauth2-mailbox-pin-ambiguous');
   const pin = pins.values().next().value;
   if (correlation) {
     const links = new Set();
@@ -129,7 +129,7 @@ async function requestWithinDeadline(requestCode, mailbox, signal) {
 }
 
 // Browser composition must make exactly one request and honor the supplied signal.
-export class Phase86GmailPin {
+export class GmailPin {
   async request({mailbox, appPassword, mailboxFingerprint, subject, requestCode, signal, correlateOrigin},
     {openSocket, pollMs = 2000, timeoutMs = 90_000} = {}) {
     const credentials = normalizeGmailCredentials(mailbox, appPassword);
@@ -138,20 +138,20 @@ export class Phase86GmailPin {
         typeof requestCode !== 'function' || !(signal instanceof AbortSignal) ||
         !Number.isInteger(pollMs) || pollMs < 1 || pollMs > 5000 ||
         !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 90_000) {
-      throw Error('phase86-mailbox-configuration-rejected');
+      throw Error('e2e-oauth2-mailbox-configuration-rejected');
     }
 
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     let imap;
     try {
       deadline.throwIfAborted();
-      imap = new Phase86GmailImap(deadline, openSocket);
+      imap = new GmailImap(deadline, openSocket);
       const watermark = await imap.examine(credentials.mailbox, credentials.appPassword);
       const requestedAt = Math.floor(Date.now() / 1000) * 1000;
       const nonce = await requestWithinDeadline(requestCode, mailbox, deadline);
       if (correlateOrigin !== undefined &&
           (typeof nonce !== 'string' || !/^[!-~]{8,4096}$/.test(nonce))) {
-        throw Error('phase86-mailbox-request-nonce-unavailable');
+        throw Error('e2e-oauth2-mailbox-request-nonce-unavailable');
       }
       const correlation = correlateOrigin === undefined ? undefined : {origin:correlateOrigin, nonce};
       const inspected = new Set();
@@ -159,26 +159,26 @@ export class Phase86GmailPin {
         const uids = await imap.search(watermark);
         const pins = [];
         if (uids.length > maxMessages || new Set(uids).size !== uids.length) {
-          throw Error('phase86-mailbox-search-rejected');
+          throw Error('e2e-oauth2-mailbox-search-rejected');
         }
         for (const uid of uids) {
           if (inspected.has(uid)) continue;
-          if (inspected.size >= maxMessages) throw Error('phase86-mailbox-search-rejected');
+          if (inspected.size >= maxMessages) throw Error('e2e-oauth2-mailbox-search-rejected');
           inspected.add(uid);
           const pin = pinFor(await imap.fetchMessage(uid), mailbox, subject, requestedAt, correlation);
           if (pin) pins.push(pin);
         }
         deadline.throwIfAborted();
-        if (pins.length > 1) throw Error('phase86-mailbox-pin-ambiguous');
+        if (pins.length > 1) throw Error('e2e-oauth2-mailbox-pin-ambiguous');
         if (pins.length === 1) return pins[0];
         await delay(pollMs, undefined, {signal: deadline});
       }
     } catch {
       // Third-party errors can echo commands or message contents.
-      if (!deadline.aborted) throw Error('phase86-mailbox-authentication-failed');
+      if (!deadline.aborted) throw Error('e2e-oauth2-mailbox-authentication-failed');
     } finally {
       imap?.close();
     }
-    throw Error('phase86-mailbox-deadline-exceeded');
+    throw Error('e2e-oauth2-mailbox-deadline-exceeded');
   }
 }

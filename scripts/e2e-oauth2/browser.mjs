@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join, win32} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
-// Owns the one ChromeDriver process and Chrome session the Phase 86 sign-in
+// Owns the one ChromeDriver process and Chrome session the e2e-oauth2 sign-in
 // uses on the GitHub-hosted Windows runner: the preinstalled ChromeDriver
 // (CHROMEWEBDRIVER) and Chrome, a fresh throwaway profile, loopback only.
 // Nothing here reads a credential; the sign-in boundary drives the session.
@@ -15,7 +15,7 @@ const maxResponse = 32 * 1024;
 function driver(port, method, path, body, signal) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const failed = () => reject(Error('phase86-browser-driver-failed'));
+    const failed = () => reject(Error('e2e-oauth2-browser-driver-failed'));
     const outbound = httpRequest({
       host:'127.0.0.1', port, path, method, agent:false, signal:AbortSignal.any([signal, AbortSignal.timeout(20000)]),
       headers:payload === undefined ? {} : {'Content-Type':'application/json', 'Content-Length':Buffer.byteLength(payload)},
@@ -54,13 +54,13 @@ function freePort() {
 const defaults = {
   spawn:(file, args) => spawnProcess(file, args, {stdio:'ignore', windowsHide:true}),
   command:driver, freePort,
-  makeProfile:() => mkdtemp(join(tmpdir(), 'pmcp-phase86-')),
+  makeProfile:() => mkdtemp(join(tmpdir(), 'pmcp-e2e-oauth2-')),
   removeProfile:path => rm(path, {recursive:true, force:true, maxRetries:5, retryDelay:200}),
   pause:(ms, signal) => delay(ms, undefined, {signal}),
   exitWait:10000,
 };
 
-export class Phase86Browser {
+export class SignInBrowser {
   #driverPath;
   #io;
   #started = false;
@@ -73,7 +73,7 @@ export class Phase86Browser {
   constructor({env, ...io} = {}) {
     const directory = env?.CHROMEWEBDRIVER;
     if (env?.RUNNER_OS !== 'Windows' || typeof directory !== 'string' || !/^[A-Za-z]:\\[^"<>|?*\r\n]+$/.test(directory)) {
-      throw Error('phase86-browser-configuration-rejected');
+      throw Error('e2e-oauth2-browser-configuration-rejected');
     }
     this.#driverPath = win32.join(directory, 'chromedriver.exe');
     this.#io = {...defaults, ...io};
@@ -82,7 +82,7 @@ export class Phase86Browser {
   // One start per run. Returns the loopback port and session id the sign-in
   // boundary needs; any failure leaves cleanup to destroy().
   async start(signal) {
-    if (this.#started || !(signal instanceof AbortSignal)) throw Error('phase86-browser-start-rejected');
+    if (this.#started || !(signal instanceof AbortSignal)) throw Error('e2e-oauth2-browser-start-rejected');
     this.#started = true;
     try {
       this.#profile = await this.#io.makeProfile();
@@ -105,7 +105,7 @@ export class Phase86Browser {
       this.#session = created.sessionId;
       return {port:this.#port, session:this.#session};
     } catch {
-      throw Error('phase86-browser-start-failed');
+      throw Error('e2e-oauth2-browser-start-failed');
     }
   }
 

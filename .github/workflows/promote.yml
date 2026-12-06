@@ -154,4 +154,5 @@ jobs:
     if: always()
     permissions:
       actions: write
+      contents: read
     uses: ./.github/workflows/maintenance-workflow-history.yml

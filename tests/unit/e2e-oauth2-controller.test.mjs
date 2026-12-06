@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {scheduler} from '../fixtures/phase86-scheduler.mjs';
+import {scheduler} from '../fixtures/e2e-oauth2/scheduler.mjs';
 
 
-import {run} from '../fixtures/phase86-controller.mjs';
-import {continuity} from '../fixtures/phase86-continuity.mjs';
-import {boundedToken} from '../fixtures/phase86-bounded-token.mjs';
+import {run} from '../fixtures/e2e-oauth2/controller.mjs';
+import {continuity} from '../fixtures/e2e-oauth2/continuity.mjs';
+import {boundedToken} from '../fixtures/e2e-oauth2/bounded-token.mjs';
 
 // Offline controller experiment. Synthetic transport only; no live adapter.
 function fixture(overrides = {}) {
@@ -212,7 +212,7 @@ test('late revocation acknowledgement cannot shift first probe deadline',async()
   assert.ok(!calls.includes('probe'));
 });
 
-// --- Offline scheduler: reports actual wake time, never invents timing tolerance (merged from phase86-scheduler.test.mjs) ---
+// --- Offline scheduler: reports actual wake time, never invents timing tolerance (merged from e2e-oauth2-scheduler.test.mjs) ---
 test('scheduler uses absolute target and reports overshoot',async()=>{
   let t=10;
   const s=scheduler(()=>t,async ms=>{t+=ms/1000+0.01;});
@@ -242,7 +242,7 @@ test('native monotonic scheduler reports actual wake time',async()=>{
   assert.ok(result.lateness>=0);
 });
 
-// --- Synthetic credential continuity. Never use real OAuth credentials here (merged from phase86-continuity.test.mjs) ---
+// --- Synthetic credential continuity. Never use real OAuth credentials here (merged from e2e-oauth2-continuity.test.mjs) ---
 const a=()=>Buffer.from('synthetic-access');
 const r=()=>Buffer.from('synthetic-refresh');
 test('original access continuity rejects substitution',()=>{
@@ -265,7 +265,7 @@ test('disposal disables continuity and evidence',()=>{
   assert.equal(c.check('access',a()),false);assert.equal(c.consumeRefresh(r()),false);assert.throws(()=>c.evidence(),/disposed/);
 });
 
-// --- Synthetic token transport contract; never contacts an endpoint (merged from phase86-token-timeout.test.mjs) ---
+// --- Synthetic token transport contract; never contacts an endpoint (merged from e2e-oauth2-token-timeout.test.mjs) ---
 async function tokenRequest(transport, signal) {
   if (signal.aborted) return 'not-started';
   try {

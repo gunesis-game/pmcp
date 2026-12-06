@@ -1,10 +1,10 @@
 // Qualification and live composition. No CLI, credential loading, or default authorization.
 import {randomBytes, createHash} from 'node:crypto';
-import {phase86Client, redirect} from './phase86-client-wire.mjs';
-import {phase86Https} from './phase86-https.mjs';
-import {listenForPhase86Code} from './phase86-callback.mjs';
-import {scheduler} from './phase86-scheduler.mjs';
-import {run} from './phase86-controller.mjs';
+import {oauthClient, redirect} from './client-wire.mjs';
+import {oauthHttps} from './https.mjs';
+import {listenForCallbackCode} from './callback.mjs';
+import {scheduler} from './scheduler.mjs';
+import {run} from './controller.mjs';
 
 function authorization({preflight, authorizeBrowser, destroy, listen, register, authorizationUrl, inspectAssertion, observed = {}}) {
   let callback, code, verifier, cleanup;
@@ -94,16 +94,16 @@ export const discardIssuance = exchange => async (...args) => {
   throw Error('ambiguous-issuance');
 };
 
-export async function executePhase86({preflight, authorizeBrowser, identify, revoke, destroy, drill, inspectAssertion}) {
+export async function executeOAuthRun({preflight, authorizeBrowser, identify, revoke, destroy, drill, inspectAssertion}) {
   if (![preflight, authorizeBrowser, identify, revoke, destroy, inspectAssertion].every(fn => typeof fn === 'function')) {
     throw Error('live-boundaries-required');
   }
   const observed = {};
   if (drill !== undefined && drill !== 'ambiguous-issuance') throw Error('live-drill-rejected');
-  const client = phase86Client(phase86Https());
+  const client = oauthClient(oauthHttps());
   const exchange = drill ? discardIssuance(client.exchange) : client.exchange;
   const clock = scheduler();
-  const session = authorization({preflight, authorizeBrowser, destroy, listen:listenForPhase86Code,
+  const session = authorization({preflight, authorizeBrowser, destroy, listen:listenForCallbackCode,
     register:client.register, authorizationUrl:client.authorizationUrl, inspectAssertion, observed});
   // Baseline: a real MCP initialize admitted by the Worker, then real tool calls.
   const baseline = async access => {
@@ -128,7 +128,7 @@ export async function executePhase86({preflight, authorizeBrowser, identify, rev
       revoke,
       destroy: session.close,
     });
-    // Projected for S6 by scripts/phase86-live-evidence.mjs; acceptance only after review.
+    // Projected for S6 by scripts/e2e-oauth2/live-evidence.mjs; acceptance only after review.
     return {mode:'live-composition', evidence, client:client.registration(),
       assertion:observed.assertion, mcp:observed.mcp};
   } finally {

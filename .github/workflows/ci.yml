@@ -226,4 +226,5 @@ jobs:
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     permissions:
       actions: write
+      contents: read
     uses: ./.github/workflows/maintenance-workflow-history.yml

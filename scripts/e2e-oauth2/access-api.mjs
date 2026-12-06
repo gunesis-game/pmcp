@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {stage} from './e2e-oauth2/stage.mjs';
+import {stage} from './stage.mjs';
 
 // Shared by e2e-oauth2's preflight and per-identity revocation. The account is
 // the configured one; the Access application id is read at run time.

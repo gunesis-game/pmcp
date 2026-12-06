@@ -5,7 +5,7 @@
 # S3 revocation of the test identity, S4 rejection probes, S5 refresh rejection,
 # and the S6 reduced evidence note. Mode s2-drill exchanges the code and discards
 # the grant, so the recovery job must perform S2.
-# Split as in Phase 86: the Windows controller holds the Gmail app password and
+# Split by credential: the Windows controller holds the Gmail app password and
 # GITHUB_TOKEN but no Cloudflare credential; the Linux recovery job mints its own
 # per-run token and does every Cloudflare read and change, answering the
 # controller's requests over commit statuses. Temporary settings (the test
@@ -221,7 +221,7 @@ jobs:
           PMCP_E2E_DIGEST_AFTER: ${{ needs.recovery.outputs.digest_after }}
         run: |
           set -euo pipefail
-          node scripts/phase86-live-evidence.mjs > "$RUNNER_TEMP/e2e-oauth2-note.txt"
+          node scripts/e2e-oauth2/live-evidence.mjs > "$RUNNER_TEMP/e2e-oauth2-note.txt"
           cat "$RUNNER_TEMP/e2e-oauth2-note.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Append durable evidence
         env:

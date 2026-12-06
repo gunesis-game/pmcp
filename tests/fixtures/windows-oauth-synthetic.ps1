@@ -189,7 +189,7 @@ try {
 
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../package.json') -Raw | ConvertFrom-Json
     if ((node --version) -cne ('v' + $manifest.engines.node)) { throw 'Node version mismatch.' }
-    node (Join-Path $PSScriptRoot 'windows-phase86-pin-synthetic.mjs') $driverPort $session
+    node (Join-Path $PSScriptRoot 'windows-oauth-pin-synthetic.mjs') $driverPort $session
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic ChromeDriver email PIN failed.' }
 } finally {
     try {

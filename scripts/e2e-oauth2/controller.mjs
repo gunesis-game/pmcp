@@ -1,11 +1,11 @@
 import {appendFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
-import {Phase86Browser} from '../phase86-browser.mjs';
-import {Phase86ChromeDriverPin} from '../phase86-chromedriver-pin.mjs';
-import {takeGmailCredentials} from '../phase86-gmail-credentials.mjs';
-import {checkAccessAssertion, readAccessCerts} from '../phase86-access-assertion.mjs';
-import {controllerEvidence} from '../phase86-live-evidence.mjs';
+import {SignInBrowser} from './browser.mjs';
+import {ChromeDriverPin} from './chromedriver-pin.mjs';
+import {takeGmailCredentials} from './gmail-credentials.mjs';
+import {checkAccessAssertion, readAccessCerts} from './access-assertion.mjs';
+import {controllerEvidence} from './live-evidence.mjs';
 import {RequestChannel, recoveryJob, requests, runJobs, runOf} from './channel.mjs';
 import {recoveryArmed} from './recovery.mjs';
 import {stage} from './stage.mjs';
@@ -29,15 +29,15 @@ const assertionFailures = new Set(['assertion-certs-unavailable', 'assertion-mal
 const budgets = {'preflight-signin':60000, 'preflight-exchange':20000, issued:60000, revoke:5000};
 const forbidden = ['CLOUDFLARE_MASTER_TOKEN', 'CLOUDFLARE_API_TOKEN'];
 
-// The controller's boundaries for executePhase86. The first preflight is the
+// The controller's boundaries for executeOAuthRun. The first preflight is the
 // one before sign-in, the second the one before the code exchange.
 export function boundaries({env, run, audience, channel, browser, signin, report,
   certs = readAccessCerts, check = checkAccessAssertion}) {
   if (!/^[a-f0-9]{64}$/.test(audience ?? '')) throw Error('e2e-oauth2-audience-rejected');
   const {mailbox, appPassword} = takeGmailCredentials(env);
   channel ??= new RequestChannel(run);
-  browser ??= new Phase86Browser({env});
-  signin ??= ({port, session}) => new Phase86ChromeDriverPin({port, session});
+  browser ??= new SignInBrowser({env});
+  signin ??= ({port, session}) => new ChromeDriverPin({port, session});
   const mailboxConfiguration = {mailbox, appPassword, mailboxFingerprint:stage.testFingerprint, subject:pinSubject};
   let pin, preflights = 0;
   return {
@@ -109,11 +109,11 @@ export async function controllerEntry([operation, ...extra], {env = process.env,
     throw Error('recovery not armed');
   }
   if (operation !== 'run') throw Error('usage: controller.mjs wait-for-arm|run');
-  env.PMCP_PHASE86_GMAIL_ADDRESS = stage.testIdentity;
-  env.PMCP_PHASE86_GMAIL_APP_PASSWORD = env.PMCP_GMAIL_APP_PASSWORD;
+  env.PMCP_E2E_GMAIL_ADDRESS = stage.testIdentity;
+  env.PMCP_E2E_GMAIL_APP_PASSWORD = env.PMCP_GMAIL_APP_PASSWORD;
   delete env.PMCP_GMAIL_APP_PASSWORD;
   const drill = run.mode === 's2-drill' ? 'ambiguous-issuance' : undefined;
-  execute ??= (await import('../../tests/fixtures/phase86-live-composition.mjs')).executePhase86;
+  execute ??= (await import('../../tests/fixtures/e2e-oauth2/live-composition.mjs')).executeOAuthRun;
   let result;
   try {
     result = await execute({...boundaries({env, run, audience:env.PMCP_E2E_AUDIENCE, report}), ...(drill ? {drill} : {})});

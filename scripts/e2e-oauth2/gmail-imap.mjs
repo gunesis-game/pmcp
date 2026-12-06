@@ -7,7 +7,7 @@ const uid = /^[1-9]\d{0,9}$/;
 
 // The adapter uses one TLS connection and a read-only mailbox selection.
 // The socket factory is injectable so tests can exercise the wire without Gmail.
-export class Phase86GmailImap {
+export class GmailImap {
   #socket;
   #stream;
   #buffer = Buffer.alloc(0);
@@ -31,7 +31,7 @@ export class Phase86GmailImap {
       }
       const {value, done} = await this.#stream.next();
       if (done || !Buffer.isBuffer(value) || this.#buffer.length + value.length > maxResponseBytes) {
-        throw Error('phase86-mailbox-response-rejected');
+        throw Error('e2e-oauth2-mailbox-response-rejected');
       }
       this.#buffer = Buffer.concat([this.#buffer, value]);
     }
@@ -47,11 +47,11 @@ export class Phase86GmailImap {
       const line = (await this.#read()).toString('ascii');
       bytes += line.length + 2;
       if (bytes > maxResponseBytes || lines.length >= 128) {
-        throw Error('phase86-mailbox-response-rejected');
+        throw Error('e2e-oauth2-mailbox-response-rejected');
       }
       if (line.startsWith(tag + ' OK ')) return {lines, literals, completion: line};
       if (line.startsWith(tag + ' ') || /^\* BYE(?: |$)/i.test(line)) {
-        throw Error('phase86-mailbox-command-rejected');
+        throw Error('e2e-oauth2-mailbox-command-rejected');
       }
       lines.push(line);
       const marker = /\{(\d+)\}$/.exec(line);
@@ -59,7 +59,7 @@ export class Phase86GmailImap {
         const size = Number(marker[1]);
         bytes += size;
         if (size > maxMessageBytes || bytes > maxResponseBytes) {
-          throw Error('phase86-mailbox-response-rejected');
+          throw Error('e2e-oauth2-mailbox-response-rejected');
         }
         literals.push(await this.#read(size));
       }
@@ -68,7 +68,7 @@ export class Phase86GmailImap {
 
   async examine(mailbox, appPassword) {
     const greeting = (await this.#read()).toString('ascii');
-    if (!/^\* OK /i.test(greeting)) throw Error('phase86-mailbox-greeting-rejected');
+    if (!/^\* OK /i.test(greeting)) throw Error('e2e-oauth2-mailbox-greeting-rejected');
     await this.#command('LOGIN "' + mailbox + '" "' + appPassword + '"');
     const {lines, completion} = await this.#command('EXAMINE INBOX');
     const markers = name => lines.flatMap(line => {
@@ -78,7 +78,7 @@ export class Phase86GmailImap {
     const next = markers('UIDNEXT');
     const validity = markers('UIDVALIDITY');
     if (!/ OK \[READ-ONLY\]/i.test(completion) || next.length !== 1 || validity.length !== 1) {
-      throw Error('phase86-mailbox-selection-rejected');
+      throw Error('e2e-oauth2-mailbox-selection-rejected');
     }
     return {next: Number(next[0]), validity: validity[0]};
   }
@@ -89,14 +89,14 @@ export class Phase86GmailImap {
     const status = state.lines.filter(line => /^\* STATUS /i.test(line));
     if (status.length !== 1 || !new RegExp('^\\* STATUS (?:INBOX|"INBOX") \\(UIDVALIDITY ' +
       validity + '\\)$', 'i').test(status[0])) {
-      throw Error('phase86-mailbox-uidvalidity-changed');
+      throw Error('e2e-oauth2-mailbox-uidvalidity-changed');
     }
     const {lines} = await this.#command('UID SEARCH UID ' + next + ':*');
     const searches = lines.filter(line => /^\* SEARCH(?: |$)/i.test(line));
-    if (searches.length !== 1) throw Error('phase86-mailbox-search-rejected');
+    if (searches.length !== 1) throw Error('e2e-oauth2-mailbox-search-rejected');
     const matches = searches[0].slice(8).trim().split(/ +/).filter(Boolean);
     if (matches.some(value => !uid.test(value) || Number(value) > 0xffffffff)) {
-      throw Error('phase86-mailbox-search-rejected');
+      throw Error('e2e-oauth2-mailbox-search-rejected');
     }
     // IMAP sequence-set ranges include the last UID if their lower end is above it.
     return matches.map(Number).filter(value => value >= next);
@@ -110,7 +110,7 @@ export class Phase86GmailImap {
     const fetches = lines.filter(line => /^\* \d+ FETCH /i.test(line));
     if (literals.length !== 1 || fetches.length !== 1 || !expected.test(fetches[0]) ||
         literals[0].length >= maxMessageBytes) {
-      throw Error('phase86-mailbox-message-rejected');
+      throw Error('e2e-oauth2-mailbox-message-rejected');
     }
     return literals[0].toString('latin1');
   }

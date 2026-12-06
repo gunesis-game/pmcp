@@ -1,4 +1,4 @@
-import {apiRoot, cloudflareResult, mailboxFingerprint, policyEmails} from './phase86-access-api.mjs';
+import {apiRoot, cloudflareResult, mailboxFingerprint, policyEmails} from './access-api.mjs';
 
 const tokenPattern = /^[A-Za-z0-9_-]{20,512}$/;
 const fingerprintPattern = /^[a-f0-9]{64}$/;
@@ -8,13 +8,13 @@ const maxUsers = 1000;
 const maxReads = 16;
 
 // Per-identity S1–S3 boundary for the independent recovery runner
-// (https://github.com/gunesis-game/pmcp/blob/6cf82d4e3ac8f290c3e277d2826b5232cf24e802/docs/records/phase-86-per-identity-revocation-2026-12-05.md).
+// (docs/decisions.md#oauth-revocation-acceptance-s1s6).
 // - identities(): reads the PMCP Allow policy and selects the approved workflow
 //   identity by fingerprint, so no mailbox secret reaches this runner.
 // - sessions(): read-only; fingerprints of active sessions covering PMCP.
 // - revokeWorkflow(): one `revoke_user` call for the workflow identity only.
 // Email addresses, session nonces and provider bodies never leave this class.
-export class Phase86IdentityRevocation {
+export class IdentityRevocation {
   #token;
   #policyToken;
   #appId;
@@ -33,7 +33,7 @@ export class Phase86IdentityRevocation {
         typeof appId !== 'string' || !uuidPattern.test(appId) ||
         typeof workflowFingerprint !== 'string' || !fingerprintPattern.test(workflowFingerprint) ||
         typeof send !== 'function') {
-      throw Error('phase86-identity-configuration-rejected');
+      throw Error('e2e-oauth2-identity-configuration-rejected');
     }
     this.#token = token;
     this.#policyToken = policyToken;
@@ -52,7 +52,7 @@ export class Phase86IdentityRevocation {
   }
 
   #deadline(signal, ms) {
-    if (!(signal instanceof AbortSignal) || signal.aborted) throw Error('phase86-identity-cancelled');
+    if (!(signal instanceof AbortSignal) || signal.aborted) throw Error('e2e-oauth2-identity-cancelled');
     return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
   }
 
@@ -68,7 +68,7 @@ export class Phase86IdentityRevocation {
       this.#others = emails.filter(email => email !== this.#workflow);
       return {workflow:this.#workflowFingerprint, others:this.#others.map(mailboxFingerprint).sort()};
     } catch {
-      throw Error(deadline.aborted ? 'phase86-identity-cancelled' : 'phase86-identity-unavailable');
+      throw Error(deadline.aborted ? 'e2e-oauth2-identity-cancelled' : 'e2e-oauth2-identity-unavailable');
     }
   }
 
@@ -105,12 +105,12 @@ export class Phase86IdentityRevocation {
       }
       return result;
     } catch {
-      throw Error(deadline.aborted ? 'phase86-identity-cancelled' : 'phase86-identity-unavailable');
+      throw Error(deadline.aborted ? 'e2e-oauth2-identity-cancelled' : 'e2e-oauth2-identity-unavailable');
     }
   }
 
   async revokeWorkflow(signal) {
-    if (this.#revoked) throw Error('phase86-identity-attempt-used');
+    if (this.#revoked) throw Error('e2e-oauth2-identity-attempt-used');
     this.#revoked = true;
     const deadline = this.#deadline(signal, 30000);
     try {
@@ -125,6 +125,6 @@ export class Phase86IdentityRevocation {
     } catch {
       // Provider bodies and transport exceptions can contain sensitive data.
     }
-    throw Error(deadline.aborted ? 'phase86-identity-cancelled' : 'phase86-identity-unconfirmed');
+    throw Error(deadline.aborted ? 'e2e-oauth2-identity-cancelled' : 'e2e-oauth2-identity-unconfirmed');
   }
 }

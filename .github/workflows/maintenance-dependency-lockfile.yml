@@ -104,4 +104,5 @@ jobs:
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     permissions:
       actions: write
+      contents: read
     uses: ./.github/workflows/maintenance-workflow-history.yml

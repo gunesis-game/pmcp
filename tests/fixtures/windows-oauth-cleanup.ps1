@@ -10,7 +10,7 @@ function Stop-OwnedProcessTree([Diagnostics.Process]$Process) {
 }
 function Remove-OwnedChromeProfile([string]$Profile) {
     if ([string]::IsNullOrWhiteSpace($Profile) -or
-        [IO.Path]::GetFileName($Profile) -cnotmatch '^pmcp-(synthetic|phase86)-[a-f0-9]{32}$' -or
+        [IO.Path]::GetFileName($Profile) -cnotmatch '^pmcp-(synthetic|e2e-oauth2)-[a-f0-9]{32}$' -or
         [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Profile)).TrimEnd('\') -ine
             [IO.Path]::GetTempPath().TrimEnd('\')) { throw 'Unowned browser profile.' }
     # A failed session creation can leave Chrome running even after

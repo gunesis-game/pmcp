@@ -1,7 +1,7 @@
 import {request} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
-import {oauth, redirect, resource} from '../tests/fixtures/phase86-client-wire.mjs';
-import {Phase86GmailPin} from './phase86-gmail-pin.mjs';
+import {oauth, redirect, resource} from '../../tests/fixtures/e2e-oauth2/client-wire.mjs';
+import {GmailPin} from './gmail-pin.mjs';
 
 const maxDriverResponse = 32 * 1024;
 // WebDriver error codes reported as fixed labels; anything else is 'other'.
@@ -170,7 +170,7 @@ function driverCommand(port, session, path, body, signal) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const failed = (kind = 'transport') => {
-      const error = Error('phase86-browser-command-failed');
+      const error = Error('e2e-oauth2-browser-command-failed');
       error.driverError = kind;
       reject(error);
     };
@@ -211,7 +211,7 @@ function driverCommand(port, session, path, body, signal) {
   });
 }
 
-export class Phase86ChromeDriverPin {
+export class ChromeDriverPin {
   #command;
   #authorization;
   #done;
@@ -228,7 +228,7 @@ export class Phase86ChromeDriverPin {
         typeof session !== 'string' || !/^[a-f0-9]{32}$/.test(session) ||
         (syntheticOrigin !== undefined &&
           (!/^http:\/\/127\.0\.0\.1:[1-9]\d{3,4}$/.test(syntheticOrigin) || typeof requestPin !== 'function'))) {
-      throw Error('phase86-browser-configuration-rejected');
+      throw Error('e2e-oauth2-browser-configuration-rejected');
     }
     this.#command = (path, body, signal) => driverCommand(port, session, path, body, signal);
     this.#authorization = new URL(syntheticOrigin ? '/cdn-cgi/access/oauth/authorization' : oauth + 'authorization',
@@ -239,7 +239,7 @@ export class Phase86ChromeDriverPin {
     // Managed OAuth then shows its consent screen on the application domain (run 47580862795).
     this.#accessConsent = syntheticOrigin ? null : new URL('/cdn-cgi/access/oauth/consent', resourceOrigin);
     this.#correlate = syntheticOrigin === undefined;
-    this.#requestPin = syntheticOrigin ? requestPin : input => new Phase86GmailPin().request(input);
+    this.#requestPin = syntheticOrigin ? requestPin : input => new GmailPin().request(input);
   }
 
   async #form(selector, value, signal, readNonce = false, expectedNonce = null) {
@@ -271,7 +271,7 @@ export class Phase86ChromeDriverPin {
         } else {
           report?.(status === 'wrong-page' ? 'pin-form-page-rejected' : 'pin-form-rejected');
         }
-        throw Error('phase86-browser-form-rejected');
+        throw Error('e2e-oauth2-browser-form-rejected');
       }
       try {
         await delay(100, undefined, {signal:ready});
@@ -291,19 +291,19 @@ export class Phase86ChromeDriverPin {
     }
     if (outcome !== 'submitted') {
       report?.('pin-submit-form-rejected');
-      throw Error('phase86-browser-submission-rejected');
+      throw Error('e2e-oauth2-browser-submission-rejected');
     }
   }
 
   async authorize(url, mailboxConfiguration, signal, report) {
-    if (this.#used || !(signal instanceof AbortSignal)) throw Error('phase86-browser-authorization-rejected');
+    if (this.#used || !(signal instanceof AbortSignal)) throw Error('e2e-oauth2-browser-authorization-rejected');
     this.#used = true;
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(170000)]);
     try {
       const target = new URL(url);
       if (target.origin !== this.#authorization.origin || target.pathname !== this.#authorization.pathname ||
           target.username || target.password || !target.search || target.hash) {
-        throw Error('phase86-browser-url-rejected');
+        throw Error('e2e-oauth2-browser-url-rejected');
       }
       await this.#command('/url', {url: target.href}, deadline);
       report?.('authorization-page-opened');
@@ -341,11 +341,11 @@ export class Phase86ChromeDriverPin {
           }
           if (this.#correlate) {
             report?.('pin-request-nonce-unavailable');
-            throw Error('phase86-pin-request-nonce-unavailable');
+            throw Error('e2e-oauth2-pin-request-nonce-unavailable');
           }
         },
       });
-      if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('phase86-browser-pin-rejected');
+      if (typeof received !== 'string' || !/^\d{6}$/.test(received)) throw Error('e2e-oauth2-browser-pin-rejected');
       report?.('matching-pin-parsed');
       if (this.#correlate) report?.('pin-email-request-matched');
       await this.#submit(pin, received, deadline, report, expectedNonce);
@@ -374,7 +374,7 @@ export class Phase86ChromeDriverPin {
               /^\/cdn-cgi\/access\/login(?:\/|$)/.test(current.pathname)) {
             // The reopened authorization must use the existing Access session; never request a second PIN.
             report?.('authorization-reopen-login-required');
-            throw Error('phase86-browser-reopen-rejected');
+            throw Error('e2e-oauth2-browser-reopen-rejected');
           }
           if (consentPages && !consentApproved) {
             let consent = await this.#command('/execute/sync',
@@ -395,7 +395,7 @@ export class Phase86ChromeDriverPin {
             if (consentRejections.has(state)) {
               describe();
               report?.('consent-rejected-' + state);
-              throw Error('phase86-browser-consent-rejected');
+              throw Error('e2e-oauth2-browser-consent-rejected');
             }
             if (state === 'ready') {
               describe();
@@ -405,7 +405,7 @@ export class Phase86ChromeDriverPin {
               committing = false;
               if (consent?.state !== 'submitted') {
                 report?.('consent-submit-rejected');
-                throw Error('phase86-browser-consent-rejected');
+                throw Error('e2e-oauth2-browser-consent-rejected');
               }
               consentApproved = true;
               approvedHref = current.href;
@@ -417,7 +417,7 @@ export class Phase86ChromeDriverPin {
               describe();
               if (reopened) {
                 report?.('authorization-reopen-rejected');
-                throw Error('phase86-browser-reopen-rejected');
+                throw Error('e2e-oauth2-browser-reopen-rejected');
               }
               reopened = true;
               report?.('authorization-reopened');
@@ -436,16 +436,16 @@ export class Phase86ChromeDriverPin {
               {script:consentScript, args:[consentPages, resourceHost, false]}, deadline);
             if (again?.state === 'ready') {
               report?.('consent-repeated');
-              throw Error('phase86-browser-consent-repeated');
+              throw Error('e2e-oauth2-browser-consent-repeated');
             }
           }
         } catch (error) {
-          if (/^phase86-browser-(?:consent|reopen)-/.test(error?.message)) throw error;
+          if (/^e2e-oauth2-browser-(?:consent|reopen)-/.test(error?.message)) throw error;
           if (deadline.aborted) {
             report?.('pin-redirect-deadline-exceeded');
             throw error;
           }
-          const kind = error?.message === 'phase86-browser-command-failed' ? error.driverError : undefined;
+          const kind = error?.message === 'e2e-oauth2-browser-command-failed' ? error.driverError : undefined;
           if (kind && !driverErrorsSeen.has(kind)) {
             driverErrorsSeen.add(kind);
             report?.('pin-redirect-driver-' + kind);
@@ -485,7 +485,7 @@ export class Phase86ChromeDriverPin {
             report?.(current.origin === this.#done.origin
               ? 'pin-redirect-unexpected-loopback-path' : 'pin-redirect-unexpected-origin');
             if (current.origin !== this.#done.origin) report?.(unexpectedRedirectLabel(current));
-            throw Error('phase86-browser-callback-rejected');
+            throw Error('e2e-oauth2-browser-callback-rejected');
           }
           if (!callbackObserved) report?.('pin-redirect-loopback-callback-observed');
           callbackObserved = true;
@@ -497,9 +497,9 @@ export class Phase86ChromeDriverPin {
           throw error;
         }
       }
-      throw Error('phase86-browser-callback-rejected');
+      throw Error('e2e-oauth2-browser-callback-rejected');
     } catch {
-      throw Error(deadline.aborted ? 'phase86-browser-deadline-exceeded' : 'phase86-browser-authorization-failed');
+      throw Error(deadline.aborted ? 'e2e-oauth2-browser-deadline-exceeded' : 'e2e-oauth2-browser-authorization-failed');
     }
   }
 
@@ -508,7 +508,7 @@ export class Phase86ChromeDriverPin {
   // claim check. The token is returned in memory only and never reported.
   async readAccessToken(signal, report) {
     if (!this.#completed || this.#tokenRead || !(signal instanceof AbortSignal)) {
-      throw Error('phase86-browser-assertion-rejected');
+      throw Error('e2e-oauth2-browser-assertion-rejected');
     }
     this.#tokenRead = true;
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
@@ -532,7 +532,7 @@ export class Phase86ChromeDriverPin {
       return Buffer.from(cookie.value, 'ascii');
     } catch {
       report?.(deadline.aborted ? 'assertion-deadline-exceeded' : stage);
-      throw Error('phase86-browser-assertion-unavailable');
+      throw Error('e2e-oauth2-browser-assertion-unavailable');
     }
   }
 }

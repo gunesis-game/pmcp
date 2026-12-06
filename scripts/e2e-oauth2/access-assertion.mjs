@@ -1,6 +1,6 @@
 import {createPublicKey, verify} from 'node:crypto';
-import {mailboxFingerprint, workflowMailboxFingerprint} from './phase86-access-api.mjs';
-import {issuer} from '../tests/fixtures/phase86-client-wire.mjs';
+import {mailboxFingerprint, workflowMailboxFingerprint} from './access-api.mjs';
+import {issuer} from '../../tests/fixtures/e2e-oauth2/client-wire.mjs';
 
 // Stage 3 (#5): confirm the Access application token the workflow identity's
 // sign-in produced carries the Gmail email claim the Worker requires

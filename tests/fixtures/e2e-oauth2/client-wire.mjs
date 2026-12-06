@@ -1,7 +1,7 @@
-// e2e-oauth2 request contract (formerly Phase 86). Transport and timing are
+// e2e-oauth2 request contract. Transport and timing are
 // injected; the endpoints are the stage's (scripts/e2e-oauth2/stage.mjs).
-import {classifyAccess, classifyCalls, classifyRefresh} from './phase86-provenance.mjs';
-import {stage} from '../../scripts/e2e-oauth2/stage.mjs';
+import {classifyAccess, classifyCalls, classifyRefresh} from './provenance.mjs';
+import {stage} from '../../../scripts/e2e-oauth2/stage.mjs';
 
 export const issuer = stage.issuer;
 export const oauth = stage.oauth;
@@ -20,7 +20,7 @@ const markedResponse = (response, status) => response?.status === status && resp
 export const mcpRequestHeaders = Object.freeze({'Content-Type':'application/json',
   Accept:'application/json, text/event-stream', 'MCP-Protocol-Version':'2025-11-25'});
 
-export function phase86Client(send) {
+export function oauthClient(send) {
   let clientId, authorizationBuilt = false, registered = false, exchanged = false, issued = false, refreshed = false;
 
   function post(url, type, body, signal, authorization) {

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign} from 'node:crypto';
 import {test} from 'node:test';
-import {certs, checkAccessAssertion, readAccessCerts} from '../../scripts/phase86-access-assertion.mjs';
+import {certs, checkAccessAssertion, readAccessCerts} from '../../scripts/e2e-oauth2/access-assertion.mjs';
 const audience = 'f'.repeat(64);
-import {mailboxFingerprint} from '../../scripts/phase86-access-api.mjs';
-import {issuer} from '../fixtures/phase86-client-wire.mjs';
+import {mailboxFingerprint} from '../../scripts/e2e-oauth2/access-api.mjs';
+import {issuer} from '../fixtures/e2e-oauth2/client-wire.mjs';
 
 const {publicKey, privateKey} = generateKeyPairSync('rsa', {modulusLength:2048});
 const other = generateKeyPairSync('rsa', {modulusLength:2048});
 const jwk = {...publicKey.export({format:'jwk'}), kid:'fixture-kid', alg:'RS256', use:'sig'};
 const keys = [jwk];
-const email = 'phase86.fixture@gmail.com';
+const email = 'e2e.fixture@gmail.com';
 const fingerprint = mailboxFingerprint(email);
 const now = 1_800_000_000;
 const claims = {iss:issuer, aud:[audience], type:'app', sub:'fixture-subject', email, iat:now - 60, exp:now + 3600};

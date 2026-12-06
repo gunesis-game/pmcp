@@ -26,9 +26,12 @@ import {cloudflare, loadConfig, requireToken} from './cloudflare-api.mjs';
 //   bot-fight off|on              Bot Fight Mode is a temporary setting: off only for
 //                                 the smoke check, back on in an always() step, the
 //                                 final job, or the sweeper's cloudflare-config restore
-// Worker settings come from wrangler.json (the build's own config); the stage
-// replaces the values that differ per stage. Turso tokens come from the
-// environment and are sent only as secret bindings.
+// wrangler.json holds only what every stage shares: the entry, compatibility,
+// observability and the database allowances. The stage values (resource URL,
+// database, Access application) come from cicd/cloudflare.json and the stage's
+// Access application; workers.dev, previews and the custom domain are set by
+// the deploy below. Turso tokens come from the environment and are sent only
+// as secret bindings.
 
 const contentTypes = {'.js': 'application/javascript+module', '.mjs': 'application/javascript+module', '.wasm': 'application/wasm'};
 const skipped = new Set(['.map', '.md']);
@@ -64,7 +67,7 @@ export function workerMetadata(config, wrangler, stage, {audience, issuer, main,
     TURSO_DATABASE_URL: settings.database,
     PMCP_ACCESS_AUDIENCE: audience,
     PMCP_ACCESS_ISSUER: issuer};
-  for (const name of stageVars) if (!(name in wrangler.vars)) throw Error(`wrangler.json has no var ${name}`);
+  for (const name of stageVars) if (name in (wrangler.vars ?? {})) throw Error(`${name} is set per stage; remove it from wrangler.json`);
   for (const name of secretNames) {
     if (typeof secrets[name] !== 'string' || !secrets[name]) throw Error(`${name} is missing`);
     if (name in vars) throw Error(`${name} must not be a plain var`);

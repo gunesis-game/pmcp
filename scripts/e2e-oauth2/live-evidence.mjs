@@ -1,8 +1,7 @@
 import {pathToFileURL} from 'node:url';
-import {failureCodes} from '../tests/fixtures/phase86-controller.mjs';
+import {failureCodes} from '../../tests/fixtures/e2e-oauth2/controller.mjs';
 
-// S6 reduced evidence (records: phase-86-89-oauth-revocation.md, S6 reduced
-// evidence record; phase-86-per-identity-revocation-2026-12-05.md, S6).
+// S6 reduced evidence (docs/decisions.md#oauth-revocation-acceptance-s1s6).
 // The repository is public, so every field is an allowlisted value: fixed
 // words, hex fingerprints, numbers, timestamps. No address, credential,
 // header, IP, raw configuration or provider text can pass. Unknown or
@@ -17,7 +16,7 @@ const pick = (value, allowed, otherwise) => allowed.includes(value) ? value : ot
 const seconds = value => Number.isFinite(value) && value >= 0 && value < 3600 ? Math.round(value * 1000) / 1000 : null;
 const iso = value => Number.isSafeInteger(value) && value > 0 ? new Date(value).toISOString() : null;
 
-// Windows controller: executePhase86's result, the configuration digests read
+// Windows controller: executeOAuthRun's result, the configuration digests read
 // before sign-in and after the run, and the clock offset. Returns compact JSON.
 export function controllerEvidence({result, before, after, clockOffset}) {
   const e = result?.evidence ?? {};
@@ -83,7 +82,7 @@ const othersCount = text => {
 export function liveNote({sha, run, attempt, mode = 'normal', controller, recovery = {}, drill}) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^[1-9]\d{0,19}$/.test(run ?? '') || !/^[1-9]\d{0,2}$/.test(attempt ?? '') ||
       !['normal', 's2-drill'].includes(mode)) {
-    throw Error('phase86-live-note-rejected');
+    throw Error('e2e-oauth2-live-note-rejected');
   }
   let c;
   try {
@@ -189,7 +188,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         s2:e.PMCP_E2E_S2, s2Before:e.PMCP_E2E_S2_BEFORE, digestBefore:e.PMCP_E2E_DIGEST_BEFORE, digestAfter:e.PMCP_E2E_DIGEST_AFTER,
       }, drill:e.PMCP_E2E_MODE === 's2-drill' ? 'ambiguous-issuance' : ''}));
   } catch {
-    console.error('phase86-live-note-rejected');
+    console.error('e2e-oauth2-live-note-rejected');
     process.exitCode = 1;
   }
 }

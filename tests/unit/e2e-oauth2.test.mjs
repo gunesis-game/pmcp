@@ -154,9 +154,9 @@ test('arming waits out the revocation bound before any Cloudflare call', async (
 test('the controller asks for the sign-in preflight first, the exchange preflight second, nothing after', async () => {
   const asked = [];
   const channel = {request:async (kind, ms) => { asked.push([kind, ms]); return true; }};
-  const local = {RUNNER_OS:'Windows', PMCP_PHASE86_GMAIL_ADDRESS:stage.testIdentity, PMCP_PHASE86_GMAIL_APP_PASSWORD:'abcdabcdabcdabcd'};
+  const local = {RUNNER_OS:'Windows', PMCP_E2E_GMAIL_ADDRESS:stage.testIdentity, PMCP_E2E_GMAIL_APP_PASSWORD:'abcdabcdabcdabcd'};
   const io = boundaries({env:local, run:runOf(env, 'normal'), audience:'a'.repeat(64), channel, browser:{}});
-  assert.ok(!Object.hasOwn(local, 'PMCP_PHASE86_GMAIL_APP_PASSWORD'));
+  assert.ok(!Object.hasOwn(local, 'PMCP_E2E_GMAIL_APP_PASSWORD'));
   assert.equal(await io.preflight({}), true);
   assert.equal(await io.preflight({}), true);
   assert.equal(await io.preflight({}), false);

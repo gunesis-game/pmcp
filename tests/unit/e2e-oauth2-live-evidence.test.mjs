@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {controllerEvidence, liveNote} from '../../scripts/phase86-live-evidence.mjs';
+import {controllerEvidence, liveNote} from '../../scripts/e2e-oauth2/live-evidence.mjs';
 
 const sha = 'a'.repeat(40);
 const digest = 'd'.repeat(64);
@@ -89,7 +89,7 @@ test('S2 is observed only when an ambiguous issuance was cleared by the recovery
 
 test('free text from a boundary, a client or a tampered output never reaches the note', () => {
   const result = passing();
-  result.client.clientId = 'phase86.fixture@gmail.com';
+  result.client.clientId = 'e2e.fixture@gmail.com';
   result.evidence.outcome = 'failed';
   result.evidence.failure = 'Bearer secret-token';
   result.evidence.baseline = '<script>';
@@ -124,6 +124,6 @@ test('a missing or failed run is recorded with fixed placeholders and no criteri
   const late = passing();
   late.evidence.probes = late.evidence.probes.map(p => ({...p, result:p.offset < 90 ? 'worker-admitted' : 'access-rejected'}));
   assert.ok(liveNote({sha, run:'9', attempt:'1', controller:controllerEvidence({result:late})}).includes('S4: not-observed'));
-  assert.throws(() => liveNote({sha, run:'9', attempt:'0', controller:''}), {message:'phase86-live-note-rejected'});
-  assert.throws(() => liveNote({sha:'main', run:'9', attempt:'1', controller:''}), {message:'phase86-live-note-rejected'});
+  assert.throws(() => liveNote({sha, run:'9', attempt:'0', controller:''}), {message:'e2e-oauth2-live-note-rejected'});
+  assert.throws(() => liveNote({sha:'main', run:'9', attempt:'1', controller:''}), {message:'e2e-oauth2-live-note-rejected'});
 });

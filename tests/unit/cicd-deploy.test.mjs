@@ -31,7 +31,9 @@ test('stage values replace the build config, secrets are secret bindings only', 
   assert.equal(plain.PMCP_ACCESS_AUDIENCE, 'aud-rc');
   assert.equal(plain.PMCP_ACCESS_ISSUER, 'https://team.cloudflareaccess.com');
   for (const name of Object.keys(wrangler.vars)) assert.ok(name in plain, name);
-  for (const name of stageVars) assert.ok(name in wrangler.vars, name);
+  for (const name of stageVars) assert.ok(!(name in wrangler.vars), name);
+  const stale = {...wrangler, vars: {...wrangler.vars, TURSO_DATABASE_URL: config.stages.production.database}};
+  assert.throws(() => workerMetadata(config, stale, 'rc', access), /set per stage/);
   assert.deepEqual(metadata.bindings.filter(b => b.type === 'secret_text').map(b => b.name), secretNames);
   assert.ok(!secretNames.some(name => name in plain));
   assert.equal(metadata.main_module, 'worker.js');

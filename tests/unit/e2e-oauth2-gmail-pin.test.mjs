@@ -2,9 +2,9 @@ import {createHash} from 'node:crypto';
 import {Duplex} from 'node:stream';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {Phase86GmailPin} from '../../scripts/phase86-gmail-pin.mjs';
+import {GmailPin} from '../../scripts/e2e-oauth2/gmail-pin.mjs';
 
-const mailbox = 'phase86.fixture@gmail.com';
+const mailbox = 'e2e.fixture@gmail.com';
 const appPassword = 'aaaa bbbb cccc dddd';
 const mailboxFingerprint = createHash('sha256').update(mailbox).digest('hex');
 const subject = 'Cloudflare Access login code for pmcp.example.test';
@@ -73,7 +73,7 @@ function harness({messages = new Map([[50, () => message()]]), searches = ['49 5
           let reply = '';
           let status = 'OK';
           if (command === 'LOGIN') {
-            assert.match(wire, /^P1 LOGIN "phase86\.fixture@gmail\.com" "aaaabbbbccccdddd"$/);
+            assert.match(wire, /^P1 LOGIN "e2e\.fixture@gmail\.com" "aaaabbbbccccdddd"$/);
             status = login;
           } else if (command === 'EXAMINE') {
             reply = '* OK [UIDVALIDITY 7] Stable\r\n* OK [UIDNEXT 50] Predicted\r\n';
@@ -110,7 +110,7 @@ function harness({messages = new Map([[50, () => message()]]), searches = ['49 5
 }
 
 async function run(fixture) {
-  return new Phase86GmailPin().request(fixture.args, fixture.options);
+  return new GmailPin().request(fixture.args, fixture.options);
 }
 
 test('selects mailbox read-only, requests once after the watermark, and never fetches older UIDs', async () => {
@@ -142,7 +142,7 @@ test('rejects multiple matching emails and distinct PINs within one authenticate
     messages: new Map([[50, () => message()], [51, () => message()]])});
   const multiple = harness({messages: new Map([[50, () => message({code: pin + '\r\n111111'})]])});
   for (const fixture of [duplicate, multiple]) {
-    await assert.rejects(run(fixture), {message: 'phase86-mailbox-authentication-failed'});
+    await assert.rejects(run(fixture), {message: 'e2e-oauth2-mailbox-authentication-failed'});
     assert.equal(fixture.closed, true);
     assert.equal(fixture.requests, 1);
   }
@@ -151,14 +151,14 @@ test('rejects multiple matching emails and distinct PINs within one authenticate
 test('rejects the wrong mailbox fingerprint without opening a connection', async () => {
   const fixture = harness();
   fixture.args.mailboxFingerprint = '0'.repeat(64);
-  await assert.rejects(run(fixture), {message: 'phase86-mailbox-configuration-rejected'});
+  await assert.rejects(run(fixture), {message: 'e2e-oauth2-mailbox-configuration-rejected'});
   assert.equal(fixture.closed, undefined);
   assert.equal(fixture.requests, 0);
 });
 
 test('rejects changed UIDVALIDITY before searching and does not request a replacement code', async () => {
   const fixture = harness({validity: '8'});
-  await assert.rejects(run(fixture), {message: 'phase86-mailbox-authentication-failed'});
+  await assert.rejects(run(fixture), {message: 'e2e-oauth2-mailbox-authentication-failed'});
   assert.equal(fixture.requests, 1);
   assert.equal(fixture.commands.some(command => command.includes('SEARCH')), false);
   assert.equal(fixture.closed, true);
@@ -166,19 +166,19 @@ test('rejects changed UIDVALIDITY before searching and does not request a replac
 
 test('does not request a PIN when login fails and drops secrets from errors', async () => {
   const rejected = harness({login: 'NO ' + appPassword});
-  await assert.rejects(run(rejected), {message: 'phase86-mailbox-authentication-failed'});
+  await assert.rejects(run(rejected), {message: 'e2e-oauth2-mailbox-authentication-failed'});
   assert.equal(rejected.requests, 0);
   assert.equal(rejected.closed, true);
 
   const browser = harness({request: () => { throw Error(pin); }});
-  await assert.rejects(run(browser), {message: 'phase86-mailbox-authentication-failed'});
+  await assert.rejects(run(browser), {message: 'e2e-oauth2-mailbox-authentication-failed'});
   assert.equal(browser.closed, true);
 });
 
 test('cancellation interrupts a stalled IMAP response and closes the connection', async () => {
   const fixture = harness({block: true,
     onSearch: controller => setImmediate(() => controller.abort(Error(appPassword)))});
-  await assert.rejects(run(fixture), {message: 'phase86-mailbox-deadline-exceeded'});
+  await assert.rejects(run(fixture), {message: 'e2e-oauth2-mailbox-deadline-exceeded'});
   assert.equal(fixture.requests, 1);
   assert.equal(fixture.closed, true);
 });
@@ -188,7 +188,7 @@ test('the deadline bounds a stalled browser request', async () => {
   fixture.options.timeoutMs = 250;
   const holdLoop = setTimeout(() => {}, 1000);
   try {
-    await assert.rejects(run(fixture), {message: 'phase86-mailbox-deadline-exceeded'});
+    await assert.rejects(run(fixture), {message: 'e2e-oauth2-mailbox-deadline-exceeded'});
     assert.equal(fixture.requests, 1);
     assert.equal(fixture.closed, true);
   } finally {
@@ -209,5 +209,5 @@ test('matches the browser nonce and code before picking an email', async () => {
     await submit(...args);
     return 'current-request';
   };
-  assert.equal(await new Phase86GmailPin().request(fixture.args, fixture.options), pin);
+  assert.equal(await new GmailPin().request(fixture.args, fixture.options), pin);
 });

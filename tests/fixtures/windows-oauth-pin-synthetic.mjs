@@ -1,13 +1,13 @@
 // Invoked within the existing PowerShell-owned synthetic ChromeDriver session.
 import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
-import {Phase86ChromeDriverPin} from '../../scripts/phase86-chromedriver-pin.mjs';
+import {ChromeDriverPin} from '../../scripts/e2e-oauth2/chromedriver-pin.mjs';
 
-const mailbox = 'phase86.fixture@gmail.com';
+const mailbox = 'e2e.fixture@gmail.com';
 const code = '102938';
 const signIn = '/cdn-cgi/access/login/pmcp-fixture';
 const verify = '/cdn-cgi/access/verify-code/pmcp-fixture';
-const authorization = '/cdn-cgi/access/oauth/authorization?fixture=phase86';
+const authorization = '/cdn-cgi/access/oauth/authorization?fixture=e2e-oauth2';
 let sent = 0;
 let verified = 0;
 let clean = 0;
@@ -76,18 +76,18 @@ try {
     },
   };
   const controller = AbortSignal.timeout(30000);
-  const good = new Phase86ChromeDriverPin(options);
+  const good = new ChromeDriverPin(options);
   await good.authorize(origin + authorization, {}, controller);
   assert.equal(sent, 1);
   assert.equal(verified, 1);
   assert.equal(clean, 1);
   await assert.rejects(good.authorize(origin + authorization, {}, controller),
-    {message:'phase86-browser-authorization-rejected'});
+    {message:'e2e-oauth2-browser-authorization-rejected'});
   for (const stage of ['email', 'pin']) {
     unsafeStage = stage;
-    const rejected = new Phase86ChromeDriverPin(options);
+    const rejected = new ChromeDriverPin(options);
     await assert.rejects(rejected.authorize(origin + authorization, {}, controller),
-      {message:'phase86-browser-authorization-failed'});
+      {message:'e2e-oauth2-browser-authorization-failed'});
     assert.equal(sent, stage === 'email' ? 1 : 2);
     assert.equal(verified, 1);
     assert.equal(clean, 1);

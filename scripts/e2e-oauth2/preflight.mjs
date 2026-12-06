@@ -1,11 +1,10 @@
 import {createHash} from 'node:crypto';
 import {applicationView, desiredApplication, differences} from '../cicd/cloudflare-config.mjs';
 import {qualifiedCiNote} from '../ci/evidence-note.mjs';
-import {policyEmails} from '../phase86-access-api.mjs';
+import {policyEmails} from './access-api.mjs';
 
 // e2e-oauth2 preflight (#24 step 5), served by the recovery job before sign-in
-// and before the code exchange. Replaces the operator-approved Phase 86
-// snapshot: the expected state is cicd/cloudflare.json, the test identity and
+// and before the code exchange. The expected state is cicd/cloudflare.json, the test identity and
 // the commit under test (tests are the approval). Only fixed check names leave
 // this module; addresses and provider bodies stay inside.
 
