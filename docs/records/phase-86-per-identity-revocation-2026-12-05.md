@@ -143,3 +143,13 @@ This qualifies `signin` for [#20](https://github.com/gunesis-game/pmcp/issues/20
 **Whole-runner loss.** A `runner_loss` workflow input (`signin` only) ends a passing run by turning Bot Fight Mode back on and shutting the Windows runner down (`Stop-Computer -Force`) instead of marking clean completion. The workflow identity's Access session is still active, so the independent recovery job must find the controller unconfirmed and run its existing revocation: `revoke_user` for the workflow identity, then no session after the documented bound, with app-wide containment as fallback. In `signin` mode the recovery job's request steps no longer wait for a request (a `signin` run never sends one) and cannot time out during the longer run. The recovery job now also restores Bot Fight Mode after the controller ends, using the same zone token in the same protected environment, which closes the residual risk recorded in the [Bot Fight Mode decision](#bot-fight-mode-during-phase-86-sign-in--2026-12-06) for a lost runner.
 
 Each Stage 3 run still needs its own approval on [#5](https://github.com/gunesis-game/pmcp/issues/5). This changes no acceptance requirement and does not enable `live`.
+
+## Stage 3 signin run without the drill — 2026-12-06
+
+**Run.** [47588567504](https://github.com/gunesis-game/pmcp/actions/runs/47588567504), attempt 1, `signin` on `06895f7` with `runner_loss` false, approved and dispatched by the operator. Every job passed.
+
+**Shown (fixed labels only).** After the same sign-in and consent sequence as the [first passing run](#first-passing-signin-run--2026-12-06), the controller read the browser's Access application token and it passed every Worker rule (`assertion-email-claim-gmail`): signed by the team domain, PMCP audience, type `app`, unexpired, with the workflow identity's Gmail `email` claim. It then dispatched the live schedule (seven dispatches over 180 s) with every dispatch within 250 ms of its target and the worst under 50 ms (`dispatch-timing-within-250ms`, `dispatch-max-lateness-under-50ms`). Browser cleanup passed, the controller marked clean completion, both Bot Fight Mode restores reported it on, and recovery stood down without revoking.
+
+**Not shown.** Recovery after deliberate whole-runner loss: the drill input was not set. Stage 3 still needs one approved `signin` run with `runner_loss` ticked.
+
+**State after the run.** Bot Fight Mode on; two active Access sign-in sessions for the workflow identity (this run's and the previous run's), neither an OAuth grant. The drill's recovery revocation removes every session of that identity.
