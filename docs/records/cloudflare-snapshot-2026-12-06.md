@@ -1,0 +1,148 @@
+# Cloudflare configuration snapshot before the clean slate (2026-12-06)
+
+> [Docs map](../README.md) · [Decision register](../decisions.md) · [Records index](README.md)
+
+Append-only. The complete PMCP Cloudflare configuration as read through the Cloudflare connector on 2026-12-06, before the cleanup for [#24](https://github.com/gunesis-game/pmcp/issues/24). The `cloudflare-config` and `deploy` workflows recreate PMCP from this record. Volatile fields (timestamps, sync status, versions) are left out. No secret values are recorded; secret names only.
+
+## Snapshot — 2026-12-06
+
+**Context.** The operator directed: "You need to use the Cloudflare MCP, to cleanup Cloudflare, but before you do you need to look at CloudFlare first get the Configuration out and documented for #24 because it is going to need it again for the GitHub workflow that will set it up again. Once that is done you can start cleaning up Cloudflare so we have a clean slate". On publishing addresses in the public repository the operator said: "Yes, gunesis.game@gmail.com is master."
+
+### Account and zone
+
+| Item | Value |
+| --- | --- |
+| Account ID | `2c1e8817191be535196115848daf074b` |
+| Zone | `gunesis.net`, ID `81784ec15ea2fd442f7cf18b701be095` |
+| workers.dev subdomain | `gunesis-game` (PMCP does not use workers.dev) |
+| Unrelated, never touched | Worker `pulsyflux-queue` with custom domain `gunesis.net` (apex AAAA `100::`), and its Workers Builds token `pulsyflux-queue build token` |
+
+### Bot Management (zone, permanent)
+
+Bot Fight Mode on (`fight_mode: true`), `enable_js: true`, `crawler_protection: enabled`; `ai_bots_protection`, `content_bots_protection`, `ai_training`, `ai_search`, `ai_user` disabled; every `ai_agents` entry disabled; `is_robots_txt_managed: false`, `cf_robots_variant: policy_only`, `bot_preference_sync_enabled: false`. Bot Fight Mode off during E2E sign-in is a temporary setting.
+
+### Access organization and identity providers (account, permanent; kept)
+
+```json
+{
+  "organization": {
+    "auth_domain": "black-surf-581c.cloudflareaccess.com",
+    "name": "black-surf-581c.cloudflareaccess.com",
+    "allow_authenticate_via_warp": false,
+    "warp_auth_non_browser_401": false,
+    "cache_device_posture": true,
+    "disable_end_user_app_creation": false,
+    "deny_unmatched_requests": false,
+    "strict_service_token_auth": true,
+    "service_token_inactivity": { "enabled": false },
+    "trusted_accounts": []
+  },
+  "identity_providers": [
+    { "id": "1b67510e-b05e-4ed2-9441-f73c2ff63163", "type": "onetimepin", "name": "One-time PIN" },
+    { "id": "1328431c-9479-43ca-8853-d78e77229ef0", "type": "cloudflare", "name": "", "config": { "restrict_to_account_members": true } }
+  ],
+  "groups": [],
+  "service_tokens": []
+}
+```
+
+The Access issuer used by the Worker is `https://black-surf-581c.cloudflareaccess.com`.
+
+### Access Allow policy "PMCP Access" (reusable)
+
+```json
+{
+  "id": "33b965dd-fdbf-4578-aef3-148f65f652f6",
+  "name": "PMCP Access",
+  "decision": "allow",
+  "reusable": true,
+  "include": [
+    { "email": { "email": "gunesis.game.pmcp@gmail.com" } },
+    { "email": { "email": "gunesis.game@gmail.com" } }
+  ],
+  "exclude": [],
+  "require": []
+}
+```
+
+`gunesis.game@gmail.com` is the operator ("master") and is a permanent member. `gunesis.game.pmcp@gmail.com` is the test identity; under [#24](cicd-pipelines-2026-12-06.md#test-gmail-address-in-the-policy-only-during-e2e--2026-12-06) it is temporary, admitted only while E2E runs against the release candidate.
+
+### Access application "PMCP" (Managed OAuth)
+
+```json
+{
+  "id": "39aed661-78a9-4f2f-a85c-52d46b12dfc3",
+  "type": "mcp",
+  "name": "PMCP",
+  "aud": "fc9642664e653cb483db0b6c5dcb4343007d1fcec7a359fc9a7d24b7812b91bc",
+  "self_hosted_domains": ["pmcp.gunesis.net"],
+  "destinations": [
+    { "type": "via_mcp_server_portal", "mcp_server_id": "pmcp" },
+    { "type": "public", "uri": "pmcp.gunesis.net" }
+  ],
+  "allowed_idps": ["1b67510e-b05e-4ed2-9441-f73c2ff63163"],
+  "auto_redirect_to_identity": false,
+  "tags": [],
+  "cors_headers": { "allow_all_headers": true, "allow_all_methods": true, "allow_all_origins": true },
+  "policies": [{ "id": "33b965dd-fdbf-4578-aef3-148f65f652f6", "precedence": 1 }],
+  "session_duration": "24h",
+  "enable_binding_cookie": false,
+  "http_only_cookie_attribute": true,
+  "options_preflight_bypass": false,
+  "eager_redirect_cookie_setting": true,
+  "oauth_configuration": {
+    "enabled": true,
+    "dynamic_client_registration": {
+      "enabled": true,
+      "allowed_uris": [
+        "https://dash.cloudflare.com/2c1e8817191be535196115848daf074b/one/access-controls/ai-controls/mcp-server/oauth-callback/pmcp",
+        "https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback",
+        "http://127.0.0.1:53635/pmcp-oauth/callback"
+      ],
+      "allow_any_on_localhost": false,
+      "allow_any_on_loopback": false
+    }
+  }
+}
+```
+
+The `aud` is generated by Cloudflare when the application is created; a recreated application gets a new one, which `deploy` must read from the live application and give the Worker as `PMCP_ACCESS_AUDIENCE`. The loopback callback is the one the live OAuth workflow used. The dashboard callback contains the MCP server ID.
+
+### MCP server "pmcp" (Access AI controls)
+
+```json
+{
+  "id": "pmcp",
+  "name": "PMCP",
+  "description": "Content-Addressable Knowledge and Rules MCP Server",
+  "hostname": "https://pmcp.gunesis.net/mcp",
+  "auth_type": "oauth",
+  "secure_web_gateway": false,
+  "is_shared_oauth_callback_enabled": true
+}
+```
+
+At snapshot time its status was `stale` ("needs_reauth"), last successful sync 2026-12-02. No MCP portals existed.
+
+### Worker "pmcp"
+
+- Custom domain `pmcp.gunesis.net` (domain ID `b5af3faa294f04821edfa5a5cf84707e4f2036a4`, environment `production`, previews off). Its DNS record (AAAA `100::`, proxied) is created and removed by Cloudflare with the domain. No Worker routes.
+- `workers_dev: false`, `preview_urls: false`; script workers.dev subdomain disabled.
+- Compatibility date `2026-11-16`, flag `nodejs_compat`, main `worker.ts`.
+- Observability: logs enabled and persisted, head sampling 1, invocation logs off, traces off, `redact_query_string: true`.
+- Plain-text variables, as in [wrangler.json](../../wrangler.json) at snapshot time: `PMCP_RESOURCE_URL=https://pmcp.gunesis.net/mcp`, `PMCP_ALLOWED_ORIGINS=` (empty), `PMCP_FREE_TIER_VERIFIED=false`, `PMCP_ACCESS_AUDIENCE` (the application `aud` above), `PMCP_ACCESS_ISSUER=https://black-surf-581c.cloudflareaccess.com`, `TURSO_DATABASE_URL=turso://pmcp-marchuanv.aws-eu-west-1.turso.io`, `PMCP_DB_MAX_TRANSACTIONS=256`, `PMCP_DB_MAX_STATEMENTS=8192`, `PMCP_DB_MAX_RETURNED_ROWS=65536`, `PMCP_DB_MAX_AFFECTED_ROWS=8192`, `PMCP_DB_MAX_ACCOUNTED_BYTES=33554432`.
+- Secrets (names only): `TURSO_AUTH_TOKEN`, `TURSO_READ_ONLY_AUTH_TOKEN`.
+
+### Workers Builds (removed by #24, not recreated)
+
+- Build configuration for `pmcp` (script tag `65254d2ef9dc45ac869cc2c1681e668d`): GitHub `gunesis-game/pmcp`, branch `main`, auto-build on, previews off, build caching on.
+- Trigger `fe489305-8bd7-42de-83cb-6eaa71f13d5d`: build `pnpm install --frozen-lockfile`; deploy `node scripts/worker-upload-guard.mjs && pnpm exec wrangler versions upload`; root `/`; include `*`; exclude `node_modules/**`, `.git/`, `README.md`, `spec/canonical-markdown.md`, `spec/operational-contract.md`, `spec/public-responses.md`, `spec/request-validation.md`, `spec/security.md`; no build variables.
+- Repository connection `9841c330-589b-4786-8c63-88dd94111765`; build token `pmcp build token` (`85886752-c5a2-49e6-9d92-c595969e9cef`).
+
+### API tokens
+
+| Token | Kind | Kept |
+| --- | --- | --- |
+| `pmcp-cicd-master` (`b214b01cf3dfe4c0bc989264132deefb`) | Account-owned, no expiry ([record](cicd-pipelines-2026-12-06.md#cloudflare-master-token-created--2026-12-06)) | Yes |
+| `pmcp-phase86-recovery` (`c716aaf0df6947f5f8aedca7f380e2a1`) | Account-owned: Individual Access App Admin on application `39aed661…`, Access: Users Read, Access: Organizations Write | No |
+| Phase 86 preflight and zone tokens | User-owned; not readable through the connector | Operator deletes them |

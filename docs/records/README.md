@@ -22,6 +22,7 @@ Do not read these end to end. Use the [decision register](../decisions.md) to fi
 | 12 | [Phase 86 per-identity revocation acceptance (2026-12-05 onward)](phase-86-per-identity-revocation-2026-12-05.md) | Per-identity S1–S3 criteria, D3 recovery credential scope and reuse policy, the workflow identity's application scope, Stage 3 qualification, enabling `live` and the first two `live` runs. Full; closed to new entries. | 40 KB |
 | 13 | [Phase 86 live runs and S2 drill (2026-12-06 onward)](phase-86-live-runs-2026-12-06.md) | The requirement that S2 actually runs, the S2 drill and single-revoke recovery, and later `live` runs, including the first S2 drill run and S1–S6 live acceptance. Active. | 10 KB |
 | 14 | [Canonical CI/CD pipelines (2026-12-06 onward)](cicd-pipelines-2026-12-06.md) | Approval of #24: workflows only, separate release candidate and production, tests as approval, promotion gate, master and per-run tokens; build steps. Active. | 7 KB |
+| 15 | [Cloudflare configuration snapshot before the clean slate (2026-12-06)](cloudflare-snapshot-2026-12-06.md) | The complete PMCP Cloudflare configuration (zone, Bot Management, Access organization, identity providers, policy, Managed OAuth application, MCP server, Worker, Workers Builds, tokens) recorded before the #24 cleanup, for the workflows to recreate it | 8 KB |
 
 ## Rules
 
