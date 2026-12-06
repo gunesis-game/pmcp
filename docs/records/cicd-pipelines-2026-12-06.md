@@ -69,3 +69,14 @@ Append-only. Records the move to one canonical CI/CD setup of reusable GitHub wo
 3. The operator accepts the published address on this basis.
 
 **Residual window.** If a run dies without cleanup, the address stays admitted to the release candidate until the next sweeper run, unlike the per-run tokens, which also expire by themselves. The sweeper's schedule bounds that window. Signing in still needs the PIN from the test inbox, which only the app password can read.
+
+## Permanent and temporary Cloudflare configuration — 2026-12-06
+
+**Context.** After the [test address decision](#test-gmail-address-in-the-policy-only-during-e2e--2026-12-06), the operator generalized it: "this needs to be a common pattern, unless the CloudFlare config is meant to be permanent, then it stays, if CloudFlare config is temporarily like what is needed for RC testing it is always meant to always be around for the duration of the tests that are running".
+
+**Decision (binding).** Every Cloudflare setting is either permanent or temporary, and the config file says which.
+1. **Permanent** settings (Workers, hostnames, Access applications, Managed OAuth, the Allow policies' standing members, zone settings at rest) are applied by `cloudflare-config` and stay.
+2. **Temporary** settings exist only for the duration of the run that needs them. A run applies them when its tests start, and a final `always()` job restores the permanent state, whether the run passed, failed or was cancelled. If that job never runs, the sweeper restores the permanent state once no run holds the setting. Known temporary settings: the test Gmail address in the release candidate's Allow policy (with the test identity's sessions revoked on removal), Bot Fight Mode off for E2E sign-in, and the per-run tokens (which also expire).
+3. **No temporary setting is declared without its restore.** Adding one to the config file means adding its apply, its restore and the sweeper's check.
+
+This replaces the one-off rule in the previous entry; that entry stands as the first instance.
