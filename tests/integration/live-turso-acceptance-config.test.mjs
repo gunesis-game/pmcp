@@ -31,7 +31,7 @@ test("tests take the release candidate database and refuse production",async()=>
  }
  assert.deepEqual(dropStatements([
   {type:"table",name:"collections"},{type:"index",name:"by_name"},{type:"trigger",name:"t"},{type:"view",name:"v"},
-  {type:"table",name:"sqlite_sequence"},{type:"table",name:"_litestream_seq"},{type:"table",name:"libsql_wasm_func_table"},
+  {type:"table",name:"sqlite_sequence"},{type:"table",name:"_litestream_seq"},{type:"table",name:"libsql_wasm_func_table"},{type:"table",name:"__turso_internal_mvcc_meta"},
   {type:"index",name:"auto",auto:true},{type:"table",name:'odd"name'}]),
   ['DROP TRIGGER IF EXISTS "t"','DROP VIEW IF EXISTS "v"','DROP INDEX IF EXISTS "by_name"','DROP TABLE IF EXISTS "collections"','DROP TABLE IF EXISTS "odd""name"']);
 });

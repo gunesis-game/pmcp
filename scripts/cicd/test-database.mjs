@@ -20,7 +20,7 @@ export function dropStatements(objects) {
   const order = {trigger: 0, view: 1, index: 2, table: 3};
   const quote = name => '"' + name.replaceAll('"', '""') + '"';
   return objects
-    .filter(o => o.type in order && !/^(sqlite_|_litestream|libsql_|_cf_)/.test(o.name))
+    .filter(o => o.type in order && !/^(sqlite_|_litestream|libsql_|_cf_|__turso_internal_)/.test(o.name))
     .filter(o => !(o.type === 'index' && o.auto))
     .sort((a, b) => order[a.type] - order[b.type] || a.name.localeCompare(b.name))
     .map(o => `DROP ${o.type.toUpperCase()} IF EXISTS ${quote(o.name)}`);
