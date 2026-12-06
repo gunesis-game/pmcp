@@ -1,7 +1,11 @@
 # Stages run in order and each starts only after the previous one passes:
 # Build -> Unit tests -> Integration tests (Linux, Windows) -> Record evidence
-# and version. Synthetic only: no provider contact, no secrets except the
-# repository write token in the final record job.
+# and version -> Deploy rc. Up to the record job it is synthetic: no provider
+# contact, no secrets except the repository write token in the record job.
+# Release candidate (#24): on main, the build stores the Worker bundle keyed by
+# commit, and the commit that needs no version increment is deployed to the
+# release candidate from that bundle. A commit that gets a version increment is
+# not deployed; the version commit's own run deploys it.
 name: CI
 on:
   push:
@@ -63,15 +67,21 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: pnpm exec wrangler --version
-      - name: Build production Worker bundle without deploying
+      - name: Build the Worker bundle without deploying
         env:
           WRANGLER_SEND_METRICS: 'false'
           CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
         run: |
           set -euo pipefail
-          output="$(mktemp -d)"
-          trap 'rm -rf "$output"' EXIT
+          output="$RUNNER_TEMP/worker-bundle"
           pnpm exec wrangler deploy --dry-run --config wrangler.json --outdir "$output"
+          (cd "$output" && ls -l && sha256sum -- *)
+      - name: Store the bundle for this commit
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/worker-bundle
+          key: pmcp-worker-bundle-${{ github.sha }}
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
   unit-tests:
@@ -148,6 +158,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.version.outputs.deploy }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -155,6 +167,17 @@ jobs:
           persist-credentials: false
       - name: Set up pinned toolchain
         uses: ./.github/actions/setup-toolchain
+      - name: Decide whether this commit is the release candidate
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          pending="$(node --input-type=module -e "import {execFileSync} from 'node:child_process';
+          import {pendingVersion} from './scripts/application-version.mjs';
+          console.log(pendingVersion((...a) => execFileSync('git', a, {encoding: 'utf8'})) ?? '')")"
+          if [[ -z "$pending" ]]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; else
+            echo "Version $pending is pending: the version commit's run deploys the release candidate."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; fi
       - name: Record CI evidence note
         env:
           GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
@@ -172,9 +195,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
         run: bash scripts/ci/commit-version.sh
+  deploy-rc:
+    name: Deploy rc
+    needs: record
+    if: needs.record.outputs.deploy == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      stage: rc
+      commit: ${{ github.sha }}
+    secrets:
+      CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
   cleanup:
     name: Clean up workflow history
-    needs: [build, unit-tests, integration-tests-linux, integration-tests-windows, record]
+    needs: [build, unit-tests, integration-tests-linux, integration-tests-windows, record, deploy-rc]
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     permissions:
       actions: write

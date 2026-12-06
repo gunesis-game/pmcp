@@ -1,0 +1,166 @@
+import {createHash} from 'node:crypto';
+import {appendFileSync, readFileSync, readdirSync, statSync} from 'node:fs';
+import {basename, extname, join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {pathToFileURL} from 'node:url';
+import {cloudflare, loadConfig, requireToken} from './cloudflare-api.mjs';
+
+// Deploys a stored Worker bundle to one stage (#24). GitHub builds once; this
+// uploads the exact bundle through the Cloudflare API, so production later gets
+// the bundle the release candidate tested.
+//   deploy <stage> <bundle-dir>   uploads the bundle as the stage's Worker with its
+//                                 settings, turns workers.dev off and attaches the
+//                                 stage hostname as a custom domain
+//   smoke <stage>                 checks the hostname is served and fronted by Access
+// Worker settings come from wrangler.json (the build's own config); the stage
+// replaces the values that differ per stage. Turso tokens come from the
+// environment and are sent only as secret bindings.
+
+const contentTypes = {'.js': 'application/javascript+module', '.mjs': 'application/javascript+module', '.wasm': 'application/wasm'};
+const skipped = new Set(['.map', '.md']);
+export const stageVars = ['PMCP_RESOURCE_URL', 'TURSO_DATABASE_URL', 'PMCP_ACCESS_AUDIENCE', 'PMCP_ACCESS_ISSUER'];
+export const secretNames = ['TURSO_AUTH_TOKEN', 'TURSO_READ_ONLY_AUTH_TOKEN'];
+
+export function loadWrangler(path = new URL('../../wrangler.json', import.meta.url)) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+// The bundle's files in a stable order, with the module Wrangler emitted for the entry.
+export function bundleFiles(dir, wrangler) {
+  const main = basename(wrangler.main, extname(wrangler.main)) + '.js';
+  const files = readdirSync(dir).filter(name => statSync(join(dir, name)).isFile() && !skipped.has(extname(name))).sort();
+  for (const name of files) if (!contentTypes[extname(name)]) throw Error(`unexpected file in the bundle: ${name}`);
+  if (!files.includes(main)) throw Error(`the bundle has no ${main}`);
+  return {main, files: files.map(name => ({name, type: contentTypes[extname(name)], bytes: readFileSync(join(dir, name))}))};
+}
+
+export function bundleDigest(files) {
+  const hash = createHash('sha256');
+  for (const file of files) hash.update(`${file.name}\0${file.bytes.length}\0`).update(file.bytes);
+  return hash.digest('hex');
+}
+
+export function workerMetadata(config, wrangler, stage, {audience, issuer, main, secrets}) {
+  const settings = config.stages[stage];
+  const vars = {...wrangler.vars,
+    PMCP_RESOURCE_URL: `https://${settings.hostname}/mcp`,
+    TURSO_DATABASE_URL: settings.database,
+    PMCP_ACCESS_AUDIENCE: audience,
+    PMCP_ACCESS_ISSUER: issuer};
+  for (const name of stageVars) if (!(name in wrangler.vars)) throw Error(`wrangler.json has no var ${name}`);
+  for (const name of secretNames) {
+    if (typeof secrets[name] !== 'string' || !secrets[name]) throw Error(`${name} is missing`);
+    if (name in vars) throw Error(`${name} must not be a plain var`);
+  }
+  if (secrets.TURSO_AUTH_TOKEN === secrets.TURSO_READ_ONLY_AUTH_TOKEN) throw Error('the Turso tokens must differ');
+  const logs = wrangler.observability?.logs ?? {};
+  return {
+    main_module: main,
+    compatibility_date: wrangler.compatibility_date,
+    compatibility_flags: wrangler.compatibility_flags ?? [],
+    bindings: [
+      ...Object.entries(vars).map(([name, text]) => ({type: 'plain_text', name, text: String(text)})),
+      ...secretNames.map(name => ({type: 'secret_text', name, text: secrets[name]})),
+    ],
+    observability: {
+      enabled: logs.enabled === true,
+      head_sampling_rate: 1,
+      logs: {enabled: logs.enabled === true, invocation_logs: logs.invocation_logs === true, persist: true},
+      traces: {enabled: wrangler.observability?.traces?.enabled === true},
+      redact_query_string: wrangler.observability?.redact_query_string === true,
+    },
+    tags: [`stage:${stage}`],
+  };
+}
+
+// The hostname must answer, and Access, not the Worker, must answer an
+// unauthenticated request: 401 with a challenge, or a redirect to the team domain.
+export function smokeVerdict({status, headers, body}, authDomain) {
+  const location = headers.location ?? '';
+  if (status === 401 && headers['www-authenticate']) return {ok: true, detail: 'Access answered 401 with a challenge'};
+  if ([301, 302, 303, 307].includes(status)) {
+    let host = '';
+    try { host = new URL(location).hostname; } catch {}
+    if (host === authDomain) return {ok: true, detail: `Access redirected to ${authDomain}`};
+  }
+  if (headers['cf-mitigated'] === 'challenge') return {ok: false, detail: 'Bot Fight Mode challenged the request', retry: false};
+  if ((body ?? '').startsWith('Request unavailable.')) return {ok: false, detail: `the Worker answered ${status} without Access in front`, retry: false};
+  return {ok: false, detail: `unexpected HTTP ${status}`, retry: true};
+}
+
+function summary(lines) {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) appendFileSync(file, lines.join('\n') + '\n');
+}
+
+async function accessSettings(api, config, stage) {
+  const account = `/accounts/${config.account_id}`;
+  const name = config.stages[stage].access_application;
+  const app = (await api.list(`${account}/access/apps`)).find(a => a.name === name);
+  if (!app?.aud) throw Error(`Access application "${name}" not found: run Configure Cloudflare for ${stage} first`);
+  const organization = await api.get(`${account}/access/organizations`);
+  if (!organization?.auth_domain) throw Error('the Access organization has no auth domain');
+  return {audience: app.aud, issuer: `https://${organization.auth_domain}`, authDomain: organization.auth_domain};
+}
+
+async function deploy(api, config, stage, dir) {
+  const wrangler = loadWrangler();
+  const settings = config.stages[stage];
+  const account = `/accounts/${config.account_id}`;
+  const {main, files} = bundleFiles(dir, wrangler);
+  const digest = bundleDigest(files);
+  const access = await accessSettings(api, config, stage);
+  const secrets = Object.fromEntries(secretNames.map(name => [name, process.env[name]]));
+  const metadata = workerMetadata(config, wrangler, stage, {...access, main, secrets});
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify(metadata)], {type: 'application/json'}));
+  for (const file of files) form.append(file.name, new Blob([file.bytes], {type: file.type}), file.name);
+  await api.request('PUT', `${account}/workers/scripts/${settings.worker}`, {body: form});
+  console.log(`Uploaded ${settings.worker}: ${files.length} module(s), bundle sha256 ${digest}`);
+  await api.post(`${account}/workers/scripts/${settings.worker}/subdomain`, {enabled: false, previews_enabled: false});
+  console.log('workers.dev and preview URLs off');
+  const domains = await api.list(`${account}/workers/domains`, {hostname: settings.hostname});
+  const domain = domains.find(d => d.hostname === settings.hostname);
+  if (domain && domain.service === settings.worker) console.log(`Custom domain ${settings.hostname} already attached`);
+  else {
+    await api.put(`${account}/workers/domains`, {hostname: settings.hostname, service: settings.worker, zone_id: config.zone.id});
+    console.log(`Custom domain ${settings.hostname} attached`);
+  }
+  summary([`### Deployed ${settings.worker} (${stage})`, '', `- Commit: \`${process.env.GITHUB_SHA ?? 'local'}\``,
+    `- Bundle sha256: \`${digest}\``, `- Modules: ${files.map(f => `\`${f.name}\``).join(', ')}`,
+    `- Hostname: \`${settings.hostname}\`, Access audience from "${settings.access_application}"`, '']);
+}
+
+async function smoke(api, config, stage, {attempts = 18, wait = sleep} = {}) {
+  const settings = config.stages[stage];
+  const {authDomain} = await accessSettings(api, config, stage);
+  const url = `https://${settings.hostname}/mcp`;
+  let verdict;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await fetch(url, {redirect: 'manual', signal: AbortSignal.timeout(15000), headers: {Accept: 'application/json'}});
+      const body = (await response.text()).slice(0, 200);
+      verdict = smokeVerdict({status: response.status, headers: Object.fromEntries(response.headers), body}, authDomain);
+    } catch (error) {
+      verdict = {ok: false, detail: `no answer yet (${error.cause?.code ?? error.name})`, retry: true};
+    }
+    console.log(`${verdict.ok ? 'ok' : 'wait'}  ${url}: ${verdict.detail}`);
+    if (verdict.ok) { summary([`- Smoke check: ${url}: ${verdict.detail}`, '']); return; }
+    if (!verdict.retry) break;
+    if (attempt < attempts) await wait(10000);
+  }
+  throw Error(`smoke check failed for ${url}: ${verdict.detail}`);
+}
+
+async function main([command, stage, dir]) {
+  const config = loadConfig();
+  if (!config.stages[stage]) throw Error(`unknown stage: ${stage}`);
+  const api = cloudflare(requireToken('CLOUDFLARE_API_TOKEN'));
+  if (command === 'deploy' && dir) await deploy(api, config, stage, dir);
+  else if (command === 'smoke') await smoke(api, config, stage);
+  else throw Error('usage: deploy.mjs deploy <stage> <bundle-dir> | smoke <stage>');
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main(process.argv.slice(2)).catch(error => { console.error(`::error::${error.message}`); process.exit(1); });
+}

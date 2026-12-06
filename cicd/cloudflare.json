@@ -55,6 +55,7 @@
     "rc": {
       "worker": "pmcp-rc",
       "hostname": "pmcp-rc.gunesis.net",
+      "database": "turso://pmcp-rc-marchuanv.aws-eu-west-1.turso.io",
       "mcp_server": {"id": "pmcp-rc", "name": "PMCP RC"},
       "access_application": "PMCP RC",
       "access_policy": "PMCP RC Access"
@@ -62,6 +63,7 @@
     "production": {
       "worker": "pmcp",
       "hostname": "pmcp.gunesis.net",
+      "database": "turso://pmcp-marchuanv.aws-eu-west-1.turso.io",
       "mcp_server": {"id": "pmcp", "name": "PMCP"},
       "access_application": "PMCP",
       "access_policy": "PMCP Access"
@@ -90,6 +92,18 @@
         ],
         "zone": [
           "Bot Management Write",
+          "Zone Read"
+        ]
+      },
+      "deploy": {
+        "account": [
+          "Workers Scripts Write",
+          "Access: Apps and Policies Read",
+          "Access: Organizations, Identity Providers, and Groups Read"
+        ],
+        "zone": [
+          "Workers Routes Write",
+          "DNS Write",
           "Zone Read"
         ]
       }

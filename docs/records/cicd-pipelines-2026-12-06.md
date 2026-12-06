@@ -156,3 +156,16 @@ The operator directed: "yes clean this up: gunesis-event-store-db". The agent de
 The operator directed: "Yes, apply rc". Configure Cloudflare run 47649414600 (stages `rc`, apply) minted and deleted its per-run token. It created the identity providers One-time PIN (`453064da-22f4-40d5-8826-af050811ff27`) and Cloudflare account members (`efc9ce2f-c1b9-48df-892f-65b37cea6123`), the MCP server `pmcp-rc`, the Allow policy "PMCP RC Access" (`8df89401-5f06-454a-9765-bf904916434d`, `gunesis.game@gmail.com` only) and the Access application "PMCP RC" (type `mcp`, email PIN only, destinations the MCP server and `pmcp-rc.gunesis.net`). Its verify pass reported every setting ok; the organization and Bot Fight Mode were already ok.
 
 **Verified afterwards (read-only, Cloudflare connector):** those objects, with the application's DCR allowed URIs being the loopback callback, the shared Access callback and the dashboard callback for `pmcp-rc`; account tokens: only `pmcp-cicd-master`. The MCP server's status is `waiting` until the RC Worker exists at step 3.
+
+## Step 3 started: build and deploy — 2026-12-06
+
+**Context.** The operator directed: "Yes, start step 3".
+
+**Design (binding for this step).**
+- **CI is the release-candidate pipeline.** It keeps its stages and gains a last job, `Deploy rc`; later steps add integration, `e2e-turso` and `e2e-oauth2` after it. Every push to `main` that is not documentation-only runs it.
+- **Build once.** The build job keeps the `wrangler deploy --dry-run` output and, on `main`, saves it in the Actions cache under `pmcp-worker-bundle-<commit>`. `deploy.yml` restores it and fails on a cache miss; it never rebuilds. The deploy prints the bundle's SHA-256 so promotion can compare it.
+- **Which commit is deployed.** A commit that leaves a version increment pending is not deployed; the version bot's commit runs CI and is deployed, so the release candidate always carries its final version.
+- **Deploy through the API.** `scripts/cicd/deploy.mjs` uploads the bundle with `PUT /accounts/{account_id}/workers/scripts/{worker}`. Settings come from `wrangler.json`; the stage replaces `PMCP_RESOURCE_URL`, `TURSO_DATABASE_URL` (now in `cicd/cloudflare.json` per stage), `PMCP_ACCESS_AUDIENCE` (read from the live Access application) and `PMCP_ACCESS_ISSUER` (read from the live organization). The Turso tokens are secret bindings. It turns workers.dev and previews off and attaches the hostname as a custom domain.
+- **Schema.** `scripts/cicd/database-schema.mjs` initializes an empty stage database with the bundled schema, or stops the deploy if an existing one differs.
+- **Smoke check.** An unauthenticated request to `https://<hostname>/mcp` must be answered by Access (401 with a challenge, or a redirect to the team domain); an answer from the Worker itself fails. `PMCP_FREE_TIER_VERIFIED` stays `false` until step 5, so the release candidate Worker refuses requests that pass Access.
+- **Token.** A new `deploy` profile: Workers Scripts Write, Access Apps and Policies Read, Access Organizations Read; zone Workers Routes Write, DNS Write, Zone Read. Expiry is the 15-minute job timeout plus the margin.

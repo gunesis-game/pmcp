@@ -1,0 +1,95 @@
+# Reusable block (#24): deploys the bundle CI built for a commit to one stage.
+# Restores the bundle from the cache (never rebuilds), applies the database
+# schema for the stage, uploads the bundle as the stage's Worker through the
+# Cloudflare API with its settings and Turso secrets, attaches the hostname and
+# smoke-checks it. Uses a per-run token minted from the master token; the token
+# is deleted at the end of the job, by the final job, or by the token sweeper.
+name: Deploy
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: Stage from cicd/cloudflare.json (rc, production)
+        type: string
+        required: true
+      commit:
+        description: Full commit SHA whose stored bundle is deployed
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_MASTER_TOKEN:
+        required: true
+      TURSO_AUTH_TOKEN:
+        required: true
+      TURSO_READ_ONLY_AUTH_TOKEN:
+        required: true
+permissions:
+  contents: read
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.stage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      # Shared by every workflow that changes Cloudflare; a newer deploy waits.
+      group: pmcp-cloudflare
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Set up pinned toolchain and frozen install
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install: 'true'
+      - name: Restore the commit's Worker bundle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/worker-bundle
+          key: pmcp-worker-bundle-${{ inputs.commit }}
+          fail-on-cache-miss: true
+      - name: Apply the database schema
+        env:
+          STAGE: ${{ inputs.stage }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+        run: node scripts/cicd/database-schema.mjs "$STAGE"
+      - name: Mint short-lived Cloudflare token
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs mint deploy 15
+      - name: Upload the Worker and attach its hostname
+        env:
+          STAGE: ${{ inputs.stage }}
+          BUNDLE: ${{ runner.temp }}/worker-bundle
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+        run: node scripts/cicd/deploy.mjs deploy "$STAGE" "$BUNDLE"
+      - name: Smoke check
+        env:
+          STAGE: ${{ inputs.stage }}
+        run: node scripts/cicd/deploy.mjs smoke "$STAGE"
+      - name: Delete this run's tokens
+        if: always()
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke
+  revoke:
+    name: Delete this run's tokens
+    needs: deploy
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          tools: node
+      - name: Delete this run's tokens
+        env:
+          CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
+        run: node scripts/cicd/tokens.mjs revoke

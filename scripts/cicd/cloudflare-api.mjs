@@ -29,12 +29,14 @@ export function cloudflare(token, send = fetch) {
   if (typeof token !== 'string' || !tokenPattern.test(token)) throw Error('Cloudflare token is missing or malformed');
   async function request(method, path, {query, body} = {}) {
     const url = new URL(apiBase + path);
+    // FormData (a Worker upload) sets its own multipart Content-Type; anything else is JSON.
+    const form = body instanceof FormData;
     for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));
     const response = await send(url, {
       method, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(30000),
       headers: {Authorization: 'Bearer ' + token, Accept: 'application/json',
-        ...(body === undefined ? {} : {'Content-Type': 'application/json'})},
-      ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+        ...(body === undefined || form ? {} : {'Content-Type': 'application/json'})},
+      ...(body === undefined ? {} : {body: form ? body : JSON.stringify(body)}),
     });
     const text = await response.text();
     if (text.length > maxBytes) throw new CloudflareApiError(method, path, response.status, [{code: 0, message: 'response too large'}]);
