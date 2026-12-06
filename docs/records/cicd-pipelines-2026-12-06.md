@@ -199,3 +199,16 @@ CI run 47652083294 (commit `36f615f`) passed every job and deployed the release 
 **Context.** The operator asked whether the workflows make sure the DNS record for `pmcp-rc` exists. The agent answered that it exists only because attaching the Worker custom domain makes Cloudflare create it, and that a deploy checked the custom domain but not the record: a record deleted on its own would have been reported by the smoke check but not repaired. The operator directed: "Yes, add it".
 
 **Decision (binding).** After attaching the custom domain, `deploy.mjs` reads the zone's DNS records for the stage hostname. Without a proxied A, AAAA or CNAME record it detaches the custom domain and attaches it again, so Cloudflare recreates the record, then checks again and fails the deploy if the record is still missing. The `deploy` token's DNS Write covers the read; the custom domain calls use Workers Scripts Write and Workers Routes Write as before.
+
+## Step 4 started: release candidate database — 2026-12-06
+
+**Context.** The operator directed: "Yes, start step 4".
+
+**Design (binding for this step).**
+- **Pipeline.** CI's last job calls `release-candidate.yml` for the commit it deploys: reset the release candidate database → `deploy rc` → `integration` → `e2e-turso`. The calling job is in the concurrency group `pmcp-release-candidate` (not cancelled), so one release candidate runs at a time and no run resets the database under another run's tests. A newer waiting run replaces an older waiting one, as GitHub does for every concurrency group; the newest commit is the release candidate.
+- **Reset.** `scripts/cicd/test-database.mjs reset` drops every trigger, view, index and table in the release candidate database (SQLite and provider internals excepted) and checks it is empty; the deploy then initializes the schema.
+- **Tests never touch production.** The three live Turso scripts took the production host as a constant. They now take the release candidate host from `cicd/cloudflare.json` through `testDatabaseHost()`, which refuses a configuration where it equals production, and refuse any other host.
+- **`integration`** runs the read-only credential probe and the functional regression. **`e2e-turso`** runs the response-loss modes, `network-failure` then `commit-loss`. Both are callable only.
+- **Approval.** The response-loss modes needed an explicit per-run approval because they committed a probe row to production. On the release candidate database the tests are the approval (#24 point 3); a probe row left by a failure is dropped by the next reset, so the manual `recovery` mode is no longer wired.
+- **Credential probe.** Its database-identity check follows the [same-scope amendment](#turso-group-credentials-accepted--2026-12-06): both tokens name the same database (`id`) or the same group (`gid`).
+- **Open: usage check.** #24 requires the pipeline to check Turso usage and stop before the Free limit. Account usage is read through the Turso Platform API, which needs a platform token; the [five-secret decision](#github-secrets-reduced-to-five--2026-12-06) has none. Not built in this step; put to the operator.

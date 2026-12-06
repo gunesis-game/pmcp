@@ -1,11 +1,12 @@
 # Stages run in order and each starts only after the previous one passes:
 # Build -> Unit tests -> Integration tests (Linux, Windows) -> Record evidence
-# and version -> Deploy rc. Up to the record job it is synthetic: no provider
-# contact, no secrets except the repository write token in the record job.
+# and version -> Release candidate. Up to the record job it is synthetic: no
+# provider contact, no secrets except the repository write token in the record job.
 # Release candidate (#24): on main, the build stores the Worker bundle keyed by
-# commit, and the commit that needs no version increment is deployed to the
-# release candidate from that bundle. A commit that gets a version increment is
-# not deployed; the version commit's own run deploys it.
+# commit, and the commit that needs no version increment becomes the release
+# candidate (release-candidate.yml: reset the rc database, deploy rc from that
+# bundle, integration, e2e-turso), one at a time. A commit that gets a version
+# increment is not deployed; the version commit's own run deploys it.
 name: CI
 on:
   push:
@@ -195,13 +196,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PMCP_REPO_WRITE_TOKEN }}
         run: bash scripts/ci/commit-version.sh
-  deploy-rc:
-    name: Deploy rc
+  release-candidate:
+    name: Release candidate
     needs: record
     if: needs.record.outputs.deploy == 'true'
-    uses: ./.github/workflows/deploy.yml
+    # One release candidate at a time: a newer one waits, so no run resets the rc
+    # database under another run's tests.
+    concurrency:
+      group: pmcp-release-candidate
+      cancel-in-progress: false
+    uses: ./.github/workflows/release-candidate.yml
     with:
-      stage: rc
       commit: ${{ github.sha }}
     secrets:
       CLOUDFLARE_MASTER_TOKEN: ${{ secrets.CLOUDFLARE_MASTER_TOKEN }}
@@ -209,7 +214,7 @@ jobs:
       TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
   cleanup:
     name: Clean up workflow history
-    needs: [build, unit-tests, integration-tests-linux, integration-tests-windows, record, deploy-rc]
+    needs: [build, unit-tests, integration-tests-linux, integration-tests-windows, record, release-candidate]
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     permissions:
       actions: write

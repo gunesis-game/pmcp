@@ -8,6 +8,7 @@ import {BoundedKnowledgeDatabase} from "../src/storage/BoundedKnowledgeDatabase.
 import {DatabaseConsumptionBudget} from "../src/storage/DatabaseConsumptionBudget.ts";
 import {KnowledgeSchema} from "../src/storage/KnowledgeSchema.ts";
 import {KnowledgeFailure} from "../src/knowledge/KnowledgeFailure.ts";
+import {testDatabaseHost} from "./cicd/test-database.mjs";
 
 const originalFetch=globalThis.fetch;
 let stage="configuration",fault=null,closing=null;
@@ -23,7 +24,8 @@ try{
  assert.ok(url&&authToken&&readOnlyAuthToken);
  assert.ok(recovery!==undefined?scope===undefined:scope==="network-failure"||scope==="commit-loss","Explicit acceptance scope required.");
  if(recovery!==undefined)assert.match(recovery,/^network-acceptance-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
- assert.equal(TursoSessionClient.endpoint(url),"https://pmcp-marchuanv.aws-eu-west-1.turso.io");
+ // Tests use only the release candidate database, never production (#24).
+ assert.equal(TursoSessionClient.endpoint(url),"https://"+testDatabaseHost());
  const config={url,authToken,readOnlyAuthToken};
  const make=(factory)=>new BoundedKnowledgeDatabase(
   new TursoKnowledgeDatabase(new TursoSessionClient(config,5000,factory)),

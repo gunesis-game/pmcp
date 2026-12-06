@@ -1,0 +1,46 @@
+# Reusable block (#24): integration tests against the live release candidate
+# Turso database, after the release candidate is deployed. Read-only credential
+# probe, then the functional regression (schema, read and write sessions,
+# limits); it leaves no test knowledge behind. Tests never use the production
+# database: the scripts refuse any host but the release candidate's.
+name: Integration
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: Full commit SHA under test
+        type: string
+        required: true
+    secrets:
+      TURSO_AUTH_TOKEN:
+        required: true
+      TURSO_READ_ONLY_AUTH_TOKEN:
+        required: true
+permissions:
+  contents: read
+jobs:
+  integration:
+    name: Integration (rc database)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Set up pinned toolchain and frozen install
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install: 'true'
+      - name: Read-only credential probe
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+        run: TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)" node scripts/live-turso-readonly-probe.mjs
+      - name: Functional regression
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
+        run: TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)" node scripts/live-turso-acceptance.mjs
+      - name: Verify dependency files unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json

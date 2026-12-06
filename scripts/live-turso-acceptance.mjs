@@ -1,4 +1,5 @@
 import { Session } from "@tursodatabase/serverless";
+import { testDatabaseHost } from "./cicd/test-database.mjs";
 import assert from "node:assert/strict";
 import { SchemaSql } from "../src/storage/SchemaSql.ts";
 import { KnowledgeSchema } from "../src/storage/KnowledgeSchema.ts";
@@ -16,7 +17,8 @@ try{
  const readOnlyAuthToken=process.env.TURSO_READ_ONLY_AUTH_TOKEN;
  if(!url||!authToken||!readOnlyAuthToken)throw new Error("Missing configuration.");
  const parsed=new URL(url);
- if(parsed.hostname!=="pmcp-marchuanv.aws-eu-west-1.turso.io"||!["turso:","libsql:","https:"].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash||!["","/"].includes(parsed.pathname))throw new Error("Unexpected acceptance database.");
+ // Tests use only the release candidate database, never production (#24).
+ if(parsed.hostname!==testDatabaseHost()||!["turso:","libsql:","https:"].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash||!["","/"].includes(parsed.pathname))throw new Error("Unexpected acceptance database.");
  const database=new TursoKnowledgeDatabase(new TursoSessionClient({url,authToken,readOnlyAuthToken}));
  const signal=AbortSignal.timeout(60000);
  const step=async(name,work)=>{

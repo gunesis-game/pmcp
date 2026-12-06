@@ -3,12 +3,37 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 
-test("live Turso commit-loss mode shares explicit mutation approval and recovery stays default",()=>{
- const workflow=readFileSync(new URL("../../.github/workflows/e2e-turso.yml",import.meta.url),"utf8");
- assert.match(workflow,/options:\n\s+- recovery\n\s+- commit-loss\n\s+- network-failure\n\s+- functional\n\s+default: recovery/);
- assert.ok(workflow.includes("(inputs.mode == 'network-failure' || inputs.mode == 'commit-loss') && !inputs.approve_probe_commit"));
- assert.ok(workflow.includes("(inputs.mode == 'network-failure' || inputs.mode == 'commit-loss') && inputs.approve_probe_commit"));
- assert.ok(workflow.includes("PMCP_NETWORK_SCOPE: ${{ inputs.mode }}"));
+test("live Turso acceptance runs only in the release candidate pipeline, against the rc database",()=>{
+ const read=name=>readFileSync(new URL("../../.github/workflows/"+name,import.meta.url),"utf8");
+ const e2e=read("e2e-turso.yml"),integration=read("integration.yml"),rc=read("release-candidate.yml"),ci=read("ci.yml");
+ // Callable only: no manual or scheduled runs outside the release candidate pipeline.
+ for(const workflow of [e2e,integration,rc])assert.match(workflow,/^on:\n  workflow_call:\n/m);
+ assert.ok(e2e.indexOf("PMCP_NETWORK_SCOPE: network-failure")<e2e.indexOf("PMCP_NETWORK_SCOPE: commit-loss"));
+ assert.ok(!e2e.includes("PMCP_RECOVERY_PROBE_ID"));
+ for(const workflow of [e2e,integration])for(const line of workflow.split("\n").filter(l=>l.includes("node scripts/live-turso")))
+  assert.ok(line.includes('TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)"'),line);
+ // Reset, deploy, integration, e2e-turso in that order, one release candidate at a time.
+ assert.deepEqual([...rc.matchAll(/^  ([a-z0-9-]+):\n/gm)].map(m=>m[1]),["reset","deploy","integration","e2e-turso"]);
+ assert.ok(rc.includes("needs: reset")&&rc.includes("needs: deploy")&&rc.includes("needs: integration"));
+ assert.match(ci,/uses: \.\/\.github\/workflows\/release-candidate\.yml/);
+ assert.match(ci,/group: pmcp-release-candidate\n\s+cancel-in-progress: false/);
+});
+
+test("tests take the release candidate database and refuse production",async()=>{
+ const {testDatabaseHost,dropStatements}=await import("../../scripts/cicd/test-database.mjs");
+ const config=JSON.parse(readFileSync(new URL("../../cicd/cloudflare.json",import.meta.url),"utf8"));
+ assert.equal(testDatabaseHost(config),new URL(config.stages.rc.database).hostname);
+ assert.throws(()=>testDatabaseHost({...config,stages:{...config.stages,rc:config.stages.production}}),/differ/);
+ for(const file of ["live-turso-readonly-probe.mjs","live-turso-acceptance.mjs","live-turso-network-acceptance.mjs"]){
+  const script=readFileSync(new URL("../../scripts/"+file,import.meta.url),"utf8");
+  assert.ok(script.includes("testDatabaseHost()"),file);
+  assert.ok(!script.includes(new URL(config.stages.production.database).hostname),file);
+ }
+ assert.deepEqual(dropStatements([
+  {type:"table",name:"collections"},{type:"index",name:"by_name"},{type:"trigger",name:"t"},{type:"view",name:"v"},
+  {type:"table",name:"sqlite_sequence"},{type:"table",name:"_litestream_seq"},{type:"table",name:"libsql_wasm_func_table"},
+  {type:"index",name:"auto",auto:true},{type:"table",name:'odd"name'}]),
+  ['DROP TRIGGER IF EXISTS "t"','DROP VIEW IF EXISTS "v"','DROP INDEX IF EXISTS "by_name"','DROP TABLE IF EXISTS "collections"','DROP TABLE IF EXISTS "odd""name"']);
 });
 
 test("live Turso script rejects missing or ambiguous scope before provider access",()=>{

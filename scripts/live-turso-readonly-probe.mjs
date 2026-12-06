@@ -1,4 +1,5 @@
 import { Session } from "@tursodatabase/serverless";
+import { testDatabaseHost } from "./cicd/test-database.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
@@ -8,7 +9,8 @@ try{
  const readToken=process.env.TURSO_READ_ONLY_AUTH_TOKEN;
  if(!url||!authToken||!readToken||readToken===authToken)throw new Error("Missing or non-distinct credentials.");
  const parsed=new URL(url);
- if(parsed.hostname!=="pmcp-marchuanv.aws-eu-west-1.turso.io"||!["turso:","libsql:","https:"].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash||!["","/"].includes(parsed.pathname))throw new Error("Unexpected acceptance database.");
+ // Tests use only the release candidate database, never production (#24).
+ if(parsed.hostname!==testDatabaseHost()||!["turso:","libsql:","https:"].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash||!["","/"].includes(parsed.pathname))throw new Error("Unexpected acceptance database.");
  // Decode locally for diagnostics only; these are not trusted claims.
  stage="credential format";
  const decode=token=>{
@@ -31,7 +33,7 @@ try{
  console.log("JWT subject matches: "+(JSON.stringify(full.payload.sub)===JSON.stringify(restricted.payload.sub)?"yes":"no"));
  console.log("Restricted JWT expiration: "+(restricted.payload.exp===undefined?"absent":typeof restricted.payload.exp!=="number"?"invalid":restricted.payload.exp<=Date.now()/1000?"expired":"future"));
  // Report only presence of fixed claim names, never claim values.
- for(const key of ["a","p","permissions","authorization","scope","id","db","database","exp"]){
+ for(const key of ["a","p","permissions","authorization","scope","id","gid","db","database","exp"]){
   console.log("JWT claim "+key+": "+(Object.hasOwn(full.payload,key)?"full present":"full absent")+", "+(Object.hasOwn(restricted.payload,key)?"restricted present":"restricted absent"));
  }
  // Known legacy libSQL authorization values are ro and rw. This is
@@ -39,12 +41,14 @@ try{
  const classify=value=>value==="ro"?"read-only":value==="rw"?"read-write":"other";
  console.log("Full-access authorization claim: "+classify(full.payload.a));
  console.log("Restricted authorization claim: "+classify(restricted.payload.a));
- console.log("Database identity claims match: "+(JSON.stringify(full.payload.id)===JSON.stringify(restricted.payload.id)?"yes":"no"));
+ // Same scope (amended 2026-12-06, #24): one database (id) or one group (gid), never both.
+ const scope=payload=>typeof payload.id==="string"&&payload.id&&payload.gid===undefined?"id:"+payload.id:typeof payload.gid==="string"&&payload.gid&&payload.id===undefined?"gid:"+payload.gid:undefined;
+ console.log("Credential scope claims match: "+(scope(full.payload)&&scope(full.payload)===scope(restricted.payload)?"yes":"no"));
  stage="credential authorization claim";
  assert.equal(classify(full.payload.a),"read-write");
  assert.equal(classify(restricted.payload.a),"read-only");
- assert.ok(Object.hasOwn(full.payload,"id")&&Object.hasOwn(restricted.payload,"id"));
- assert.equal(JSON.stringify(full.payload.id),JSON.stringify(restricted.payload.id));
+ assert.ok(scope(full.payload));
+ assert.equal(scope(full.payload),scope(restricted.payload));
  // Test provider authorization independently of transaction mode.
  const options={url,authToken,defaultQueryTimeout:5000};
  const table="pmcp_acceptance_"+randomUUID().replaceAll("-","");

@@ -1,93 +1,50 @@
-# End-to-end test against the live Turso database. Manual only; each mode needs
-# its own authorization. Refuses a commit without a passing CI evidence note.
-name: E2E · Turso live acceptance
+# Reusable block (#24): live Turso acceptance against the release candidate
+# database. Runs the response-loss modes, network failure then commit loss: each
+# commits one temporary probe row and removes exactly that row. The release
+# candidate database is reset on every run, so these modes need no separate
+# approval (the tests are the approval) and a failed probe's row is removed by
+# the next reset. Tests never use the production database: the script refuses
+# any host but the release candidate's.
+name: E2E · Turso
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      mode:
-        description: Acceptance scope (recovery inspection, commit loss, network failure, or functional regression)
-        type: choice
-        options:
-          - recovery
-          - commit-loss
-          - network-failure
-          - functional
-        default: recovery
-      recovery_probe_id:
-        description: Exact failed network-acceptance probe identifier (recovery mode only)
+      commit:
+        description: Full commit SHA under test
         type: string
-        required: false
-      approve_probe_commit:
-        description: Approve one temporary probe commit and exact-row cleanup for commit-loss or network-failure mode
-        type: boolean
-        default: false
+        required: true
+    secrets:
+      TURSO_AUTH_TOKEN:
+        required: true
+      TURSO_READ_ONLY_AUTH_TOKEN:
+        required: true
 permissions:
   contents: read
 jobs:
   acceptance:
-    name: Turso live acceptance
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    concurrency:
-      group: e2e-turso
-      cancel-in-progress: false
+    name: Turso live acceptance (rc database)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Require explicit response-loss probe authorization
-        if: (inputs.mode == 'network-failure' || inputs.mode == 'commit-loss') && !inputs.approve_probe_commit
-        run: |
-          echo '::error::Response-loss modes require explicit probe commit approval. Select recovery for inspection without mutation.'
-          exit 1
-      - name: Require recovery identifier and prohibit probe commit approval
-        if: inputs.mode == 'recovery' && (inputs.recovery_probe_id == '' || inputs.approve_probe_commit)
-        run: |
-          echo '::error::Recovery requires the exact failed probe identifier and probe commit approval disabled.'
-          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ inputs.commit }}
           persist-credentials: false
       - name: Set up pinned toolchain and frozen install
         uses: ./.github/actions/setup-toolchain
         with:
           install: 'true'
-      - name: Require exact CI evidence
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git fetch --no-tags origin refs/notes/ci-evidence:refs/notes/ci-evidence
-          git notes --ref=ci-evidence show "$GITHUB_SHA" | node scripts/ci/evidence-note.mjs check "$GITHUB_SHA" "$GITHUB_REPOSITORY"
-      - name: Live Turso functional regression (no persistent test knowledge)
-        if: inputs.mode == 'functional'
+      - name: Network failure
         env:
-          TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
+          PMCP_NETWORK_SCOPE: network-failure
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
-        run: |
-          node scripts/live-turso-readonly-probe.mjs
-          node scripts/live-turso-acceptance.mjs
-      - name: Live Turso response-loss acceptance (temporary probe commit)
-        if: (inputs.mode == 'network-failure' || inputs.mode == 'commit-loss') && inputs.approve_probe_commit
+        run: TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)" node scripts/live-turso-network-acceptance.mjs
+      - name: Commit loss
         env:
-          PMCP_NETWORK_SCOPE: ${{ inputs.mode }}
-          TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
+          PMCP_NETWORK_SCOPE: commit-loss
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
-        run: node scripts/live-turso-network-acceptance.mjs
-      - name: Inspect failed probe and writer admission (no data mutation)
-        if: inputs.mode == 'recovery' && !inputs.approve_probe_commit
-        env:
-          PMCP_RECOVERY_PROBE_ID: ${{ inputs.recovery_probe_id }}
-          TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-          TURSO_READ_ONLY_AUTH_TOKEN: ${{ secrets.TURSO_READ_ONLY_AUTH_TOKEN }}
-        run: node scripts/live-turso-network-acceptance.mjs
+        run: TURSO_DATABASE_URL="$(node scripts/cicd/test-database.mjs url)" node scripts/live-turso-network-acceptance.mjs
       - name: Verify dependency files unchanged
         run: git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml package.json
-  cleanup:
-    name: Clean up workflow history
-    needs: [acceptance]
-    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-    permissions:
-      actions: write
-    uses: ./.github/workflows/maintenance-workflow-history.yml
