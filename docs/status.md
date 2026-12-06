@@ -24,7 +24,7 @@ PMCP reaches production through the [#24](https://github.com/gunesis-game/pmcp/i
 
 | Step | Outcome |
 | --- | --- |
-| 1. Bootstrap | The operator creates the Cloudflare master token and the Turso platform token and stores them in GitHub |
+| 1. Bootstrap | The operator creates the Cloudflare master token, the release candidate Turso database and Turso group tokens, and stores them with the Gmail app password as the [five GitHub secrets](records/cicd-pipelines-2026-12-06.md#github-secrets-reduced-to-five--2026-12-06) |
 | 2. Configure Cloudflare | `cloudflare-config` and the config file; release candidate Worker `pmcp-rc` on `pmcp-rc.gunesis.net` with its own Access application and policy |
 | 3. Build and deploy | `build` and `deploy`; the release-candidate pipeline on every push; Workers Builds unlinked |
 | 4. Release candidate database | Its own Turso database, reset per run; integration tests and `e2e-turso` against it |

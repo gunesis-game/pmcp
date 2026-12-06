@@ -47,3 +47,14 @@ Append-only. Records the move to one canonical CI/CD setup of reusable GitHub wo
 5. `tokens` and `e2e-oauth2`, with the switch removed and the old OAuth workflows deleted.
 6. Promote, rollback and the production smoke check.
 7. Retirement of the old secrets, workflows and docs.
+
+## GitHub secrets reduced to five — 2026-12-06
+
+**Context.** Before step 1, the operator set the complete list of GitHub Actions secrets and variables: "so for ALL the GitHub actions secrets and environment variables there is only going to be: CLOUDFLARE_MASTER_TOKEN (pmcp-cicd-master), PMCP_REPO_WRITE_TOKEN (GitHub refined token), TURSO_AUTH_TOKEN, TURSO_READ_ONLY_AUTH_TOKEN. EVERYTHING else goes away". The agent pointed out that without the Gmail app password no workflow can read the email PIN, so `e2e-oauth2` could not sign in and release candidates would not test S1–S6 or the Gmail `email` claim. The operator answered: "Keep app password".
+
+**Decision (binding; amends the [#24 approval](#canonical-cicd-approval--2026-12-06), point 6).**
+1. **The only GitHub secrets** are `CLOUDFLARE_MASTER_TOKEN`, `PMCP_REPO_WRITE_TOKEN`, `TURSO_AUTH_TOKEN`, `TURSO_READ_ONLY_AUTH_TOKEN` and `PMCP_GMAIL_APP_PASSWORD`. There are no GitHub variables. Everything else is removed at step 7: `PMCP_GMAIL_ADDRESS`, the three `PMCP_PHASE86_*` tokens, the `phase86-live` environment, and the variables `PMCP_ACCESS_AUDIENCE`, `PMCP_ACCESS_ISSUER` and `TURSO_DATABASE_URL`. Their non-secret values (the Gmail address, Access audience and issuer, database URLs, account, zone, hostnames) move into the repo config file.
+2. **No Turso platform token.** The two Turso tokens stay long-lived and are not minted per run. To reach both databases they become group tokens for the group holding production and the release candidate database. The operator creates the release candidate database once, by hand, as part of step 1; the pipeline empties it between runs with SQL instead of recreating it.
+3. **Cloudflare is unchanged:** per-run tokens are minted from the master token, expire at the job timeout plus a margin, and are deleted by the `always()` job and the sweeper.
+
+**Accepted consequences.** A Turso group token can also write to production, so tests are kept off the production database by the config file, not by the token's scope. Turso tokens do not expire per run: a leaked Turso token stays valid until the operator rotates it. The Gmail address becomes visible in the public repository.
