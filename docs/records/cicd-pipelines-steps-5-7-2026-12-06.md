@@ -41,3 +41,14 @@ Binding for step 5; it carries the Phase 86 S1–S6 checks, their timing and the
 **Deleted.** `e2e-cloudflare-oauth.yml`, `diagnose-phase86-recovery.yml`, the Phase 86 entry, preflight, snapshot, observation, recovery-job, channel, Bot Fight Mode, dry-run and offline scripts, `scripts/ci/require-phase86-main.ps1`, and their tests and fixtures. The three Phase 86 secrets and the operator manual stay until step 7 retires them.
 
 **Not yet observed.** The first live runs happen in the release candidate of the commit that carries this change; the step passes only when both modes pass there.
+
+## Step 5 passed: both e2e-oauth2 runs on the release candidate — 2026-12-06
+
+**Result.** CI run 47664724761 (commit `7073295`) passed every job: build, unit and integration tests, the evidence note, then the release candidate's usage check, reset, deploy, `integration`, `e2e-turso`, `e2e-oauth2` normal and the S2 drill, each with its restore job. The normal run's verdict: "Every normal check observed." (controller outcome `pass`: discovery, client registration, email PIN sign-in, consent, the Access assertion's Gmail `email` claim, code exchange, real MCP `initialize`, `tools/list` and `tools/call`, S1 and S3–S5). The drill's verdict: "Every s2-drill check observed." (controller `ambiguous-issuance` as induced, recovery S2 `cleared`). The Gmail claim on the Managed OAuth assertion is now observed live.
+
+**Three live findings, each fixed before the next run.**
+- Run 47661383379 (`3600661`): the baseline `initialize` was classed unexpected. Worker logs (read through the Cloudflare connector) showed the request reached the MCP SDK, which answers as one SSE event even in JSON response mode. The client now reads a single `data:` event and sends `MCP-Protocol-Version` (`7d28144`).
+- Run 47662360953 (`7d28144`): the HTTPS sender's header allowlist refused `MCP-Protocol-Version`. It now allows it on requests to the resource only (`178638c`); a unit test sends the client's own MCP headers through the sender.
+- Run 47663270063 (`178638c`): the normal run passed, the first full live pass; the drill failed (`consent-page-status-4xx`, `authorization-reopen-login-required`). The Access login log showed the drill's PIN login allowed at 14:59:54, 58 s after the normal run's restore revoked the test identity's sessions at 14:58:56; the session was gone within seconds. The arm job now waits `identityClearanceMs` (75 s, the bound the scripts already use for per-user revocation) before any Cloudflare call (`7073295`), with a unit test. That a sign-in inside the bound loses its session is the agent's inference from these logs, not a provider statement.
+
+**Next.** Step 6: promotion, rollback and the production smoke check. No production deployment before it.
