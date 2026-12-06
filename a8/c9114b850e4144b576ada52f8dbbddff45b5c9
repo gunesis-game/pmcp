@@ -1,0 +1,11 @@
+PMCP CI evidence v2
+commit: a8c9114b850e4144b576ada52f8dbbddff45b5c9
+ref: refs/heads/main
+event: push
+workflow: CI
+run: https://github.com/gunesis-game/pmcp/actions/runs/47650904824 (attempt 1)
+recorded_utc: 2026-12-06T12:45:20.270Z
+toolchain: node v26.13.1, pnpm 12.24.0
+tests: tests 451, pass 451, fail 0, cancelled 0, skipped 0, todo 0
+audit (high): No known vulnerabilities found
+passed stages: build, unit tests, Linux integration tests, Windows integration tests
