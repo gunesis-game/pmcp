@@ -22,3 +22,19 @@ Append-only. Continues the Phase 86 history in [phase-86-per-identity-revocation
 **Limitation.** The drill induces the ambiguity; Cloudflare's response is genuine but deliberately unused. The workflow identity's session before the revoke may also come from its browser sign-in, as with S1: sessions of one identity cannot be told apart. The drill shows that S2 clears every session of the identity without knowing the grant, not which session belonged to the discarded grant.
 
 **Not authorized by this change.** A drill run. It is a `live` run and needs its own approval on [#5](https://github.com/gunesis-game/pmcp/issues/5), dispatched by the operator.
+
+## First S2 drill run — 2026-12-06
+
+**Run.** [47633031775](https://github.com/gunesis-game/pmcp/actions/runs/47633031775), attempt 1, `live` with `ambiguous_issuance` on `07d9037`, dispatched by the operator at 09:25:24 UTC, who approved the three `phase86-live` reviews. The operator identity signed in at 09:25:16 UTC. Every job passed. As with the two earlier `live` runs, no written approval for this run was posted on [#5](https://github.com/gunesis-game/pmcp/issues/5).
+
+**Controller.** Sign-in completed (PIN email matched, consent approved, callback completed, browser cleanup passed). The single exchange happened and its response was discarded unused; the step printed `phase86-s2-drill-handed-to-recovery`. *Confirm clean Phase 86 completion* was skipped, so no clean-completion marker was written. Bot Fight Mode was turned off for the sign-in and restored.
+
+**Recovery runner.** No revocation was requested through the status channel (`phase86-recovery-not-requested`). The fallback step found the controller unconfirmed and performed S2: 1 workflow-identity session before the revoke, one `revoke_user`, the 75 s bound plus margin (the step ran 09:27:00 to 09:28:22 UTC), then no session left (`phase86-recovery-identity-revoked`). App-wide `revoke_tokens` was not needed.
+
+**S6 evidence (the commit's note).** Outcome `failed (ambiguous-issuance)`, which is the drill. One public client (auth `none`, grants `authorization_code`, `refresh_token`); workflow sessions before issuance 0; `drill: ambiguous-issuance (exchanged grant discarded unused)`; `S2 recovery (recovery runner): cleared, workflow sessions before revoke_user 1`; `S2: observed (induced by the drill)`. Configuration digest unchanged (same value as both earlier `live` runs). Fingerprints, probes, refresh, S1, S3–S5 and non-interference are `not-observed`, as expected for a drill: those were shown by the [second `live` run](phase-86-per-identity-revocation-2026-12-05.md#second-live-run-with-an-operator-session--2026-12-06).
+
+**Not shown or limited.** The [drill limitation](#s2-drill-and-a-single-revoke-for-unknown-grants--2026-12-06) applies: the session cleared may be the browser sign-in's rather than the discarded grant's. The two new evidence lines and the run's evidence still need the operator's disclosure review; live acceptance is pending.
+
+**State after the run (read-only, operator-authorized Cloudflare API).** Bot Fight Mode on; the workflow identity has 0 active Access sessions; the operator identity has 2, so S2 did not sign the operator out.
+
+This entry records observations only. Acceptance of S1–S6 is the operator's decision on [#5](https://github.com/gunesis-game/pmcp/issues/5).
