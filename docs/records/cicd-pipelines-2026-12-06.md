@@ -140,3 +140,13 @@ They stay in the account for now; the workflow takes them over at step 2.
 ## D1 database deleted — 2026-12-06
 
 The operator directed: "yes clean this up: gunesis-event-store-db". The agent deleted the D1 database `gunesis-event-store-db` (`514695b4-2598-4eb8-a35e-04a99bffee14`, no tables, bound to no Worker, not PMCP's) through the Cloudflare connector. Verified afterwards: the account has no D1 databases. It is not recreated.
+
+## Step 2 built; MCP server managed by the workflow — 2026-12-06
+
+**Step 2 built.** `cicd/cloudflare.json` (desired state, permanent and temporary), `scripts/cicd/cloudflare-api.mjs`, `scripts/cicd/tokens.mjs` (mint, revoke, sweep per-run tokens), `scripts/cicd/cloudflare-config.mjs` (plan, apply, restore), the reusable `cloudflare-config.yml`, the manual `configure-cloudflare.yml` and `maintenance-token-sweeper.yml`, with unit tests. CI run 47646796119 passed on `fedb0b8`. The plan-only Configure Cloudflare run 47647022247 (rc) minted and deleted its token and planned: organization ok, Bot Fight Mode ok, create both identity providers, the rc Allow policy "PMCP RC Access" and the rc Access application "PMCP RC". The RC Worker and `pmcp-rc.gunesis.net` come at step 3.
+
+**Context.** The first build left out the [MCP server](cloudflare-snapshot-2026-12-06.md#mcp-server-pmcp-access-ai-controls) because `pmcp-cicd-master` lacked "MCP Portals Write". The operator directed: "we need to give master this ability".
+
+**Changed by the agent through the Cloudflare connector:** `pmcp-cicd-master` gained "MCP Portals Write" and "MCP Portals Read" in its account policy. Its value, status (active) and no-expiry are unchanged, so the stored `CLOUDFLARE_MASTER_TOKEN` stays valid.
+
+**Decision (binding).** Each stage has an MCP server that `cloudflare-config` owns, as in the snapshot: `pmcp-rc` ("PMCP RC", `https://pmcp-rc.gunesis.net/mcp`) and `pmcp` ("PMCP", `https://pmcp.gunesis.net/mcp`), OAuth, shared OAuth callback on, Secure Web Gateway off. It is created before the stage's Access application, whose destinations are the MCP server and the public hostname, and whose DCR allowed URIs again include the dashboard callback for that server ID. A server whose hostname or auth type differs is an error, never replaced automatically; servers the file does not name are reported as unmanaged. The `cloudflare-config` token profile gains "MCP Portals Write".

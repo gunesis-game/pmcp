@@ -21,6 +21,14 @@
     ],
     "members": ["gunesis.game@gmail.com"],
     "bot_management": {"fight_mode": true},
+    "mcp_server": {
+      "description": "Content-Addressable Knowledge and Rules MCP Server",
+      "path": "/mcp",
+      "auth_type": "oauth",
+      "secure_web_gateway": false,
+      "is_shared_oauth_callback_enabled": true,
+      "dashboard_callback": "https://dash.cloudflare.com/{account_id}/one/access-controls/ai-controls/mcp-server/oauth-callback/{mcp_server_id}"
+    },
     "access_application": {
       "type": "mcp",
       "allowed_idp_types": ["onetimepin"],
@@ -47,12 +55,14 @@
     "rc": {
       "worker": "pmcp-rc",
       "hostname": "pmcp-rc.gunesis.net",
+      "mcp_server": {"id": "pmcp-rc", "name": "PMCP RC"},
       "access_application": "PMCP RC",
       "access_policy": "PMCP RC Access"
     },
     "production": {
       "worker": "pmcp",
       "hostname": "pmcp.gunesis.net",
+      "mcp_server": {"id": "pmcp", "name": "PMCP"},
       "access_application": "PMCP",
       "access_policy": "PMCP Access"
     }
@@ -75,7 +85,8 @@
         "account": [
           "Access: Apps and Policies Write",
           "Access: Organizations, Identity Providers, and Groups Write",
-          "Access: Users Read"
+          "Access: Users Read",
+          "MCP Portals Write"
         ],
         "zone": [
           "Bot Management Write",

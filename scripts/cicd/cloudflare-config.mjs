@@ -7,6 +7,7 @@ import {cloudflare, loadConfig, requireToken} from './cloudflare-api.mjs';
 //   apply <stages>    applies the plan, then plans again and fails unless all ok
 //   restore           ends every temporary setting: test identity out of the
 //                     Allow policies with its sessions revoked, Bot Fight Mode on
+// Each stage has an Allow policy, an MCP server and an Access application.
 // <stages> is a comma-separated list of rc and production. The account-wide
 // settings (organization, identity providers, Bot Fight Mode) are always managed.
 // Settings Cloudflare holds that the file does not name are reported, never deleted.
@@ -52,13 +53,36 @@ export function policyView(live) {
   };
 }
 
+export function desiredMcpServer(config, stage) {
+  const server = config.permanent.mcp_server;
+  const {id, name} = config.stages[stage].mcp_server;
+  return {
+    id, name,
+    description: server.description,
+    hostname: `https://${config.stages[stage].hostname}${server.path}`,
+    auth_type: server.auth_type,
+    secure_web_gateway: server.secure_web_gateway,
+    is_shared_oauth_callback_enabled: server.is_shared_oauth_callback_enabled,
+  };
+}
+
+// The dashboard's OAuth callback for the stage's MCP server, allowed by the application's DCR.
+export function dashboardCallback(config, stage) {
+  return config.permanent.mcp_server.dashboard_callback
+    .replace('{account_id}', config.account_id)
+    .replace('{mcp_server_id}', config.stages[stage].mcp_server.id);
+}
+
 export function desiredApplication(config, stage, idpIds, policyId) {
   const app = config.permanent.access_application;
   const dcr = app.oauth_configuration.dynamic_client_registration;
   return {
     name: config.stages[stage].access_application,
     type: app.type,
-    destinations: [{type: 'public', uri: config.stages[stage].hostname}],
+    destinations: byJson([
+      {type: 'via_mcp_server_portal', mcp_server_id: config.stages[stage].mcp_server.id},
+      {type: 'public', uri: config.stages[stage].hostname},
+    ]),
     allowed_idps: sorted(idpIds),
     session_duration: app.session_duration,
     auto_redirect_to_identity: app.auto_redirect_to_identity,
@@ -67,7 +91,7 @@ export function desiredApplication(config, stage, idpIds, policyId) {
     cors_headers: app.cors_headers,
     oauth_configuration: {
       enabled: app.oauth_configuration.enabled,
-      dynamic_client_registration: {...dcr, allowed_uris: sorted(dcr.allowed_uris)},
+      dynamic_client_registration: {...dcr, allowed_uris: sorted([...dcr.allowed_uris, dashboardCallback(config, stage)])},
     },
     policies: [{id: policyId, precedence: 1}],
   };
@@ -79,7 +103,8 @@ export function applicationView(live) {
   return {
     name: live.name,
     type: live.type,
-    destinations: (live.destinations ?? []).filter(d => d.type === 'public').map(d => ({type: 'public', uri: d.uri})),
+    destinations: byJson((live.destinations ?? []).map(d => d.type === 'via_mcp_server_portal'
+      ? {type: d.type, mcp_server_id: d.mcp_server_id} : d.type === 'public' ? {type: d.type, uri: d.uri} : d)),
     allowed_idps: sorted(live.allowed_idps ?? []),
     session_duration: live.session_duration,
     auto_redirect_to_identity: live.auto_redirect_to_identity,
@@ -172,7 +197,29 @@ export class Run {
     if (diff.length && this.apply) await this.api.put(path, desired);
   }
 
-  async stage(stage, idpIds, policies, apps) {
+  // The stage's MCP server (Access AI controls). The application points at it, so it comes first.
+  // Its hostname cannot be updated in place: a different one is an error, never replaced automatically.
+  async mcpServer(stage, servers) {
+    const desired = desiredMcpServer(this.config, stage);
+    const label = `${stage}: MCP server "${desired.id}"`;
+    const live = servers.find(s => s.id === desired.id);
+    if (!live) {
+      this.note(label, 'create', desired.hostname);
+      if (this.apply) await this.api.post(`${this.account}/access/ai-controls/mcp/servers`, desired);
+      return;
+    }
+    if (live.hostname !== desired.hostname || live.auth_type !== desired.auth_type) {
+      this.note(label, 'error', `hostname or auth type is ${live.hostname} ${live.auth_type}; the file says ${desired.hostname} ${desired.auth_type}`);
+      return;
+    }
+    const {id, hostname, auth_type, ...updatable} = desired;
+    const diff = differences(updatable, live);
+    this.note(label, diff.length ? 'update' : 'ok', diff.join(', '));
+    if (diff.length && this.apply) await this.api.put(`${this.account}/access/ai-controls/mcp/servers/${id}`, updatable);
+  }
+
+  async stage(stage, idpIds, policies, apps, servers) {
+    await this.mcpServer(stage, servers);
     const policyDesired = desiredPolicy(this.config, stage);
     let policy = policies.find(p => p.name === policyDesired.name);
     if (!policy) {
@@ -209,8 +256,10 @@ export class Run {
     await this.botManagement();
     const policies = await this.api.list(`${this.account}/access/policies`);
     const apps = await this.api.list(`${this.account}/access/apps`);
-    for (const stage of stages) await this.stage(stage, idpIds, policies, apps);
+    const servers = await this.api.list(`${this.account}/access/ai-controls/mcp/servers`);
+    for (const stage of stages) await this.stage(stage, idpIds, policies, apps, servers);
     const managed = Object.values(this.config.stages);
+    for (const s of servers.filter(s => !managed.some(m => m.mcp_server.id === s.id))) this.note(`MCP server "${s.id}"`, 'unmanaged');
     for (const p of policies.filter(p => !managed.some(s => s.access_policy === p.name))) this.note(`Allow policy "${p.name}"`, 'unmanaged');
     for (const a of apps.filter(a => !managed.some(s => s.access_application === a.name))) this.note(`Access application "${a.name}"`, 'unmanaged');
   }
