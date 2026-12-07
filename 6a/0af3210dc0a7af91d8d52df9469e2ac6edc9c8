@@ -9,3 +9,49 @@ toolchain: node v26.13.1, pnpm 12.24.0
 tests: tests 415, pass 415, fail 0, cancelled 0, skipped 0, todo 0
 audit (high): No known vulnerabilities found
 passed stages: build, unit tests, Linux integration tests, Windows integration tests
+
+PMCP e2e-oauth2 evidence v1
+commit: 6a0af3210dc0a7af91d8d52df9469e2ac6edc9c8
+ref: refs/heads/main
+event: push
+workflow: E2E · OAuth2 (release candidate)
+run: https://github.com/gunesis-game/pmcp/actions/runs/47724860342 (attempt 1)
+mode: normal
+authorization: the release-candidate pipeline (tests are the approval, #24)
+outcome: pass
+client: id 4153b00a-1678-487e-95b6-b17b479259c4, auth none, grants authorization_code,refresh_token
+fingerprints (per-run HMAC-SHA256, truncated): access 5d8f2d8c25c596749f1fb37125621164, refresh 892ce720ab86899956abe290754e5e15
+utc: issued 2026-12-07T00:56:25.815Z, revocation requested 2026-12-07T00:56:35.407Z
+clock offset (runner minus GitHub API Date, whole seconds): 0
+timing after issuance (s): baseline 4.082, identified 9.591, revocation requested 9.591
+revocation acknowledged after request (s): 2.777
+first rejection after request (s): 5.127
+Gmail email claim (Access application token): gmail-email-claim
+baseline: worker-admitted (MCP initialize answered by PMCP = admitted; 401 invalid_token at Access = rejected)
+MCP calls (tools/list, tools/call search_guide): mcp-calls-passed
+probe r+5s: access-rejected (dispatched r+5.001s)
+probe r+15s: access-rejected (dispatched r+15.003s)
+probe r+30s: access-rejected (dispatched r+30.003s)
+probe r+60s: access-rejected (dispatched r+60.006s)
+probe r+90s: access-rejected (dispatched r+90.002s)
+probe r+120s: access-rejected (dispatched r+120.002s)
+refresh: invalid_grant
+workflow sessions before issuance: 0
+issued session (recovery runner): confirmed
+revoke_user acknowledgement: acknowledged
+other identities before revoke: 1 identities, 1 sessions
+other identities unchanged after revoke: true
+configuration digest (oauth_configuration + policies): before 94e6e7a14ee8efdc7061c6444c56b89d4065277640e6ed7e4067f1c3ec399cd3, after 94e6e7a14ee8efdc7061c6444c56b89d4065277640e6ed7e4067f1c3ec399cd3, unchanged true
+drill: none
+S2 recovery (recovery runner): not-observed, workflow sessions before revoke_user not-observed
+cleanup: controller revocation true, browser destruction true, recovery watch clear, independent fallback revoke skipped
+assessment required: false
+S1: observed
+S2: not-exercised
+S3: observed
+S4: observed
+S5: observed
+non-interference: observed
+S6: recorded
+disclosure review: pending
+live-acceptance: pending review
