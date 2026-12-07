@@ -101,3 +101,11 @@ non-interference: not-observed
 S6: recorded
 disclosure review: pending
 live-acceptance: pending review
+
+PMCP release-candidate evidence v1
+commit: 992a608955bb89b3b2fb177b7959e1358b6852b6
+ref: refs/heads/main
+run: https://github.com/gunesis-game/pmcp/actions/runs/47946616951 (attempt 1)
+recorded_utc: 2026-12-07T23:56:59.027Z
+bundle sha256: 6d06a58ee4b78efe9e44d155dfca344d09ae3694acde067aca9b1fe8430c1f3b
+passed: Turso usage, rc database reset, deploy rc, integration (rc database), e2e-turso, e2e-oauth2 normal, e2e-oauth2 s2-drill
