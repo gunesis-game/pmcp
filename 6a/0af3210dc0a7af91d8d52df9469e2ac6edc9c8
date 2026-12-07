@@ -55,3 +55,49 @@ non-interference: observed
 S6: recorded
 disclosure review: pending
 live-acceptance: pending review
+
+PMCP e2e-oauth2 evidence v1
+commit: 6a0af3210dc0a7af91d8d52df9469e2ac6edc9c8
+ref: refs/heads/main
+event: push
+workflow: E2E · OAuth2 (release candidate)
+run: https://github.com/gunesis-game/pmcp/actions/runs/47724860342 (attempt 1)
+mode: s2-drill
+authorization: the release-candidate pipeline (tests are the approval, #24)
+outcome: failed (ambiguous-issuance)
+client: id 45b0da39-70d0-4871-a043-2ed9ba6dd631, auth none, grants authorization_code,refresh_token
+fingerprints (per-run HMAC-SHA256, truncated): access not-observed, refresh not-observed
+utc: issued not-observed, revocation requested not-observed
+clock offset (runner minus GitHub API Date, whole seconds): 0
+timing after issuance (s): baseline not-observed, identified not-observed, revocation requested not-observed
+revocation acknowledged after request (s): not-observed
+first rejection after request (s): not-observed
+Gmail email claim (Access application token): gmail-email-claim
+baseline: not-observed (MCP initialize answered by PMCP = admitted; 401 invalid_token at Access = rejected)
+MCP calls (tools/list, tools/call search_guide): not-observed
+probe r+5s: not-observed
+probe r+15s: not-observed
+probe r+30s: not-observed
+probe r+60s: not-observed
+probe r+90s: not-observed
+probe r+120s: not-observed
+refresh: not-observed
+workflow sessions before issuance: 0
+issued session (recovery runner): not-requested
+revoke_user acknowledgement: not-requested
+other identities before revoke: not-observed
+other identities unchanged after revoke: not-observed
+configuration digest (oauth_configuration + policies): before 78dec87ac93df1537a96864bbcb95cb1dfa9572a8271c0dba6afc04c7a5732fb, after 78dec87ac93df1537a96864bbcb95cb1dfa9572a8271c0dba6afc04c7a5732fb, unchanged true
+drill: ambiguous-issuance (exchanged grant discarded unused)
+S2 recovery (recovery runner): cleared, workflow sessions before revoke_user 1
+cleanup: controller revocation false, browser destruction true, recovery watch required, independent fallback revoke success
+assessment required: true
+S1: not-observed
+S2: observed (induced by the drill)
+S3: not-observed
+S4: not-observed
+S5: not-observed
+non-interference: not-observed
+S6: recorded
+disclosure review: pending
+live-acceptance: pending review
