@@ -55,3 +55,49 @@ non-interference: not-observed
 S6: recorded
 disclosure review: pending
 live-acceptance: pending review
+
+PMCP e2e-oauth2 evidence v1
+commit: 4a992e5446adcd9d2328e8efa0f58b8c429de39f
+ref: refs/heads/main
+event: push
+workflow: E2E · OAuth2 (release candidate)
+run: https://github.com/gunesis-game/pmcp/actions/runs/48106458984 (attempt 2)
+mode: normal
+authorization: the release-candidate pipeline (tests are the approval, #24)
+outcome: failed (schedule)
+client: id 0c8d13e0-6862-4997-ad7a-fcd94d438287, auth none, grants authorization_code,refresh_token
+fingerprints (per-run HMAC-SHA256, truncated): access 91ed07657523a6453ece5dc466d9240e, refresh 6ce95fc056ebdc759f3da0eac4f6ba1a
+utc: issued 2026-12-08T17:49:13.045Z, revocation requested 2026-12-08T17:49:28.585Z
+clock offset (runner minus GitHub API Date, whole seconds): 1
+timing after issuance (s): baseline 5.553, identified 15.539, revocation requested 15.539
+revocation acknowledged after request (s): 7.569
+first rejection after request (s): not-observed
+Gmail email claim (Access application token): gmail-email-claim
+baseline: worker-admitted (MCP initialize answered by PMCP = admitted; 401 invalid_token at Access = rejected)
+MCP calls (tools/list, tools/call search_guide): mcp-calls-passed
+probe r+5s: not-observed
+probe r+15s: not-observed
+probe r+30s: not-observed
+probe r+60s: not-observed
+probe r+90s: not-observed
+probe r+120s: not-observed
+refresh: not-observed
+workflow sessions before issuance: 0
+issued session (recovery runner): confirmed
+revoke_user acknowledgement: acknowledged
+other identities before revoke: 1 identities, 1 sessions
+other identities unchanged after revoke: true
+configuration digest (oauth_configuration + policies): before 32c906a5b23cb7549d9f3a38de07a73efb48cf28ee1b569b390d067a3e4b9e6b, after 32c906a5b23cb7549d9f3a38de07a73efb48cf28ee1b569b390d067a3e4b9e6b, unchanged true
+drill: none
+S2 recovery (recovery runner): cleared, workflow sessions before revoke_user 1
+cleanup: controller revocation true, browser destruction true, recovery watch required, independent fallback revoke success
+assessment required: false
+S1: observed
+S2: not-exercised
+S3: observed
+S4: not-observed
+S5: not-observed
+non-interference: observed
+S6: recorded
+disclosure review: pending
+live-acceptance: pending review
