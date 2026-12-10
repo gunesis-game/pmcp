@@ -1,0 +1,30 @@
+# Local Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+
+# Node.js Dependencies & Logs
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
+
+# Build Outputs & Caches
+dist/
+build/
+.output/
+.cache/
+.vite/
+*.tsbuildinfo
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
